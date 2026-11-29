@@ -1,6 +1,6 @@
 # cAdtree: guide for agents
 
-This is the stable guide for anyone working on this repo: vision, architecture, rules that must never break, and how we work. It changes rarely.
+This is the stable guide for anyone working on this repo: architecture, rules that must never break, and how we work. It changes rarely. The vision is in `VISION.md`.
 
 The live status lives elsewhere: what's done, what's next, open decisions and the decision log are in the claude.ai Project doc **"cAdtree — Current state & next steps"**. Read both before starting. If the code and these docs disagree, trust the code and point out the difference. Never silently rewrite an earlier decision.
 
@@ -8,25 +8,7 @@ The live status lives elsewhere: what's done, what's next, open decisions and th
 
 ## 1. Vision
 
-**cAdtree is a local-first, software-agnostic, Git-inspired history and experimentation system for CAD work. It runs fully in the browser.** Engineers keep using SolidWorks, AutoCAD and other tools, and they keep control of their files. cAdtree saves recoverable project revisions, lets them branch into design alternatives, compares and applies changes deliberately, and records *why* decisions were made. It's free for individual users.
-
-North star: *the freedom to experiment, the ability to recover, and a trustworthy memory of how and why designs evolved.*
-
-- **Primary users:** individual engineers, students, freelancers and small teams who don't have enterprise PDM.
-- **First qualification target:** SolidWorks parts, assemblies and drawings on Windows, in Chrome or Edge.
-- **Product stage:** exploration. Work on one feature or fix at a time. Keep the UI minimal and in the current theme, with no duplicate pages or navigation.
-
-**Out of scope unless the founder explicitly reopens it:**
-- parsing native SolidWorks or ANSYS files, geometry diffs or merges, or CAD automation;
-- a CAD viewer or editor;
-- automatic semantic merges of binary files;
-- daemons, required desktop installs, mandatory cloud uploads, or new backend services and databases without a demonstrated need;
-- AI certification of engineering correctness.
-
-**Never claim:**
-- that a hash change means geometry changed;
-- that a note, citation or checksum proves an engineering claim;
-- that collaboration, cloud storage or AI answering exists before it's built and tested.
+The vision (end goal, primary users, scope and what we never claim) lives in [`VISION.md`](VISION.md). Read it before starting.
 
 ## 2. Conceptual model
 
@@ -210,6 +192,7 @@ Local checkout locations and the dev-server launcher are in the Project doc **cA
 
 ## 6. Key docs
 
+- `VISION.md`: the vision (end goal, users, scope, what we never claim); only the founder changes it.
 - `DEVELOPMENT.md`: feature-level engineering notes.
 - `USER_GUIDE.md`: the user-facing guide.
 - `docs/KNOWLEDGE_M1B1.md`, `docs/KNOWLEDGE_M2_1.md` and `tests/knowledge-lab/README.md`: the Knowledge Lab.
