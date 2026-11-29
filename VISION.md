@@ -7,8 +7,6 @@ Robust rules: only the founder changes this file. The current path (priorities, 
 North star: *the freedom to experiment, the ability to recover, and a trustworthy memory of how and why designs evolved.*
 
 - **Primary users:** individual engineers, students, freelancers and small teams who don't have enterprise PDM.
-- **First qualification target:** SolidWorks parts, assemblies and drawings on Windows, in Chrome or Edge.
-- **Product stage:** exploration. Work on one feature or fix at a time. Keep the UI minimal and in the current theme, with no duplicate pages or navigation.
 
 **Out of scope unless the founder explicitly reopens it:**
 - parsing native SolidWorks or ANSYS files, geometry diffs or merges, or CAD automation;
