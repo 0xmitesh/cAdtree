@@ -11,7 +11,7 @@
  * Derived, never authoritative: cAdtree never reads these files to decide anything, and they can be deleted
  * and rebuilt at any time. The builders are pure (no I/O, no clock): the same inputs give the same text.
  * refreshProjectGuide() and refreshHomeGuide() are the only writers. They are best-effort and never throw, so a failed guide write
- * can't fail an operation (CLAUDE.md §3: nothing here touches staging/, components/, references/,
+ * can't fail an operation (AGENTS.md §3: nothing here touches staging/, components/, references/,
  * case-lifecycle/ or applications/).
  *
  * Text format: UTF-8, no BOM, CRLF line endings, no trailing whitespace, ends with a single CRLF.

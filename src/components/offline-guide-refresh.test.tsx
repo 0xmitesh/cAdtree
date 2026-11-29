@@ -20,7 +20,7 @@ import { openExistingVault } from "../engine/vault-service";
 import { createProject, createWorkspace, openWorkspace } from "../engine/workspace-service";
 import { clearAllConvenienceMetadata } from "../engine/idb-store";
 
-// The app refreshes the offline guide (CLAUDE.md §2) after each successful operation, fire-and-forget, so every
+// The app refreshes the offline guide (AGENTS.md §2) after each successful operation, fire-and-forget, so every
 // positive check waits for the file. Negative checks wait for a settled app plus a short pause.
 Object.assign(globalThis, { indexedDB });
 afterEach(async () => {

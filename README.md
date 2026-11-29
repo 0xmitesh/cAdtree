@@ -43,7 +43,7 @@ npm run build
 npm run test:ui    # Playwright; run `npx playwright install chromium` first
 ```
 
-`CLAUDE.md` and `DEVELOPMENT.md` describe the architecture and the rules the code must follow. `USER_GUIDE.md` is the guide for people using the app.
+`AGENTS.md` and `DEVELOPMENT.md` describe the architecture and the rules the code must follow. `USER_GUIDE.md` is the guide for people using the app.
 
 ## Contributing and security
 
