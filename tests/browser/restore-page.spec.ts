@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /**
- * The offline restore page (`projects/<P>/_RESTORE cAdtree.html`, CLAUDE.md §2 Offline guide), run for real.
+ * The offline restore page (`projects/<P>/_RESTORE cAdtree.html`, AGENTS.md §2 Offline guide), run for real.
  *
  * Fixture: a real project is built in origin-private storage with the app's own engine (two revisions, a reference,
  * empty folders, a Unicode name, two names for the same bytes) and cAdtree's own writer, refreshProjectGuide,
