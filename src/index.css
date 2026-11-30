@@ -1635,6 +1635,21 @@ textarea {
   min-height: 65px;
   line-height: 1.5;
 }
+.field input:disabled,
+textarea:disabled {
+  background: #f3f6f3;
+  border-color: #e1e8e2;
+  color: #7d8c82;
+  cursor: not-allowed;
+}
+/* The hidden-case notice sits between the project line and the page heading. */
+.page.hidden-case-notice {
+  padding-top: 18px;
+  padding-bottom: 0;
+}
+.hidden-case-notice .notice {
+  margin-bottom: 0;
+}
 input::placeholder {
   color: #637468;
 }
