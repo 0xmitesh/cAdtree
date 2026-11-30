@@ -670,40 +670,48 @@ h3 {
 .global-integrity:empty {
   display: none;
 }
+/*
+ * The status notice is docked in the page flow at the top of the content (below
+ * the top-bar indicator), so it never covers a form. When a success or info notice
+ * fades out on its own, its row collapses instead of making the page jump.
+ */
 .global-feedback.app-status-feedback {
-  position: fixed;
-  inset: 0 0 0 var(--sidebar-width, 260px);
-  z-index: 50;
   display: grid;
-  place-items: center;
-  padding: 16px;
-  margin: 0;
-  pointer-events: none;
+  grid-template-rows: 1fr;
+  margin-top: 30px;
+  animation: status-dock-in 200ms ease-out;
+  transition:
+    grid-template-rows 300ms ease,
+    opacity 300ms ease,
+    margin 300ms ease;
+}
+.app-status-feedback-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+.global-feedback.app-status-feedback.leaving {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-top: 0;
+  margin-bottom: 0;
 }
 .app-status-feedback .notice {
-  width: 100%;
-  max-width: 680px;
-  max-height: calc(100dvh - 32px);
-  overflow: auto;
   margin: 0;
   align-items: center;
-  box-shadow: 0 12px 36px #25333826;
-  pointer-events: auto;
 }
-.app-status-feedback .notice > div {
-  text-align: center;
+@keyframes status-dock-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .global-feedback.app-status-feedback {
+    animation: none;
+    transition: none;
+  }
 }
 .workspace-return { display: none; }
-@media (max-width: 960px) {
-  .global-feedback.app-status-feedback {
-    left: 70px;
-  }
-}
-@media (max-width: 460px) {
-  .global-feedback.app-status-feedback {
-    left: 54px;
-  }
-}
 .notice {
   display: flex;
   align-items: flex-start;
@@ -1876,6 +1884,11 @@ input::placeholder {
   }
   .page {
     padding: 25px 24px 10px;
+  }
+  .global-feedback,
+  .global-integrity {
+    margin-left: 24px;
+    margin-right: 24px;
   }
   .workspace-header {
     padding: 0 24px;
