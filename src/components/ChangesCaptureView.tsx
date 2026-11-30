@@ -305,7 +305,7 @@ export function ChangesCaptureView({
       </div>
       <div className="scan-strip">
         <span>
-          <strong>{workingFolderName ?? "No working folder connected"}</strong>
+          <strong>{workingFolderName ? caseLabel(vaultState, activeBranchId) : "No working folder connected"}</strong>
           {head
             ? " · Since " + formatRevisionNumber(head.manifest.displayNumber)
             : " · First version"}
