@@ -20,7 +20,7 @@ npm run build
 npm run preview -- --host=127.0.0.1 --port=2501 --strictPort
 ```
 
-Open `http://127.0.0.1:2501/`. The separate static-build ZIP contains `index.html` and its bundled `assets/`; serve its extracted directory over localhost or HTTPS. Opening the HTML directly as a computer file is not the supported folder-access workflow.
+Open `http://127.0.0.1:2501/`. The build is written to `dist/` (`index.html` and its bundled `assets/`); to host it elsewhere, serve that directory over localhost or HTTPS. Opening the HTML directly as a computer file is not the supported folder-access workflow.
 
 ## Choose your Cadtree home
 
@@ -28,7 +28,7 @@ The hierarchy is **Cadtree home → Workspaces → Projects → Design cases and
 
 1. The welcome screen introduces saved design history, separate cases and recovery. Choose **Start my Cadtree home** for a new beginning. In the native folder picker, create/select a dedicated empty folder, suggested name **Cadtree**. Unrelated populated storage is rejected. **Open my Cadtree home** opens an existing recognized home. Home management options appear after connecting a home.
 2. In **Complete home setup**, enter the selected folder’s full **Cadtree home folder address**, for example `D:\Cadtree`, copied from File Explorer’s address bar. This is required before the home is connected. Cancel or Back leaves the selected folder untouched; Back starts a new native folder selection and clears the address. The browser grants folder access but does not share its full absolute address, so cAdtree cannot compare your entry with the selected folder.
-3. On **My workspaces**, choose **Create workspace** and enter a readable name. cAdtree allocates a unique child folder automatically. No second parent picker is needed. Repeated display names receive independent identities and folders.
+3. On **My workspaces**, choose **Create workspace** and enter a readable name. cAdtree creates a folder with that name inside the home automatically (characters a folder name can't hold become `-`). No second parent picker is needed. A repeated name gets its own identity and a folder with a counter, such as `Client ABC (2)`.
 4. **Open workspace** opens its projects. Use **Explorer** to move between connected workspaces, or **My workspaces** to return home. Switching never removes another workspace's registration.
 5. The home shows actual discovered project counts and connection state. Missing, damaged, duplicate, and incomplete locations remain visible; no identity is guessed from a folder name.
 
@@ -44,9 +44,12 @@ Use Up/Down to move through visible items, Right/Left to expand/collapse or move
 Cadtree/
   .cadtree-home.json                 portable home identity
   .cadtree-home/workspaces/          checked registrations and publication markers
-  Personal SolidWorks-<unique-id>/   workspace identity and projects
-  Client ABC-<unique-id>/
-  AutoCAD-<unique-id>/
+  _README cAdtree.txt                offline guide: how to recover files without cAdtree
+  _INDEX cAdtree.txt                 offline guide: your workspaces and projects
+  Personal SolidWorks/               a workspace: its identity and projects
+  Client ABC/
+  Client ABC (2)/                    a second workspace with the same name
+  AutoCAD/
 ```
 
 ## Create or import a project inside a workspace
@@ -61,12 +64,17 @@ Typical layout, relative to the selected workspace:
 
 ```text
 .cadtree-workspace.json
-projects/<project-name-unique-id>/
-  .cadtree/                  portable project and case locations
-  vault/                     shared immutable version history and objects
-  working/main/              Main's editable CAD files
-  working/<case-name-id>/    a case's independent editable CAD files
+projects/Packaging Gripper/
+  .cadtree/                      portable project and case locations
+  _MAP cAdtree.txt               offline guide: cases, versions and how to recover
+  _RESTORE cAdtree.html          offline restore page (open it in Chrome or Edge)
+  vault/                         shared immutable version history and objects
+  working/main/                  Main's editable CAD files
+  working/Lightweight bracket/   a case's independent editable CAD files
+  Discarded/                     copies of discarded changes (created when needed)
 ```
+
+Project and case folders also use the names you typed, with ` (2)` on a clash. `main` is reserved for Main's folder.
 
 Scan/capture starts at the active `working/.../` leaf. The enclosing project container, other cases, vault, and management records are not scanned as part of that leaf.
 
@@ -78,7 +86,7 @@ cAdtree skips untracked system and temporary files when scanning a working folde
 
 ## Work with cases
 
-Select a saved version in History and choose **Create design case from this version**. For a managed project, enter a name and, if you like, a **Why** (optional, but it helps you remember what the case was for). cAdtree allocates the working folder automatically, restores and verifies the full baseline, saves its portable binding, and activates the case. Creation adds no version.
+Select a saved version in History and choose **Create design case from this version**. For a managed project, enter a name and, if you like, a **Why** (optional, but it helps you remember what the case was for). cAdtree creates its working folder, `working/<case name>`, automatically, restores and verifies the full baseline, saves its portable binding, and activates the case. Creation adds no version.
 
 Use the **Explorer** to select the case. Open that case's displayed folder in the app you use. Selecting a case never replaces another folder's files or changes which files are open.
 
@@ -107,7 +115,7 @@ Discard does not save a version. Disabled Discard buttons show why when you poin
 
 ## Reopen and reconnect
 
-Choose **Return to Cadtree** (or the remembered home folder's name), or **Open my Cadtree home** and select the home once. cAdtree reads its on-disk workspace catalogue, projects, and all intact case locations. Renew browser permission when requested. The saved home address is reused only for the same selected directory entry. A copied home with the same portable ID needs its own address; an older unbound Windows setting is reused only when remembered access proves the original location. Otherwise the required address step appears, while the old preference text is retained. If it is missing, complete the required address step before connecting; cancelling leaves the on-disk home untouched. IndexedDB remembers handles, local addresses and last context; it is not the authoritative catalogue.
+Choose **Return to <home folder name>** (for example **Return to Cadtree**), or **Open my Cadtree home** and select the home once. cAdtree reads its on-disk workspace catalogue, projects, and all intact case locations. Renew browser permission when requested. The saved home address is reused only for the same selected directory entry. A copied home with the same portable ID needs its own address; an older unbound Windows setting is reused only when remembered access proves the original location. Otherwise the required address step appears, while the old preference text is retained. If it is missing, complete the required address step before connecting; cancelling leaves the on-disk home untouched. IndexedDB remembers handles, local addresses and last context; it is not the authoritative catalogue.
 
 After clearing browser convenience data, select the home again. Do not locate each workspace, project, or case separately. Missing, moved, inaccessible, or invalidly mapped folders remain unavailable; cAdtree never recreates or rebinds them by name. Restore the recorded location or permission, then return to cAdtree (it re-reads the home and workspace by itself) or use **Reconnect workspace**. Usable history remains inspectable while writes are blocked.
 
@@ -248,7 +256,7 @@ Development checks use disposable origin-private browser storage with substitute
 
 ### Hide and unhide design cases
 
-Use **History → Design cases** to hide a case you no longer need to see. Main can't be hidden. Hiding is an organizational action, independent of applying selected changes; applying files never hides a case.
+Use **History → Design cases** to hide a case you no longer need to see. The **Design cases** section starts closed; click it to open it. Main can't be hidden. Hiding is an organizational action, independent of applying selected changes; applying files never hides a case.
 
 Choose **Hide case** and confirm. cAdtree checks the case's folder again (every file is read and hashed). If the case has unsaved changes, the confirmation tells you how many ("This case has 3 unsaved changes. They stay in its folder and show again when you unhide it."); confirm again to hide it anyway. If the files change between the warning and your confirmation, cAdtree asks you to review again. Files that can't be read, an unfinished Bring back or Copy, or one that isn't saved yet ("Finish saving first") stop the operation. No working files are saved, discarded or restored. If you hide the case you are working on, cAdtree switches you to Main. Session draft summaries, overall notes and per-file notes survive hide/unhide and switching cases; drafts still do not survive page reload, as before.
 
@@ -343,7 +351,7 @@ Use **Choose folder…** to pick where the copy is saved (the dialog shows the f
 
 Each output includes a readable `_CADTREE_REVIEW.txt` summary (or the proposed numbered summary name if that name already belongs to a saved file). It identifies the saved version/date/notes, original-to-exported paths, available component IDs, file sizes and SHA-256 content hashes. Configured machine addresses, directory handles and destination absolute paths are not added to the summary. Saved notes remain user-authored content.
 
-Success appears only after the exported files, summary and directory structure have been read back and verified. A failed/cancelled attempt is identified in the dialog and retained with an incomplete marker where writing is possible. Do not distribute that incomplete folder; a retry proposes a fresh child and leaves the old attempt untouched. If failure happens before child creation, no export folder is created.
+Success appears only after the exported files, summary and directory structure have been read back and verified. The dialog then stays open and says **Copy ready and checked** with the folder name and file counts; choose **Close** to return to History. A failed/cancelled attempt is identified in the dialog and retained with an incomplete marker where writing is possible. Do not distribute that incomplete folder; a retry proposes a fresh child and leaves the old attempt untouched. If failure happens before child creation, no export folder is created.
 
 Exports are ordinary review copies. They do not create versions or cases, change the active case, alter working files, rewrite CAD references or change component metadata. No files are sent automatically.
 
@@ -371,6 +379,6 @@ Run separately on a real Mac and a real Linux desktop with current Chrome or Edg
 4. Rename a file externally, confirm its association in Changes, capture and reopen. Verify one component history across old/new names. Confirm the UI does not rename files or repair CAD references itself.
 5. Export old and new versions into fresh folders. Check historical filenames, bytes and counts.
 6. Fully quit/reopen the browser, reconnect the same home and renew permissions. Revoke permission and retry: writes must remain blocked until explicit reconnection. Open a second physical copy with the same home/project IDs; it must request its own address. After moving the original, update its address explicitly.
-7. Use **Copy folder path** in Changes, History (including a different inspected case), and recovery. Paste into Finder's Go to Folder / the Linux location bar and check the exact containing directory opens. Test a file directly in a case folder and a nested file. **Copy file path** must additionally include the filename. Test manual copy when clipboard permission is denied.
+7. Use **Copy folder path** in Changes (the file's **…** menu) and in **Settings → Troubleshooting** (the working folder). Paste into Finder's Go to Folder / the Linux location bar and check the exact containing directory opens. Test a file directly in a case folder and a nested file. **Copy file path** must additionally include the filename. Test manual copy when clipboard permission is denied.
 
-This change was tested on a Windows host using Node engine tests and simulated App/DOM tests. The added Chrome browser suite could not navigate to localhost in the restricted execution sandbox (`ERR_NETWORK_ACCESS_DENIED`), so no browser or native filesystem qualification is claimed for this change. macOS/Linux native pickers, permissions, disk behaviour and CAD references remain pending. Windows native picker/disk/CAD qualification was not performed either.
+The automated Chrome tests (`npm run test:ui`) run against origin-private browser storage with the folder picker replaced. They do not qualify native pickers, permissions, disk behaviour or CAD references on any platform: macOS, Linux and Windows still need this manual check.
