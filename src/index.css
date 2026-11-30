@@ -2221,11 +2221,28 @@ input::placeholder {
 .navigation-rail > .rail-caption {
   margin-bottom: 24px;
 }
+/*
+ * In the rail, only the folder rows scroll: the heading, Show hidden cases and its
+ * help stay above them, so turning the switch on never pushes rows out of sight.
+ */
 .desktop-workspace-tree {
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden;
   flex: 1;
   margin-top: 22px;
+  display: flex;
+  flex-direction: column;
+}
+.desktop-workspace-tree > .workspace-tree {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.desktop-workspace-tree .tree-items {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: #526465 transparent;
 }
