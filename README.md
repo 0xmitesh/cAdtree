@@ -43,6 +43,18 @@ npm run build
 npm run test:ui    # Playwright; run `npx playwright install chromium` first
 ```
 
+### Optional sign-in
+
+Sign-in is off unless you configure it. With no configuration the app hides the Account control, never loads Firebase and makes no Firebase network calls; everything local works the same.
+
+To offer sign-in in your own build, use your own Firebase project (never someone else's):
+
+1. Create a Firebase project and add a Web app.
+2. Under Authentication, enable the providers you want (Google, Email/Password).
+3. Under Authentication > Settings > Authorized domains, list only the domains you serve the app from (`127.0.0.1` for local development).
+4. Copy `.env.example` to `.env.local` (git-ignored) or set the same variables in your hosting environment, and fill in `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID` and `VITE_FIREBASE_APP_ID` from the web app's config snippet. All four are required.
+5. Restart `npm run dev`, or rebuild: Vite reads them at start and build time.
+
 `AGENTS.md` and `DEVELOPMENT.md` describe the architecture and the rules the code must follow. `USER_GUIDE.md` is the guide for people using the app.
 
 ## Contributing and security
