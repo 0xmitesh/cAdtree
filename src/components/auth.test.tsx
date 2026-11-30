@@ -35,6 +35,8 @@ import {
   getWorkspacePath,
   saveWorkspacePath,
 } from "../engine/idb-store";
+// The Learn card says "version"; its tutorial pane keeps its own title until the tutorial rework.
+const paneTitle = (card: string) => (card === "Save your first version" ? "Save your first revision" : card);
 
 Object.assign(globalThis, { indexedDB });
 
@@ -97,12 +99,12 @@ test("all five current tutorials stay available to signed-out visitors without o
   let picks = 0;
   Object.assign(window, { showDirectoryPicker: async () => { picks++; throw Error("Unexpected picker"); } });
   const ui = render(<App auth={auth.adapter} />);
-  const titles = ["Start with cAdtree", "Save your first revision", "Bring existing work into cAdtree", "Explore design alternatives", "Compare, apply & recover"];
+  const titles = ["Start with cAdtree", "Save your first version", "Bring existing work into cAdtree", "Explore design alternatives", "Compare, apply & recover"];
   assert.equal(ui.queryAllByText("Coming soon").length, 0);
   for (const title of titles) {
     const trigger = within(ui.getByRole("article", { name: title })).getByRole("button", { name: "Start tutorial" });
     fireEvent.click(trigger);
-    const dialog = within(ui.getByRole("dialog", { name: title }));
+    const dialog = within(ui.getByRole("dialog", { name: paneTitle(title) }));
     assert.ok(dialog.getByText(title === titles[4] ? "Step 1 of 7" : "Step 1 of 6"));
     fireEvent.click(dialog.getByRole("button", { name: /^Close$/ }));
   }
