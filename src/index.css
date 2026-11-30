@@ -1003,6 +1003,29 @@ progress {
   white-space: nowrap;
   max-width: 100%;
 }
+/* Every line of a graph label stays on one line and ends in an ellipsis; the full text is its hover title. */
+.graph-label {
+  min-width: 0;
+}
+.graph-label .revision-eyebrow {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.graph-label-case,
+.graph-label .file-history-event,
+.graph-label time {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph-label .latest-label,
+.graph-label .attention-label {
+  flex-shrink: 0;
+}
+.graph-stage.compact .graph-dot {
+  font-size: 11px;
+}
 .revision-eyebrow {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 12px;

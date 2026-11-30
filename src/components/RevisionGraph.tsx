@@ -1,11 +1,25 @@
-import { useEffect, useId, useMemo, useRef } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { GitBranch } from "lucide-react";
 import { type RevisionGraph as Graph } from "../history/layout";
 import { formatRevisionNumber } from "../engine/vault-service";
 import type { FileHistoryRecord } from "../history/file-history";
 import { formatTimestamp } from "../utils/format";
 
-const NODE_RADIUS = 22;
+/**
+ * Graph geometry. The regular layout is used whenever its lanes and a readable label
+ * fit the panel; a narrow panel (a phone, or many lanes) gets smaller dots and closer
+ * lanes. The stage is never narrower than its panel, so labels end inside the panel
+ * and long titles end in an ellipsis instead of being cut by the panel edge.
+ */
+const REGULAR = { radius: 22, laneGap: 76, firstLane: 60, labelGap: 22, minLabel: 220 };
+const COMPACT = { radius: 18, laneGap: 44, firstLane: 36, labelGap: 14, minLabel: 100 };
+type Geometry = typeof REGULAR;
+/** The row's right inset after the label column. */
+const LABEL_END = 30;
+const labelStart = (g: Geometry, lanes: number) =>
+  g.firstLane + g.radius + g.labelGap + (lanes - 1) * g.laneGap;
+const stageWidth = (g: Geometry, lanes: number) =>
+  labelStart(g, lanes) + g.minLabel + LABEL_END;
 const revisionName = (graph: Graph, id: string) => {
   const node = graph.nodes.find((n) => n.id === id);
   return node ? formatRevisionNumber(node.revision.manifest.displayNumber) : null;
@@ -21,6 +35,11 @@ function copyNotes(graph: Graph, childId: string): string[] {
     });
 }
 
+/** The file-history line under a graph label, also used as its hover text. */
+function fileEventText(record: FileHistoryRecord | undefined): string | undefined {
+  if (!record) return undefined;
+  return `${record.status}${record.file ? ` · ${record.file.path}` : ""}${record.origins.length ? ` · Where ${record.origins.join(", ")} started` : ""}`;
+}
 export function RevisionGraph({
   graph,
   selectedId,
@@ -40,6 +59,16 @@ export function RevisionGraph({
 }) {
   const rowHeight = fileRecords ? 140 : 104;
   const viewport = useRef<HTMLDivElement>(null);
+  const [viewportWidth, setViewportWidth] = useState<number | null>(null);
+  useEffect(() => {
+    const element = viewport.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() =>
+      setViewportWidth(element.clientWidth || null),
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const refs = useRef(new Map<string, HTMLButtonElement>());
   const centeredStructure = useRef<string | null>(null);
   const markerPrefix = useId().replace(/[^a-zA-Z0-9_-]/g, "");
@@ -59,14 +88,22 @@ export function RevisionGraph({
   }, [graph, highlightedBranch, fileRecords]);
   // Graph and list both read newest first; the graph's arrows point down to parents.
   const visualNodes = graph.nodes;
+  const geometry =
+    viewportWidth !== null && viewportWidth < stageWidth(REGULAR, graph.lanes)
+      ? COMPACT
+      : REGULAR;
+  const nodeRadius = geometry.radius;
   const positions = new Map(
     visualNodes.map((node, index) => [
       node.id,
-      { x: 60 + node.lane * 76, y: 62 + index * rowHeight },
+      {
+        x: geometry.firstLane + node.lane * geometry.laneGap,
+        y: 62 + index * rowHeight,
+      },
     ]),
   );
-  const labelX = 104 + (graph.lanes - 1) * 76;
-  const width = Math.max(490, labelX + 350);
+  const labelX = labelStart(geometry, graph.lanes);
+  const width = stageWidth(geometry, graph.lanes);
   const height = Math.max(300, graph.nodes.length * rowHeight + 28);
   const edgeColors = [...new Set(graph.edges.map((edge) => edge.color))];
   const hiddenNode = new Set(
@@ -229,9 +266,12 @@ export function RevisionGraph({
         aria-label="Scrollable history. Use arrow keys on a version to inspect history."
       >
         {mode === "graph" ? (
-          <div className="graph-stage" style={{ width, height }}>
+          <div
+            className={`graph-stage${geometry === COMPACT ? " compact" : ""}`}
+            style={{ width: `max(100%, ${width}px)`, height }}
+          >
               <svg
-                width={width}
+                width="100%"
                 height={height}
                 aria-hidden="true"
                 className="graph-lines"
@@ -273,9 +313,9 @@ export function RevisionGraph({
                   // between lanes (clear of parent lines, dots and labels) and
                   // arrive at the right side of the source's dot.
                   const dir = to.y > from.y ? 1 : -1;
-                  const runX = Math.max(from.x, to.x) + 38;
-                  const startX = from.x + NODE_RADIUS + 2;
-                  const endX = to.x + NODE_RADIUS + 8;
+                  const runX = Math.max(from.x, to.x) + geometry.laneGap / 2;
+                  const startX = from.x + nodeRadius + 2;
+                  const endX = to.x + nodeRadius + 8;
                   const corner = 14;
                   return (
                     <path
@@ -295,8 +335,8 @@ export function RevisionGraph({
                   const child = positions.get(edge.child)!;
                   const parent = positions.get(edge.parent)!;
                   // Child sits above its parent: leave the child's bottom, arrive at the parent's top.
-                  const startY = child.y + NODE_RADIUS + 2;
-                  const endY = parent.y - NODE_RADIUS - 7;
+                  const startY = child.y + nodeRadius + 2;
+                  const endY = parent.y - nodeRadius - 7;
                   return (
                     <path
                       key={edge.child}
@@ -355,13 +395,20 @@ export function RevisionGraph({
                     >
                       <span
                         className={`graph-dot ${fileRecords?.get(node.id)?.kind === "context" ? "context-dot" : ""} ${node.latest ? "latest" : ""} ${node.warnings.length ? "damaged" : ""}`}
-                        style={{ left: position.x - NODE_RADIUS - 12 }}
+                        style={{
+                          left: position.x - nodeRadius - 12,
+                          top: 42 - nodeRadius,
+                          width: nodeRadius * 2,
+                          height: nodeRadius * 2,
+                        }}
                       >
                         <span aria-hidden="true">{formatRevisionNumber(node.revision.manifest.displayNumber)}</span>
                       </span>
                       <span className="graph-label" style={{ left: labelX }}>
                         <span className="revision-eyebrow">
-                          {node.branchName}{" "}
+                          <span className="graph-label-case" title={node.branchName}>
+                            {node.branchName}
+                          </span>{" "}
                           {node.latest ? (
                             <span className="latest-label">
                               {fileRecords ? "Current file state" : "Latest"}
@@ -374,12 +421,8 @@ export function RevisionGraph({
                           ) : null}
                         </span>
                         {fileRecords ? (
-                          <span className="file-history-event">
-                            {fileRecords.get(node.id)?.status}
-                            {fileRecords.get(node.id)?.file ? ` · ${fileRecords.get(node.id)!.file!.path}` : ''}
-                            {fileRecords.get(node.id)?.origins.length
-                              ? ` · Where ${fileRecords.get(node.id)!.origins.join(", ")} started`
-                              : ""}
+                          <span className="file-history-event" title={fileEventText(fileRecords.get(node.id))}>
+                            {fileEventText(fileRecords.get(node.id))}
                           </span>
                         ) : null}
                         <strong title={node.revision.manifest.summary}>
@@ -398,7 +441,7 @@ export function RevisionGraph({
                       <div
                         className="graph-branches"
                         style={{
-                          left: position.x + NODE_RADIUS,
+                          left: position.x + nodeRadius,
                           top: fileRecords ? 104 : 72,
                           maxWidth: width - position.x - 54,
                         }}
