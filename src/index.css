@@ -1247,10 +1247,11 @@ progress {
   border-bottom-color: #178d7c;
   font-weight: 650;
 }
+/* The changed-file list grows with its content and only scrolls once it is long. */
 .detail-body {
   padding: 19px 22px;
   overflow: auto;
-  max-height: calc(100vh - 527px);
+  max-height: 70vh;
   min-height: 150px;
   scrollbar-width: thin;
   scrollbar-color: #bccfc2 transparent;
@@ -1906,9 +1907,6 @@ input::placeholder {
   .history-layout {
     gap: 26px;
     grid-template-columns: minmax(0, 1.25fr) minmax(390px, 0.8fr);
-  }
-  .detail-body {
-    max-height: calc(100vh - 540px);
   }
 }
 @media (max-width: 1150px) {
