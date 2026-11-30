@@ -410,7 +410,7 @@ export const RESTORE_PAGE_SCRIPT = String.raw`
     for (var i = 0; i < segments.length; i++) {
       var s = segments[i];
       if (!s || s === '.' || s === '..' || /[\\\u0000-\u001f]/.test(s)) return { error: NOT_SAFE };
-      if (/[:*?"<>|]/.test(s) || /[. ]$/.test(s) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i.test(s)) return { error: NOT_WINDOWS + ': "' + s + '"' };
+      if (/[:*?"<>|]/.test(s) || /[. ]$/.test(s) || /^(?:CON|PRN|AUX|NUL|COM[0-9\u00b9\u00b2\u00b3]|LPT[0-9\u00b9\u00b2\u00b3])$/i.test(s.split('.')[0].trim())) return { error: NOT_WINDOWS + ': "' + s + '"' };
     }
     return { segments: segments };
   }

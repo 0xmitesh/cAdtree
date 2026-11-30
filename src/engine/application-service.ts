@@ -467,9 +467,10 @@ async function startOperation(
   body: Pick<ApplicationRecord, "sourceBranchId" | "review" | "plan">,
 ): Promise<ApplicationOperation> {
   const branchId = body.plan.destinationBranchId;
+  const now = options.now ? options.now() : new Date();
   const operationId = await createEventFolder(
     vault,
-    options.now,
+    () => now,
     (id) => applicationPath(branchId, id),
     "application",
   );
@@ -477,7 +478,7 @@ async function startOperation(
     schemaVersion: 1 as const,
     kind: "cadtree-file-application" as const,
     operationId,
-    createdAt: new Date().toISOString(),
+    createdAt: now.toISOString(),
     sourceBranchId: body.sourceBranchId,
     review: body.review,
     plan: body.plan,

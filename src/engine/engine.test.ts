@@ -38,7 +38,8 @@ import {
   restoreRevisionToFolder,
 } from './recovery-service';
 import { CADTREE_SCHEMA_VERSION, MAIN_BRANCH_ID, RevisionManifest } from './types';
-import { getObjectPathSegments } from './object-store';
+import { getObjectPathSegments, getQuarantineObjectPathSegments, verifyStoredObject, writeAndVerifyObject } from './object-store';
+import { importReferenceAttachment } from './references';
 
 test('Incremental Sha256Hasher matches Node crypto across boundary sizes and chunk splits', async () => {
   const sizes = [0, 1, 55, 56, 57, 63, 64, 65, 127, 128, 129, 4096, 131072];
@@ -85,6 +86,10 @@ test('Path validation and directory isolation enforce safety boundaries', async 
   assert.throws(() => splitAndValidatePath('Parts\\Sub\\Part.SLDPRT'), /backslashes/);
   assert.throws(() => splitAndValidatePath('C:/SolidWorks/Part.SLDPRT'), /drive prefixes/);
   assert.throws(() => splitAndValidatePath('Parts/CON.SLDPRT'), /reserved Windows device/);
+  assert.throws(() => splitAndValidatePath('Parts/COM0.SLDPRT'), /reserved Windows device/);
+  assert.throws(() => splitAndValidatePath('Parts/LPT0'), /reserved Windows device/);
+  assert.throws(() => splitAndValidatePath('Parts/COM¹.SLDPRT'), /reserved Windows device/);
+  assert.throws(() => splitAndValidatePath('Parts/CON .SLDPRT'), /reserved Windows device/);
   assert.throws(() => splitAndValidatePath('Parts/TrailingSpace /Part.SLDPRT'), /ends with space/);
 
   const collisions = checkCaseInsensitiveCollisions([
@@ -1107,4 +1112,142 @@ test('read failures on an untracked lock file never block capture; the same fail
     }),
     /Nothing was saved because a file could not be read \(bracket\.SLDPRT\).*close it there, then try again/,
   );
+});
+
+test('interrupted canonical object write leaves no permanent deadlock on retry for captures or references', async () => {
+  const root = new InMemoryFileSystemAdapter('c2-repro');
+  const working = await root.getDirectory(['working'], { create: true });
+  const vault = await root.getDirectory(['vault'], { create: true });
+  await initializeProjectVault(working, vault, 'C2 Repro');
+
+  const partBytes = new TextEncoder().encode('solid-bracket-bytes');
+  await working.writeFileBytes(['Bracket.SLDPRT'], partBytes);
+  const partSha = hashBytes(partBytes);
+  const partObjRel = getObjectPathSegments(partSha);
+
+  // Simulate Chromium FSAA creating a 0-byte canonical .bin on disk before an abort/failure in step 3.
+  // Step 3 cleanup must remove the canonical object our own failed write just created.
+  let injectFault = true;
+  root.setHooks({
+    onBeforeWrite: async (fullPath) => {
+      if (injectFault && fullPath.endsWith(`/${partObjRel.join('/')}`)) {
+        injectFault = false;
+        await vault.writeFileBytes(partObjRel, new Uint8Array(0));
+        throw new DOMException('Write cancelled by user.', 'AbortError');
+      }
+    },
+  });
+
+  await assert.rejects(
+    captureRevision(working, vault, {
+      branchId: MAIN_BRANCH_ID,
+      summary: 'Interrupted V1',
+      notes: { problem: '', modification: '', observations: '' },
+      workingFolders: { [MAIN_BRANCH_ID]: working },
+    }),
+    (err: unknown) => err instanceof DOMException && err.name === 'AbortError',
+  );
+  injectFault = false;
+  assert.equal(await vault.hasFile(partObjRel), false, 'step 3 cleanup removes the failed canonical object');
+
+  // Now simulate an unreferenced 0-byte leftover that survived (e.g. tab crash before cleanup):
+  // retry must move it aside into vault/quarantine/ and write the object fresh.
+  await vault.writeFileBytes(partObjRel, new Uint8Array(0));
+
+  const saved = await captureRevision(working, vault, {
+    branchId: MAIN_BRANCH_ID,
+    summary: 'Retried V1',
+    notes: { problem: '', modification: '', observations: '' },
+    workingFolders: { [MAIN_BRANCH_ID]: working },
+  });
+  assert.equal(saved.revision.manifest.displayNumber, 1);
+  assert.equal((await verifyStoredObject(vault, partSha, partBytes.byteLength)).valid, true);
+  assert.deepEqual(
+    await vault.readFileBytes(getQuarantineObjectPathSegments(partSha, 1)),
+    new Uint8Array(0),
+  );
+
+  // Also test an unreferenced truncated reference object left on disk before catalog commit.
+  const refBytes = new TextEncoder().encode('reference-pdf-bytes');
+  const refSha = hashBytes(refBytes);
+  const refObjRel = getObjectPathSegments(refSha);
+  await vault.writeFileBytes(refObjRel, refBytes.subarray(0, 4));
+  const afterRef = await importReferenceAttachment(
+    vault,
+    saved.vaultState.project.projectId,
+    {
+      name: 'spec.pdf',
+      type: 'application/pdf',
+      size: refBytes.byteLength,
+      stream: () => new Blob([refBytes]).stream(),
+    },
+    { title: 'Spec', description: '', tags: [] },
+  );
+  assert.equal(afterRef.references?.library.length, 1);
+  assert.equal((await verifyStoredObject(vault, refSha, refBytes.byteLength)).valid, true);
+  assert.deepEqual(
+    await vault.readFileBytes(getQuarantineObjectPathSegments(refSha, 1)),
+    refBytes.subarray(0, 4),
+  );
+
+  // Step 3/4 failure cleanup: a canonical object created by this failed write is removed cleanly.
+  const cleanupBytes = new TextEncoder().encode('cleanup-on-step4-failure');
+  const cleanupSha = hashBytes(cleanupBytes);
+  const cleanupObjRel = getObjectPathSegments(cleanupSha);
+  let tamperOnce = true;
+  root.setHooks({
+    onAfterWrite: async (fullPath) => {
+      if (tamperOnce && fullPath.endsWith(`/${cleanupObjRel.join('/')}`)) {
+        tamperOnce = false;
+        await vault.writeFileBytes(cleanupObjRel, new Uint8Array(0));
+      }
+    },
+  });
+  await assert.rejects(
+    writeAndVerifyObject(
+      vault,
+      'session-cleanup-check',
+      cleanupSha,
+      cleanupBytes.byteLength,
+      async () => new Blob([cleanupBytes]).stream(),
+      undefined,
+      { vaultState: afterRef },
+    ),
+    /Published object verification failed/,
+  );
+  root.setHooks({ onAfterWrite: undefined });
+  assert.equal(await vault.hasFile(cleanupObjRel), false);
+
+  // Committed history protection: corrupting an object referenced by a committed revision or reference
+  // MUST keep throwing the vault integrity error and never quarantine or overwrite it.
+  await vault.writeFileBytes(partObjRel, new Uint8Array([9, 9, 9]));
+  await working.writeFileBytes(['Extra.SLDPRT'], new TextEncoder().encode('extra'));
+  await assert.rejects(
+    captureRevision(working, vault, {
+      branchId: MAIN_BRANCH_ID,
+      summary: 'Blocked by corrupt committed object',
+      notes: { problem: '', modification: '', observations: '' },
+      workingFolders: { [MAIN_BRANCH_ID]: working },
+    }),
+    /Vault integrity error on reused object/,
+  );
+  assert.equal(await vault.hasFile(getQuarantineObjectPathSegments(partSha, 2)), false);
+
+  await vault.writeFileBytes(partObjRel, partBytes);
+  await vault.writeFileBytes(refObjRel, new Uint8Array([1]));
+  await assert.rejects(
+    importReferenceAttachment(
+      vault,
+      afterRef.project.projectId,
+      {
+        name: 'spec-duplicate.pdf',
+        type: 'application/pdf',
+        size: refBytes.byteLength,
+        stream: () => new Blob([refBytes]).stream(),
+      },
+      { title: 'Spec dup', description: '', tags: [] },
+    ),
+    /Vault integrity error on reused object/,
+  );
+  assert.equal(await vault.hasFile(getQuarantineObjectPathSegments(refSha, 2)), false);
 });

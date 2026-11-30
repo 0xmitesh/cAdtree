@@ -412,13 +412,20 @@ async function checkWorkspaceBudget(
       let allowance = CASE_ALLOWANCE;
       for (const branch of entry.project.vaultState.branches) {
         const folder = entry.project.workingFolders[branch.branchId];
+        const existingLeaf =
+          folder?.name ??
+          entry.project.workingPaths[branch.branchId]?.split("/").pop();
         if (folder) {
           const found = await longestRelativePaths(folder);
           longestFile = longestOf([longestFile, found.file]);
           longestDir = longestOf([longestDir, found.dir]);
         }
-        // The readable case folder name used on copy, with room for a counter.
-        allowance = Math.max(allowance, folderNameFor(branch.name, "Design case").length + " (2)".length);
+        // Keep the actual copied leaf name and leave room for a counter on future case names.
+        allowance = Math.max(
+          allowance,
+          existingLeaf?.length ?? 0,
+          folderNameFor(branch.name, "Design case").length + " (2)".length,
+        );
       }
       candidates.push({
         path: projectWorstPath({

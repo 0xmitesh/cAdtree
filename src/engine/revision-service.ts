@@ -367,7 +367,8 @@ export async function captureUnderLock(
       entry.sha256,
       entry.size,
       () => workingDir.readFileStream(segments),
-      input.signal
+      input.signal,
+      { vaultState }
     );
 
     processedBytes += entry.size;

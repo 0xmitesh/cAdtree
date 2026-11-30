@@ -34,7 +34,6 @@ export type UseCaptureActionsArgs = {
   assertProjectWritable: AssertProjectWritable;
   refindOpenProject: (context: Context, prescanned?: WorkspaceState) => Promise<OpenProjectLookup | null>;
   applyVaultState: (next: VaultState) => void;
-  setVaultState: Dispatch<SetStateAction<VaultState | null>>;
   setManagedProject: Dispatch<SetStateAction<ManagedProject | null>>;
   setWorkingFolders: Dispatch<SetStateAction<WorkingFolderBindings>>;
   setWorkingDir: Dispatch<SetStateAction<FileSystemDirectoryAdapter | null>>;
@@ -59,7 +58,6 @@ export function useCaptureActions({
   assertProjectWritable,
   refindOpenProject,
   applyVaultState,
-  setVaultState,
   setManagedProject,
   setWorkingFolders,
   setWorkingDir,
@@ -165,7 +163,7 @@ export function useCaptureActions({
    * files whose size and date match the result on screen are not read again. A failure keeps the last result.
    */
   const autoScanCurrent = async (context: Context) => {
-    if (!vaultDir) return;
+    if (!vaultDir || !workingFolders[activeBranchId]) return;
     try {
       await scan(
         vaultDir,
@@ -236,7 +234,7 @@ export function useCaptureActions({
             referenceAuthor: authStateRef.current.user ? { id: authStateRef.current.user.uid, displayName: authStateRef.current.user.displayName || authStateRef.current.user.email || 'User' } : undefined,
             onReferenceAttachmentsStored: (review, state) => {
               if (!context.current()) return;
-              setVaultState(state);
+              applyVaultState(state);
               params.onReferenceAttachmentsStored?.(review);
             },
             branchId,
@@ -260,7 +258,7 @@ export function useCaptureActions({
           // The revision is published and its lock released: update the Map and the revision listing.
           refreshGuidesAfter({ project: projectGuideTarget(workspace, managedProject), homeRoot });
           if (!context.current()) return;
-          setVaultState(result.vaultState);
+          applyVaultState(result.vaultState);
           setScanResult(null);
           // Publication succeeded even if a subsequent scan loses folder access.
           try {

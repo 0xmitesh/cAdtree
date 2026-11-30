@@ -150,6 +150,13 @@ export function useGetVersionActions({
           const projectFolder = await workspace.root.getDirectory(
             project.record.containerPath.split("/"),
           );
+          if (
+            (await projectFolder.queryPermission("readwrite")) !== "granted" &&
+            (await projectFolder.requestPermission("readwrite")) !== "granted"
+          )
+            throw new FolderAccessError(
+              "Read/write access to the project folder is required. Nothing was changed.",
+            );
           const result = await replaceWorkingFiles(vaultDir, projectFolder, {
             ...applicationOptions(context),
             mode: "restore-file",

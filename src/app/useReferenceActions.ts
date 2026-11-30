@@ -17,7 +17,7 @@ export type UseReferenceActionsArgs = {
   authStateRef: RefObject<AuthSnapshot>;
   perform: Perform;
   assertProjectWritable: AssertProjectWritable;
-  setVaultState: Dispatch<SetStateAction<VaultState | null>>;
+  applyVaultState: (next: VaultState) => void;
   setStatusBanner: Dispatch<SetStateAction<StatusBanner | null>>;
 };
 
@@ -34,7 +34,7 @@ export function useReferenceActions({
   authStateRef,
   perform,
   assertProjectWritable,
-  setVaultState,
+  applyVaultState,
   setStatusBanner,
 }: UseReferenceActionsArgs) {
   const handleAddReferences = async (files: File[], note: string) => {
@@ -68,7 +68,7 @@ export function useReferenceActions({
           // Show whatever was published, so the list never lags behind the disk.
           try {
             const latest = await openExistingVault(vaultDir);
-            if (context.current()) setVaultState(latest);
+            if (context.current()) applyVaultState(latest);
           } catch { /* the original error below is the one to report */ }
           if (published) refreshGuidesAfter({ project: projectGuideTarget(workspace, managedProject) });
           const remaining = files.slice(current);
@@ -86,7 +86,7 @@ export function useReferenceActions({
         const latest = await openExistingVault(vaultDir);
         refreshGuidesAfter({ project: projectGuideTarget(workspace, managedProject) });
         if (!context.current()) return;
-        setVaultState(latest);
+        applyVaultState(latest);
         setStatusBanner({
           type: "success",
           message: `Added ${published} reference${published === 1 ? "" : "s"} to the project. ${published === 1 ? "It is" : "They are"} included whenever you save a version.`,
@@ -106,7 +106,7 @@ export function useReferenceActions({
         const latest = await updateProjectReference(vaultDir, projectId, referenceId, { projectVersionId: null }, { signal: context.signal });
         refreshGuidesAfter({ project: projectGuideTarget(workspace, managedProject) });
         if (!context.current()) return;
-        setVaultState(latest);
+        applyVaultState(latest);
         setStatusBanner({ type: "success", message: "The reference no longer applies to the whole project. Versions you save from now on will not include it; earlier versions keep it." });
       },
       { rethrow: true, banner: false },

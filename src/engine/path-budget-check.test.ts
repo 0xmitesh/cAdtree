@@ -434,3 +434,43 @@ test('longestRelativePaths tracks the deepest folder separately', async () => {
   const found = await longestRelativePaths(root);
   assert.deepEqual(found, { file: 'a.txt', dir: 'empty/deeper-folder' });
 });
+
+test('bringWorkspaceIntoHome counts the actual working/<leaf> length in path budget', async () => {
+  const source = await freshWorkspace();
+  const project = await createProject(source, 'Gripper');
+  const main = project.workingFolders['branch-main']!;
+  await main.writeFileText(['Part.SLDPRT'], 'cad');
+  const first = await captureRevision(main, project.vaultDir, {
+    branchId: 'branch-main', summary: 'Base', notes, workingFolders: project.workingFolders,
+  });
+  const longCase = await createManagedBranch(source, project.record.containerPath, {
+    sourceRevisionId: first.revision.manifest.revisionId,
+    name: 'Case',
+    reason: 'Try',
+  });
+  // Rename working/Case to a longer folder name than `folderNameFor('Case') + ' (2)'`.
+  const actualLeaf = 'Case-renamed-with-a-longer-working-leaf-12345';
+  const container = await source.getDirectory(project.record.containerPath.split('/'));
+  const oldCaseDir = await container.getDirectory(['working', 'Case']);
+  const newCaseDir = await container.getDirectory(['working', actualLeaf], { create: true });
+  await newCaseDir.writeFileText(['Part.SLDPRT'], await oldCaseDir.readFileText(['Part.SLDPRT']));
+  await container.removeEntry(['working', 'Case'], { recursive: true });
+  const branchJsonPath = ['.cadtree', 'branches', `${longCase.createdBranchId}.json`];
+  const mapping = JSON.parse(await container.readFileText(branchJsonPath));
+  mapping.workingPath = `${project.record.containerPath}/working/${actualLeaf}`;
+  const { managementChecksum } = await import('./workspace-service');
+  mapping.payloadSha256 = managementChecksum(mapping);
+  await container.writeFileText(branchJsonPath, JSON.stringify(mapping));
+  const longestFile = `deep/sub/${'x'.repeat(80)}.SLDPRT`;
+  await newCaseDir.writeFileText(longestFile.split('/'), 'cad');
+
+  const rest = 1 + source.name.length + 1 + project.record.containerPath.length + 1 + 'working'.length + 1 + actualLeaf.length + 1 + longestFile.length + CRSWAP_CHARS;
+  const homeAddress = addressFor(WIN_HOME, rest, BLOCK_PATH_CHARS);
+  const home = await freshHome();
+  await assert.rejects(
+    bringWorkspaceIntoHome(home, source, { budget: { homeAddress: `${homeAddress}W` } }),
+    (error) => error instanceof PathBudgetError && error.requiredLength === BLOCK_PATH_CHARS + 1,
+  );
+  const ok = await bringWorkspaceIntoHome(home, source, { budget: { homeAddress } });
+  assert.equal(ok.pathBudget.requiredLength, BLOCK_PATH_CHARS);
+});

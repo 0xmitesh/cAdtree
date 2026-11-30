@@ -210,6 +210,9 @@ test('the page is self-contained: a strict CSP, no network references, no eval o
   assert.ok(!/vault\.(getDirectoryHandle|getFileHandle)\([^)]*create/.test(RESTORE_PAGE_SCRIPT));
   assert.ok(!/vault\.removeEntry|vault\.createWritable/.test(RESTORE_PAGE_SCRIPT));
   assert.ok(!/mode: 'readwrite'[^;]*vault|vault[^;]*mode: 'readwrite'/.test(RESTORE_PAGE_SCRIPT));
+  // Windows reserved device check matches folder-names.ts (0-9 and superscripts ¹²³).
+  assert.match(RESTORE_PAGE_SCRIPT, /COM\[0-9\\u00b9\\u00b2\\u00b3\]/);
+  assert.match(RESTORE_PAGE_SCRIPT, /LPT\[0-9\\u00b9\\u00b2\\u00b3\]/);
 });
 
 test('the page is deterministic, and only its generated time changes with the clock', () => {

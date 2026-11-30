@@ -1063,6 +1063,12 @@ test("event folder allocation is conservative: clashes move on, other errors pas
   assert.equal(await createEventFolder(vault, fixedNow, (id) => ["q", id], "application"), BASE_ID);
 });
 
+test("startOperation records createdAt from options.now", async () => {
+  const f = await fixture();
+  const op = await applyReviewed(f.vault, await f.review(), { ...f.options, now: fixedNow });
+  assert.equal(op.record?.createdAt, fixedNow().toISOString());
+});
+
 // ---- Revert mode: bring an older revision back onto its own branch ----
 async function revertFixture() {
   const vault = new InMemoryFileSystemAdapter("RVault"),

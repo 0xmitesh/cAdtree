@@ -24,10 +24,18 @@ export const locateProjectById = (
   projectId: string,
   storedPath: string,
 ): OpenProjectLookup => {
-  const matches = current.projects.filter((entry) => entry.projectId === projectId);
-  if (matches.length > 1 || matches[0]?.status === "duplicate")
+  const activeMatches = current.projects.filter(
+    (entry) => entry.projectId === projectId && entry.status !== "incomplete",
+  );
+  if (activeMatches.length > 1 || activeMatches[0]?.status === "duplicate")
     return { kind: "unavailable", workspace: current, reason: DUPLICATE_PROJECT_REASON };
-  const entry = matches[0];
+  const storedIncomplete = current.projects.find(
+    (entry) =>
+      entry.projectId === projectId &&
+      entry.status === "incomplete" &&
+      entry.containerPath === storedPath,
+  );
+  const entry = storedIncomplete ?? activeMatches[0];
   if (!entry?.project) {
     // A damaged or incomplete folder at the stored location is not "gone": it needs a look.
     const stillThere = current.projects.some((e) => !e.projectId && e.containerPath === storedPath);

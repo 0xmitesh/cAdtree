@@ -64,7 +64,10 @@ export function WorkspaceProjectsView(props: WorkspaceProjectsViewProps) {
   };
   const groups = new Map<string, WorkspaceProjectEntry[]>();
   for (const entry of props.workspace.projects) {
-    const key = entry.projectId ?? entry.containerPath;
+    const key =
+      entry.status === "incomplete"
+        ? `incomplete:${entry.containerPath}`
+        : (entry.projectId ?? `path:${entry.containerPath}`);
     groups.set(key, [...(groups.get(key) ?? []), entry]);
   }
   return (

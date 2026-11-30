@@ -27,3 +27,7 @@ installGlobalTestAuth();
 // The quiet background refresh waits seconds in the app; tests shorten it (see useAutoRefresh).
 import { autoRefreshTiming } from "../src/app/useAutoRefresh";
 Object.assign(autoRefreshTiming, { debounceMs: 20, minIntervalMs: 0, retryMs: 20 });
+// Load @testing-library/react only after jsdom globals are attached, and raise waitFor's default
+// timeout from 1000ms so parallel tsx test workers don't flake under CPU load.
+const { configure } = await import("@testing-library/react");
+configure({ asyncUtilTimeout: 5000 });

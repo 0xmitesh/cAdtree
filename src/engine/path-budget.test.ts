@@ -332,4 +332,8 @@ test('staging session folder is 22 chars, deterministic and collision-free over 
   const marker = INTERNAL_PATH_TEMPLATES.find((t) => t.label === 'knowledge publication marker')!;
   assert.equal(marker.relativeLength, 97);
   assert.equal(marker.reserveLength, 97);
+  const { getQuarantineObjectPathSegments } = await import('./object-store');
+  const quarantined = `vault/${getQuarantineObjectPathSegments(sha, 1).join('/')}`;
+  assert.equal(matchInternalPath(quarantined, 'file'), 'vault quarantined object');
+  assert.ok(quarantined.length + CRSWAP_CHARS <= internalReserve());
 });

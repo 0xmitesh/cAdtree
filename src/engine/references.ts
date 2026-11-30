@@ -306,9 +306,9 @@ async function publishCatalog(vault: FileSystemDirectoryAdapter, state: VaultSta
  * succeeds. Cleanup is per object, not after catalog publication: a later failure leaves at most a verified object in
  * objects/ (reused on retry), and an interrupted publication is still reported through its catalog record.
  */
-async function storeReferenceObject(vault: FileSystemDirectoryAdapter, sha256: string, size: number, stream: () => ReadableStream<Uint8Array>, signal?: AbortSignal) {
+async function storeReferenceObject(vault: FileSystemDirectoryAdapter, sha256: string, size: number, stream: () => ReadableStream<Uint8Array>, signal: AbortSignal | undefined, vaultState: VaultState) {
   const sessionId = newRecordId();
-  await writeAndVerifyObject(vault, sessionId, sha256, size, async () => stream(), signal);
+  await writeAndVerifyObject(vault, sessionId, sha256, size, async () => stream(), signal, { vaultState });
   await removeEmptyStagingSession(vault, sessionId);
 }
 export interface ReferenceMetadata { title: string; description: string; tags: string[] }
@@ -342,7 +342,7 @@ export async function importReferenceAttachment(vault: FileSystemDirectoryAdapte
     else library.push({ referenceId: id, ...cleanMetadata(metadata), versions: [version], projectVersionId, removed: false });
     validateLibrary(library, state.references?.library);
     options.onProgress?.({ phase: 'writing_objects', processedFiles: 0, totalFiles: 1, processedBytes: 0, totalBytes: measured.size, message: 'Copying and verifying the original reference attachment.' });
-    await storeReferenceObject(vault, measured.sha256, measured.size, () => source.stream(), options.signal);
+    await storeReferenceObject(vault, measured.sha256, measured.size, () => source.stream(), options.signal, state);
     throwIfCancelled(options.signal);
     await publishCatalog(vault, state, library, options.signal, [version], options.newRecordId);
     return openExistingVault(vault);
@@ -372,7 +372,7 @@ export async function storeCaptureReferenceAttachments(vault: FileSystemDirector
   prepareReferenceContext(proposed, scan, files, createReferenceReview(proposed, scan, explicit));
   for (const [index, version] of versions.entries()) {
     options.onProgress?.({ phase: 'writing_objects', currentFile: version.originalFilename, processedFiles: index, totalFiles: versions.length, processedBytes: 0, totalBytes: version.size, message: `Saving reference file ${version.originalFilename}…` });
-    await storeReferenceObject(vault, version.sha256, version.size, () => attachments[index].source.stream(), options.signal);
+    await storeReferenceObject(vault, version.sha256, version.size, () => attachments[index].source.stream(), options.signal, state);
   }
   const { openExistingVault } = await import('./vault-service');
   try { await publishCatalog(vault, state, library, options.signal, versions, options.newRecordId); }

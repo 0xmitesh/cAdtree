@@ -355,14 +355,15 @@ export async function exportRevisionForReview(options: ReviewExportOptions): Pro
       throwIfCancelled(signal);
       await destination.writeFileText([plan.summaryName], summaryText, { exclusive: true });
       progress('verifying_restored_files', 'Verifying exported bytes, summary and complete directory structure.', plan.files.length + references.length, writtenBytes);
-      const rawInventory = await readVerifiedInventory(destination, { signal });
       const expected = new Map([
         ...plan.files.map(f => [f.exportedPath, { sha256: f.sha256, size: f.size }] as const),
         ...references.map(r => [r.exportedPath, { sha256: r.sha256, size: r.size }] as const),
         [plan.summaryName, { sha256: hashString(summaryText), size: new TextEncoder().encode(summaryText).length }] as const,
         [plan.markerName, { sha256: hashString(markerText), size: new TextEncoder().encode(markerText).length }] as const,
       ]);
-      const inventory = { ...rawInventory, files: partitionSystemFiles(rawInventory.files, new Set(expected.keys())).files };
+      const expectedPaths = new Set(expected.keys());
+      const rawInventory = await readVerifiedInventory(destination, { signal }, expectedPaths);
+      const inventory = { ...rawInventory, files: partitionSystemFiles(rawInventory.files, expectedPaths).files };
       if (inventory.files.length !== expected.size || inventory.files.some(f => expected.get(f.path)?.sha256 !== f.sha256 || expected.get(f.path)?.size !== f.size) || JSON.stringify([...inventory.directories].sort()) !== JSON.stringify([...plan.directories, ...(references.length && plan.referencesDirectory ? [plan.referencesDirectory] : [])].sort())) throw new Error('Export verification failed: output does not match the reviewed files and directories.');
       throwIfCancelled(signal);
       await destination.removeEntry([plan.markerName]);

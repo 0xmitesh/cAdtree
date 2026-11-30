@@ -66,7 +66,7 @@ interface TreeNode {
  * recognised by ID; their rows keep a location-based key, so they cannot collide.
  */
 const projectNodeKey = (workspaceKey: string, entry: WorkspaceProjectEntry) =>
-  entry.projectId && entry.status !== "duplicate"
+  entry.projectId && entry.status !== "duplicate" && entry.status !== "incomplete"
     ? `${workspaceKey}/project:${entry.projectId}`
     : `${workspaceKey}/unidentified:${entry.containerPath}`;
 
@@ -118,6 +118,7 @@ export function WorkspaceTree(props: WorkspaceTreeProps) {
       const active =
         key === workspaceKey &&
         entry.status !== "duplicate" &&
+        entry.status !== "incomplete" &&
         entry.projectId !== undefined &&
         entry.projectId === props.projectId;
       const vault = active
