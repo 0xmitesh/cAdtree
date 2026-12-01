@@ -14,6 +14,8 @@ import { prepareApplyPreview, buildApplyPreview } from "../engine/apply-preview"
 import { applicationReview } from "../engine/application-service";
 import { applyReviewed } from '../engine/fixtures';
 import { appBusy, currentBranchId, openHomeWorkspace, selectBranch } from "../../tests/app-controls";
+// The Learn card says "version"; its tutorial pane keeps its own title until the tutorial rework.
+const paneTitle = (card: string) => (card === "Save your first version" ? "Save your first revision" : card);
 
 Object.assign(globalThis, { indexedDB });
 afterEach(async () => {
@@ -105,9 +107,9 @@ test("The final tutorial never compares, applies, recovers, switches or archives
 
 test("The final tutorial supports keyboard controls, Close and fresh replay; Tutorials 1–4 still open", async () => {
   const ui = render(<App />);
-  for (const title of ["Start with cAdtree", "Save your first revision", "Bring existing work into cAdtree", "Explore design alternatives"]) {
+  for (const title of ["Start with cAdtree", "Save your first version", "Bring existing work into cAdtree", "Explore design alternatives"]) {
     fireEvent.click(within(ui.getByRole("article", { name: title })).getByRole("button", { name: "Start tutorial" }));
-    const previous = within(ui.getByRole("dialog", { name: title }));
+    const previous = within(ui.getByRole("dialog", { name: paneTitle(title) }));
     assert.ok(previous.getByText("Step 1 of 6"));
     fireEvent.click(previous.getByRole("button", { name: "Close" }));
   }

@@ -241,7 +241,12 @@ test('A shown hidden case opens read-only: you can look and export, but nothing 
   fireEvent.click(ui.getByRole('button',{name:'Discard all…'}));
   fireEvent.click(ui.getByRole('button',{name:'Save version'}));
   assert.equal(ui.queryByRole('dialog'),null);
-  assert.ok(ui.getAllByText('This case is hidden. Unhide it in History → Design cases before saving or changing its files.').length>=1);
+  // One notice says the case is hidden (not a second copy on Changes), and the Save version form is locked.
+  assert.equal(ui.getAllByText(notice).length,1);
+  assert.equal(ui.queryAllByText('This case is hidden. Unhide it in History → Design cases before saving or changing its files.').length,0);
+  const form=[...ui.container.querySelectorAll<HTMLFormElement>('.capture-form')].find(f=>!f.closest('[hidden]'))!;
+  assert.equal(within(form).getByRole('textbox',{name:/What changed/}).hasAttribute('disabled'),true);
+  assert.equal((within(form).getByRole('button',{name:/Attach reference files/}) as HTMLButtonElement).disabled,true);
   // History: Get this version, Bring back and Copy are refused; Export a copy and Compare still work.
   fireEvent.click(nav.getByRole('button',{name:'History'}));
   fireEvent.click(ui.getByRole('button',{name:/^V3:/}));

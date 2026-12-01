@@ -15,7 +15,7 @@ test("homepage Learn cards replace the footer link and only the available tutori
   const learn = ui.getByRole("region", { name: "Learn cAdtree" });
   const cards = within(learn).getAllByRole("article");
   assert.deepEqual(cards.map((card) => within(card).getByRole("heading").textContent), [
-    "Start with cAdtree", "Save your first revision", "Bring existing work into cAdtree",
+    "Start with cAdtree", "Save your first version", "Bring existing work into cAdtree",
     "Explore design alternatives", "Compare, apply & recover",
   ]);
   assert.equal(within(learn).queryAllByText("Coming soon").length, 0);

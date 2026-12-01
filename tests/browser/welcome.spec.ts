@@ -67,18 +67,20 @@ for (const width of [1366, 390]) {
     await expect(cancelled).toHaveCount(1);
     await expect(cancelled).toHaveClass(/error/);
     await expect(cancelled).toContainText("Choose an empty dedicated folder");
+    // No workspace is open yet, so there is no Local workspace indicator.
+    await expect(page.locator(".compact-local-indicator")).toHaveCount(0);
+    // The notice is docked at the top of the content, in the page flow: it covers nothing.
     const noticeBounds = (await cancelled.boundingBox())!;
-    const labelBounds = (await page.locator(".compact-local-indicator").boundingBox())!;
     const mainBounds = (await page.getByRole("main").boundingBox())!;
-    expect(noticeBounds.y).toBeGreaterThan(labelBounds.y + labelBounds.height + 8);
-    expect(Math.abs(noticeBounds.x + noticeBounds.width / 2 - (mainBounds.x + mainBounds.width / 2))).toBeLessThan(1);
-    expect(Math.abs(noticeBounds.y + noticeBounds.height / 2 - 844 / 2)).toBeLessThan(1);
-    expect(noticeBounds.width).toBeLessThanOrEqual(680);
-    expect(await page.locator(".welcome-paths").boundingBox()).toEqual(contentBeforeWarning);
+    expect(noticeBounds.y - mainBounds.y).toBeLessThan(60);
+    expect(noticeBounds.x).toBeGreaterThanOrEqual(mainBounds.x);
+    expect(noticeBounds.x + noticeBounds.width).toBeLessThanOrEqual(mainBounds.x + mainBounds.width);
+    const contentWithWarning = (await page.locator(".welcome-paths").boundingBox())!;
+    expect(contentWithWarning.y).toBeGreaterThanOrEqual(noticeBounds.y + noticeBounds.height);
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(cancelled).toHaveCSS("color", "rgb(155, 61, 46)");
     await page.screenshot({
-      path: `artifacts/screenshots/welcome-centred-warning-${width}.png`,
+      path: `artifacts/screenshots/welcome-docked-warning-${width}.png`,
       fullPage: false,
     });
     const dismiss = cancelled.getByRole("button", { name: "Dismiss message" });
