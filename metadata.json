@@ -1,8 +1,0 @@
-{
-  "name": "cAdtree — every version you save",
-  "description": "Free, local-first version history for anyone who works with files: designers, engineers, artists, scientists. Save versions of your work, note why you changed it, and bring any version back.",
-  "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
-}

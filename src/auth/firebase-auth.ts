@@ -4,7 +4,11 @@
  * Signing in is optional: nothing in the app waits for it. This module does not import Firebase.
  * The Firebase code lives in firebase-adapter.ts and is loaded with import() only when the Account
  * control is opened, or after the first paint when a saved session may exist in this browser.
+ * A build without a Firebase configuration (see firebase-config.ts) never offers sign-in and never
+ * loads Firebase.
  */
+
+import { isSignInConfigured } from "./firebase-config";
 
 export interface AccountUser {
   uid: string;
@@ -27,6 +31,8 @@ export interface AuthAdapter {
   getCurrentState?(): AuthSnapshot;
   /** Starts loading the sign-in code ahead of a click (the real adapter loads Firebase lazily). */
   preload?(): void;
+  /** True when this build has no sign-in set up: the Account control is not shown. */
+  unavailable?: boolean;
 }
 
 export class SignInCancelledError extends Error {
@@ -209,6 +215,29 @@ export function createLazyAuthAdapter(
   };
 }
 
+/**
+ * The adapter for a build without a Firebase configuration: always signed out and ready. It loads
+ * nothing, and every sign-in call says sign-in is unavailable.
+ */
+export function createUnavailableAuthAdapter(): AuthAdapter {
+  const refuse = async (): Promise<never> => {
+    throw new SignInUnavailableError();
+  };
+  return {
+    unavailable: true,
+    getCurrentState: () => SIGNED_OUT,
+    subscribe(listener) {
+      listener(SIGNED_OUT);
+      return () => {};
+    },
+    signInWithGoogle: refuse,
+    signInWithEmail: refuse,
+    signUpWithEmail: refuse,
+    sendPasswordReset: refuse,
+    async signOut() {},
+  };
+}
+
 let defaultAdapter: AuthAdapter | null = null;
 
 export function resolveAuthAdapter(explicit?: AuthAdapter): AuthAdapter {
@@ -219,6 +248,6 @@ export function resolveAuthAdapter(explicit?: AuthAdapter): AuthAdapter {
     ).__CADTREE_TEST_AUTH__;
     if (testAdapter) return testAdapter;
   }
-  defaultAdapter ??= createLazyAuthAdapter();
+  defaultAdapter ??= isSignInConfigured() ? createLazyAuthAdapter() : createUnavailableAuthAdapter();
   return defaultAdapter;
 }

@@ -2,17 +2,20 @@ import "../../tests/dom";
 import { indexedDB } from "fake-indexeddb";
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import App from "../App";
 import {
   OFFLINE_SIGN_IN_MESSAGE,
   SIGN_IN_UNAVAILABLE_MESSAGE,
   SignInUnavailableError,
   createLazyAuthAdapter,
+  createUnavailableAuthAdapter,
+  resolveAuthAdapter,
   type AccountUser,
   type AuthAdapter,
   type AuthSnapshot,
 } from "../auth/firebase-auth";
+import { readFirebaseConfig } from "../auth/firebase-config";
 
 Object.assign(globalThis, { indexedDB });
 afterEach(() => {
@@ -99,7 +102,8 @@ test("opening the Account dialog starts loading the sign-in code; the app alone 
     preload: () => { preloads++; },
   };
   const ui = render(<App auth={adapter} />);
-  await tick();
+  // The app's own start-up (reading what this browser remembers) settles inside act.
+  await act(tick);
   assert.equal(preloads, 0);
   fireEvent.click(ui.getByRole("button", { name: "Account" }));
   await waitFor(() => assert.ok(ui.getByRole("dialog", { name: "Account" })));
@@ -125,4 +129,48 @@ test("a failure that is not about the connection says sign-in is unavailable; si
   } finally {
     console.error = quiet;
   }
+});
+
+const FULL_ENV = {
+  VITE_FIREBASE_API_KEY: "key",
+  VITE_FIREBASE_AUTH_DOMAIN: "example.firebaseapp.com",
+  VITE_FIREBASE_PROJECT_ID: "example",
+  VITE_FIREBASE_APP_ID: "1:2:web:3",
+};
+
+test("the Firebase configuration comes only from the four VITE_FIREBASE_* variables, all required", () => {
+  assert.deepEqual(readFirebaseConfig(FULL_ENV), {
+    apiKey: "key",
+    authDomain: "example.firebaseapp.com",
+    projectId: "example",
+    appId: "1:2:web:3",
+  });
+  assert.equal(readFirebaseConfig({}), null);
+  for (const name of Object.keys(FULL_ENV)) {
+    assert.equal(readFirebaseConfig({ ...FULL_ENV, [name]: undefined }), null, `${name} missing`);
+    assert.equal(readFirebaseConfig({ ...FULL_ENV, [name]: "  " }), null, `${name} blank`);
+  }
+  // Unit tests run without Vite, so there is no configuration and sign-in is not set up.
+  assert.equal(readFirebaseConfig(), null);
+  const holder = globalThis as { __CADTREE_TEST_AUTH__?: AuthAdapter };
+  const injected = holder.__CADTREE_TEST_AUTH__;
+  delete holder.__CADTREE_TEST_AUTH__;
+  try {
+    assert.equal(resolveAuthAdapter().unavailable, true, "the default adapter never loads Firebase");
+  } finally {
+    holder.__CADTREE_TEST_AUTH__ = injected;
+  }
+});
+
+test("without a Firebase configuration the Account control is not shown and sign-in loads nothing", async () => {
+  const adapter = createUnavailableAuthAdapter();
+  assert.deepEqual(adapter.getCurrentState!(), { ready: true, user: null });
+  await assert.rejects(adapter.signInWithGoogle(), { message: SIGN_IN_UNAVAILABLE_MESSAGE });
+  await assert.rejects(adapter.signInWithEmail!("a@example.com", "secret1"), { message: SIGN_IN_UNAVAILABLE_MESSAGE });
+  await adapter.signOut();
+
+  const ui = render(<App auth={adapter} />);
+  await act(tick);
+  assert.equal(ui.queryByRole("button", { name: "Account" }), null);
+  assert.ok(ui.getByText("Local by design"));
 });

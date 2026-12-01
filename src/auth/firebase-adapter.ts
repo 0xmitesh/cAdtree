@@ -11,7 +11,7 @@ import {
   type Auth,
   type User,
 } from "firebase/auth";
-import firebaseConfig from "../../firebase-applet-config.json";
+import { readFirebaseConfig } from "./firebase-config";
 
 import {
   SignInCancelledError,
@@ -78,7 +78,9 @@ let cachedFirebaseAdapter: AuthAdapter | null = null;
 
 function getFirebaseAuthInstance(): Auth {
   if (cachedAuthInstance) return cachedAuthInstance;
-  const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+  const config = readFirebaseConfig();
+  if (!config) throw new Error("Firebase configuration is missing.");
+  const app = getApps().length ? getApp() : initializeApp(config);
   const auth = getAuth(app);
   cachedAuthInstance = auth;
   return auth;
@@ -86,8 +88,7 @@ function getFirebaseAuthInstance(): Auth {
 
 /** What the lazy adapter loads: refuses (as "unavailable") when Firebase cannot be set up. */
 export function loadFirebaseAuthAdapter(): AuthAdapter {
-  const config = firebaseConfig as { apiKey?: string; authDomain?: string };
-  if (!config.apiKey || !config.authDomain) throw new SignInUnavailableError(new Error("Firebase configuration is missing."));
+  if (!readFirebaseConfig()) throw new SignInUnavailableError(new Error("Firebase configuration is missing."));
   try {
     getFirebaseAuthInstance();
   } catch (error) {

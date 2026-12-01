@@ -160,7 +160,7 @@ Cadtree Home                 one user-chosen root; .cadtree-home.json + .cadtree
 
 ```
 npm ci                       # install (never npm install / never edit the lockfile casually)
-npm run dev                  # app, http://127.0.0.1:2500 (real Firebase sign-in)
+npm run dev                  # app, http://127.0.0.1:2500 (real Firebase sign-in only when VITE_FIREBASE_* is set)
 npm run dev:synthetic        # synthetic preview, :2517 (fake "Test Engineer" sign-in; seeds 4 workspaces/9 projects)
 npm run dev:knowledge-lab    # :2727, Knowledge Explorer at /tests/knowledge-lab.html
 npm run lint                 # tsc --noEmit
@@ -178,7 +178,7 @@ node tests/tutorial-{3,4,5}-capture.cjs   # regenerate tutorial screenshots (nee
 - **CI:** `.github/workflows/ci.yml` (workflow `CI`) runs lint, `npm test`, `npm run test:knowledge-lab` and `npm run build` on every push to `main`, on every PR and on manual runs, and the Playwright browser tests (Playwright's Chromium, `LC_ALL=C.UTF-8`) on PRs and manual runs. It never deploys.
 - **Flaky tests:** `home-setup.test.tsx` and `branches.test.tsx` may still fail under full-suite load (each passes alone). If one fails, rerun it on its own and rerun the full suite. `navigation-cleanup.test.tsx` was a focus race, fixed in #75; if it fails now, treat it as real.
 - **Browser tests in the cloud sandbox:** run `npm run test:ui` with Playwright's own Chromium (`npx playwright install chromium`, no `CADTREE_BROWSER_CHANNEL`) and `LC_ALL=C.UTF-8`. The sandbox's system Chrome crashes when it reads stored OPFS handles. On Windows or Mac, `CADTREE_BROWSER_CHANNEL=chrome` is fine.
-- **AI Studio leftovers (kept on purpose):** the repo still syncs with Google AI Studio, so the package name `react-example`, `metadata.json` and the Gemini placeholder in `.env.example` stay. The unused dependencies (`@google/genai`, `express`, `dotenv`, `motion`) were removed, and the stale status-doc copy in `public/assets/aistudio/` is gone.
+- **AI Studio sync is retired** (2026-11-30): the package is `cadtree` 0.1.0, and `metadata.json`, the Gemini placeholders and the committed `firebase-applet-config.json` are gone. Firebase sign-in config comes only from `VITE_FIREBASE_*` env vars (`.env.example`); without them sign-in is hidden and Firebase never loads.
 
 Local checkout locations and the dev-server launcher are in the Project doc **cAdtree — Agent environment (private)**.
 
