@@ -269,22 +269,29 @@ const REASON_INLINE_MAX = 60;
 export function AppliedFrom({
   state,
   revisionId,
+  title,
 }: {
   state: VaultState;
   revisionId: string;
+  /** The version's title shown just above; a line that only repeats it is left out. */
+  title?: string;
 }) {
   return (
     <>
       {capturedOperations(state, revisionId).map((op) => {
         const record = op.record!;
         const number = sourceNumber(state, record.plan.sourceRevisionId);
+        const line =
+          record.plan.mode === "revert"
+            ? `Brought back ${number}`
+            : `Copied from ${number} on ${caseLabel(state, record.sourceBranchId)}`;
+        const repeatsTitle = line === title?.trim();
+        if (repeatsTitle && !record.plan.reason) return null;
         return (
           <p className="applied-from" key={op.operationId}>
-            {record.plan.mode === "revert"
-              ? `Brought back ${number}`
-              : `Copied from ${number} on ${caseLabel(state, record.sourceBranchId)}`}
+            {repeatsTitle ? null : line}
             {!record.plan.reason ? null : record.plan.reason.length <= REASON_INLINE_MAX ? (
-              <> — {record.plan.reason}</>
+              repeatsTitle ? record.plan.reason : <> — {record.plan.reason}</>
             ) : (
               <span className="applied-from-reason muted small">
                 {record.plan.reason}

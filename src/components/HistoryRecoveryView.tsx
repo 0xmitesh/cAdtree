@@ -476,6 +476,7 @@ function ProjectHistoryRecoveryView(props: HistoryRecoveryViewProps) {
               <AppliedFrom
                 state={vaultState}
                 revisionId={rev.manifest.revisionId}
+                title={rev.manifest.summary}
               />
               <div className="detail-tabs" aria-label="Version sections">
                 {(["changes", "references", "notes"] as const).map((t) => (

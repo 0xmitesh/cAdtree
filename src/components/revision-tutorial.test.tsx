@@ -36,7 +36,7 @@ test("Tutorial 2 uses the shared gated carousel without changing the connected p
   await waitFor(() => assert.equal(appBusy(ui), false));
   fireEvent.click(ui.getByRole("button", { name: "cAdtree introduction" }));
   const before = inventorySignature(await readVerifiedInventory(root));
-  const card = within(ui.getByRole("article", { name: "Save your first revision" }));
+  const card = within(ui.getByRole("article", { name: "Save your first version" }));
   fireEvent.click(card.getByRole("button", { name: "Start tutorial" }));
   const dialog = within(ui.getByRole("dialog", { name: tutorial.title }));
   const next = () => fireEvent.click(dialog.getByRole("button", { name: "Next" }));
@@ -83,7 +83,7 @@ test("Tutorial 2 uses the shared gated carousel without changing the connected p
 
 test("Tutorial 2 closes and reopens at its first step using keyboard controls", async () => {
   const ui = render(<App />);
-  const card = within(ui.getByRole("article", { name: "Save your first revision" }));
+  const card = within(ui.getByRole("article", { name: "Save your first version" }));
   const trigger = card.getByRole("button", { name: "Start tutorial" });
   const user = userEvent.setup({ document });
   trigger.focus();

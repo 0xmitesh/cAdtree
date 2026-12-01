@@ -1377,12 +1377,14 @@ export default function App({ auth }: { auth?: AuthAdapter } = {}) {
           onLearn={() => setLearningOpen(true)}
         />
         <div className="workspace-shell">
-          <div className="shell-top-bar">
-            <span className="local-indicator compact-local-indicator">
-              <i />
-              Local workspace
-            </span>
-          </div>
+          {workspace && !homeView ? (
+            <div className="shell-top-bar">
+              <span className="local-indicator compact-local-indicator">
+                <i />
+                Local workspace
+              </span>
+            </div>
+          ) : null}
           <main id="main-content" aria-busy={busy}>
             <AppNotices
               progress={progress}

@@ -1,4 +1,10 @@
-import type { Dispatch, SetStateAction } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import {
   IntegrityNotice,
   Notice,
@@ -57,45 +63,13 @@ export function AppNotices({
         </div>
       ) : null}
       {statusBanner && (projectView || bannerScope === "workspace") ? (
-        <div className="global-feedback app-status-feedback">
-          <Notice
-            type={statusBanner.type}
-            onDismiss={() => setStatusBanner(null)}
-          >
-            <MessageLines text={statusBanner.message} />
-            {statusBanner.action && projectView ? (
-              <>{" "}<button
-                className="text-button"
-                disabled={busy}
-                onClick={() => {
-                  const { run } = statusBanner.action!;
-                  setStatusBanner(null);
-                  run();
-                }}
-              >
-                {statusBanner.action.label}
-              </button></>
-            ) : null}
-            {statusBanner.copyFolder && projectView ? (
-              <>{" "}<CopyFolderPathButton
-                label={statusBanner.copyFolder.label}
-                resolve={statusBanner.copyFolder.resolve}
-                className="text-button"
-              /></>
-            ) : null}
-            {statusBanner.type === "error" &&
-            statusBanner.reconnect &&
-            projectView ? (
-              <button
-                className="text-button"
-                disabled={busy}
-                onClick={onReattachWorkingFolder}
-              >
-                Reconnect workspace
-              </button>
-            ) : null}
-          </Notice>
-        </div>
+        <StatusDock
+          banner={statusBanner}
+          setStatusBanner={setStatusBanner}
+          projectView={projectView}
+          busy={busy}
+          onReattachWorkingFolder={onReattachWorkingFolder}
+        />
       ) : null}
       {projectView && vaultState ? (
         <div className="global-integrity">
@@ -134,5 +108,144 @@ export function AppNotices({
         </div>
       ) : null}
     </>
+  );
+}
+
+const AUTO_DISMISS_MIN_MS = 6000;
+const AUTO_DISMISS_MAX_MS = 20000;
+/** Reading time per character, so a longer notice stays up longer. */
+const AUTO_DISMISS_PER_CHAR_MS = 60;
+/** Matches the collapse transition on `.app-status-feedback.leaving`. */
+export const STATUS_FADE_MS = 300;
+
+/**
+ * How long a status notice stays before it fades out on its own, or null when it
+ * stays until closed: errors, and any notice that shows a button to act on.
+ */
+export function statusBannerAutoDismissMs(
+  banner: StatusBanner,
+  projectView: boolean,
+): number | null {
+  if (banner.type === "error") return null;
+  if (projectView && (banner.action || banner.copyFolder)) return null;
+  return Math.min(
+    AUTO_DISMISS_MAX_MS,
+    Math.max(AUTO_DISMISS_MIN_MS, banner.message.length * AUTO_DISMISS_PER_CHAR_MS),
+  );
+}
+
+const prefersReducedMotion = () =>
+  typeof window !== "undefined" &&
+  typeof window.matchMedia === "function" &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/**
+ * The status notice, docked in the page flow at the top of the content so it never
+ * covers a form. Success and info notices fade out after a reading time (paused
+ * while pointed at, focused or while the tab is hidden); errors and notices with
+ * a button stay until closed and are scrolled into view if they appear off screen.
+ */
+function StatusDock({
+  banner,
+  setStatusBanner,
+  projectView,
+  busy,
+  onReattachWorkingFolder,
+}: {
+  banner: StatusBanner;
+  setStatusBanner: Dispatch<SetStateAction<StatusBanner | null>>;
+  projectView: boolean;
+  busy: boolean;
+  onReattachWorkingFolder: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [pageHidden, setPageHidden] = useState(
+    () => typeof document !== "undefined" && document.hidden,
+  );
+  const [leaving, setLeaving] = useState<StatusBanner | null>(null);
+  const autoDismissMs = statusBannerAutoDismissMs(banner, projectView);
+  const paused = hovered || focused || pageHidden;
+
+  useEffect(() => {
+    const update = () => setPageHidden(document.hidden);
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, []);
+
+  // A notice that waits for the user is brought into view when it appears off screen.
+  useEffect(() => {
+    if (autoDismissMs !== null) return;
+    const element = ref.current;
+    if (!element || element.getBoundingClientRect().top >= 0) return;
+    element.scrollIntoView?.({
+      block: "nearest",
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+    });
+  }, [banner, autoDismissMs]);
+
+  useEffect(() => {
+    if (autoDismissMs === null || paused || leaving === banner) return;
+    const timer = setTimeout(() => setLeaving(banner), autoDismissMs);
+    return () => clearTimeout(timer);
+  }, [banner, autoDismissMs, paused, leaving]);
+
+  useEffect(() => {
+    if (leaving !== banner) return;
+    const timer = setTimeout(
+      () => setStatusBanner((current) => (current === banner ? null : current)),
+      prefersReducedMotion() ? 0 : STATUS_FADE_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [leaving, banner, setStatusBanner]);
+
+  return (
+    <div
+      ref={ref}
+      className={`global-feedback app-status-feedback${leaving === banner ? " leaving" : ""}`}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+          setFocused(false);
+      }}
+    >
+      <div className="app-status-feedback-inner">
+        <Notice type={banner.type} onDismiss={() => setStatusBanner(null)}>
+          <MessageLines text={banner.message} />
+          {banner.action && projectView ? (
+            <>{" "}<button
+              className="text-button"
+              disabled={busy}
+              onClick={() => {
+                const { run } = banner.action!;
+                setStatusBanner(null);
+                run();
+              }}
+            >
+              {banner.action.label}
+            </button></>
+          ) : null}
+          {banner.copyFolder && projectView ? (
+            <>{" "}<CopyFolderPathButton
+              label={banner.copyFolder.label}
+              resolve={banner.copyFolder.resolve}
+              className="text-button"
+            /></>
+          ) : null}
+          {banner.type === "error" && banner.reconnect && projectView ? (
+            <button
+              className="text-button"
+              disabled={busy}
+              onClick={onReattachWorkingFolder}
+            >
+              Reconnect workspace
+            </button>
+          ) : null}
+        </Notice>
+      </div>
+    </div>
   );
 }

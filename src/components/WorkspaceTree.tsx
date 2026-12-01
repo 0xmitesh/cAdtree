@@ -210,6 +210,11 @@ export function WorkspaceTree(props: WorkspaceTreeProps) {
     });
     setFocusedKey(selectedKey);
   }, [selectedKey, workspaceKey, projectKey, props.projectView]);
+  // Showing or hiding hidden cases adds or removes rows: keep the open one in view.
+  useEffect(() => {
+    rows.current.get(selectedKey)?.scrollIntoView?.({ block: "nearest" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showHidden]);
 
   const visible: VisibleNode[] = [];
   const flatten = (nodes: TreeNode[], depth: number, parent?: string) =>

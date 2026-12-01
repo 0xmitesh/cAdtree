@@ -31,7 +31,7 @@ const TUTORIAL_CARDS: TutorialCard[] = [
   },
   {
     id: "first-revision",
-    title: "Save your first revision",
+    title: "Save your first version",
     description: "Save a meaningful design state and find your CAD files again.",
     preview: "revision",
     category: "primary",
@@ -87,7 +87,7 @@ function TutorialPreview({ kind }: { kind: Preview }) {
   if (kind === "revision") {
     return (
       <div className="learn-revision-preview">
-        <div className="learn-revision-flow"><span>R01</span><ArrowRight size={22} /><span>R02</span></div>
+        <div className="learn-revision-flow"><span>V1</span><ArrowRight size={22} /><span>V2</span></div>
         <p><File size={15} /> Design files <span className="learn-change-dot" /> Changes saved</p>
       </div>
     );

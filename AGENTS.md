@@ -18,7 +18,8 @@ Cadtree Home                 one user-chosen root; .cadtree-home.json + .cadtree
 └── <Workspace>/             .cadtree-workspace.json (workspaceId), projects/
     └── projects/<Project>/  .cadtree/{project.json, ready.json, attempt.json, branches/<branchId>.json}; _MAP cAdtree.txt (derived text), _RESTORE cAdtree.html (derived page)
         ├── vault/           objects/<2>/<sha256>.bin, revisions/ (<rev>.manifest.json + derived <rev>.txt listing), branches/, completed/,
-        │                    components/, references/, applications/, case-lifecycle/, staging/, quarantine/  (immutable, verified history)
+        │                    components/, references/, applications/, case-lifecycle/, staging/, quarantine/, knowledge/ (Knowledge Lab records)
+        │                    (immutable, verified history); cache/index.json (derived speed-up copy, not authoritative)
         ├── working/main     Main's working files (the user edits these in CAD)
         ├── working/<Case>   one independent working folder per design case (branch)
         └── Discarded/       <date time>/ copies of discarded or replaced unsaved changes (+ `_DISCARDED cAdtree.txt`), never deleted by cAdtree
@@ -164,7 +165,7 @@ npm run dev:synthetic        # synthetic preview, :2517 (fake "Test Engineer" si
 npm run dev:knowledge-lab    # :2727, Knowledge Explorer at /tests/knowledge-lab.html
 npm run lint                 # tsc --noEmit
 npm run check:licenses       # dependency licences against the allowlist
-npm test                     # engine/history/knowledge/components (~630 tests)
+npm test                     # engine/history/knowledge/components (~910 tests)
 npm run test:knowledge-lab   # 27 tests
 npm run build
 npm run test:ui              # Playwright; needs `npx playwright install chromium` or CADTREE_BROWSER_CHANNEL=chrome

@@ -19,7 +19,7 @@ import { createReferenceReview, prepareReferenceContext, referenceSelectionChang
 import { RevisionAttachments, type DraftReferenceAttachment } from './RevisionAttachments';
 import { DiscardDialog, type DiscardController } from "./DiscardDialog";
 import type { DiscardSelection } from "../app/useDiscardActions";
-import { caseLabel } from "../engine/case-lifecycle";
+import { caseLabel, caseLifecycle, caseWriteBlock } from "../engine/case-lifecycle";
 
 export interface ChangesCaptureViewProps {
   onEnableComponentTracking?: () => Promise<void>;
@@ -207,6 +207,15 @@ export function ChangesCaptureView({
       !validPaths.has(n.path) &&
       (n.problem.trim() || n.modification.trim() || n.observations.trim()),
   );
+  // While saving is refused (a hidden case, a damaged history, an unfinished Apply...),
+  // the Save version form cannot be edited either.
+  const saveBlocked = Boolean(operationBlockReason) || Boolean(damaged);
+  const formDisabled = busy || saveBlocked;
+  // A hidden case already shows one notice at the top of the project page.
+  const hiddenCase = caseLifecycle(vaultState, activeBranchId).status === "archived";
+  const showBlockNotice =
+    Boolean(operationBlockReason) &&
+    !(hiddenCase && operationBlockReason === caseWriteBlock(vaultState, activeBranchId));
   const discardDisabled = busy || !workingFolderName || Boolean(discard?.blockedReason);
   const discardReason = discard?.blockedReason ?? (!workingFolderName ? "Connect the working folder first." : undefined);
   const discardItem = (path: string, renamed = false) =>
@@ -305,7 +314,7 @@ export function ChangesCaptureView({
       </div>
       <div className="scan-strip">
         <span>
-          <strong>{workingFolderName ?? "No working folder connected"}</strong>
+          <strong>{workingFolderName ? caseLabel(vaultState, activeBranchId) : "No working folder connected"}</strong>
           {head
             ? " · Since " + formatRevisionNumber(head.manifest.displayNumber)
             : " · First version"}
@@ -329,7 +338,7 @@ export function ChangesCaptureView({
           ) : null}
         </span>
       </div>
-      {operationBlockReason ? <Notice>{operationBlockReason}</Notice> : null}
+      {showBlockNotice ? <Notice>{operationBlockReason}</Notice> : null}
       {!workingFolderName ? (
         <Notice>
           Connect a working folder to check for changes and save versions.{" "}
@@ -491,6 +500,7 @@ export function ChangesCaptureView({
                         <button
                           className="text-button note-action"
                           aria-label={`Add note for ${file.path}`}
+                          disabled={formDisabled}
                           onClick={() => {
                             setNotePath(file.path);
                             setFileNotes((prev) => ({
@@ -569,7 +579,7 @@ export function ChangesCaptureView({
                   required
                   value={summary}
                   onChange={(e) => setSummary(e.target.value)}
-                  disabled={busy}
+                  disabled={formDisabled}
                   placeholder="e.g. Refine housing clearance"
                 />
               </label>
@@ -577,10 +587,10 @@ export function ChangesCaptureView({
                 label={null}
                 value={notes}
                 onChange={setNotes}
-                disabled={busy}
+                disabled={formDisabled}
                 scope="Overall"
               />
-              <button className="text-button" type="button" disabled={busy} aria-expanded={showAttachments} onClick={() => { setShowAttachments(value => !value); if (!referenceReview && effectiveReferences) setReferenceReview(effectiveReferences); }}>
+              <button className="text-button" type="button" disabled={formDisabled} aria-expanded={showAttachments} onClick={() => { setShowAttachments(value => !value); if (!referenceReview && effectiveReferences) setReferenceReview(effectiveReferences); }}>
                 {showAttachments ? '− Hide reference files' : '+ Attach reference files'}{attachments.length ? ` (${attachments.length})` : ''}
               </button>
               {showAttachments && scan && effectiveReferences ? <RevisionAttachments state={vaultState} scan={scan} identityReview={identityReview} review={effectiveReferences} onReview={setReferenceReview} attachments={attachments} onAttachments={setAttachments} busy={busy} needsAttention={Boolean(referenceConflict)} /> : null}
@@ -626,7 +636,7 @@ export function ChangesCaptureView({
                       }))
                     }
                     scope={notePath}
-                    disabled={busy}
+                    disabled={formDisabled}
                   />
                   <button
                     className="text-button danger"

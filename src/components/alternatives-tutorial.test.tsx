@@ -11,6 +11,8 @@ import { createManagedBranch, resolveManagedProject } from "../engine/workspace-
 import { inventorySignature, readVerifiedInventory } from "../engine/copy-service";
 import { clearAllConvenienceMetadata } from "../engine/idb-store";
 import { appBusy, currentBranchId, openHomeWorkspace, selectBranch } from "../../tests/app-controls";
+// The Learn card says "version"; its tutorial pane keeps its own title until the tutorial rework.
+const paneTitle = (card: string) => (card === "Save your first version" ? "Save your first revision" : card);
 
 Object.assign(globalThis, { indexedDB });
 afterEach(async () => {
@@ -94,9 +96,9 @@ test("Tutorial 4's full gated walkthrough leaves an active case, uncaptured edit
 
 test("Tutorial 4 supports keyboard carousel controls, Close and a fresh replay; Tutorials 1–3 still open", async () => {
   const ui = render(<App />);
-  for (const title of ["Start with cAdtree", "Save your first revision", "Bring existing work into cAdtree"]) {
+  for (const title of ["Start with cAdtree", "Save your first version", "Bring existing work into cAdtree"]) {
     fireEvent.click(within(ui.getByRole("article", { name: title })).getByRole("button", { name: "Start tutorial" }));
-    const previous = within(ui.getByRole("dialog", { name: title }));
+    const previous = within(ui.getByRole("dialog", { name: paneTitle(title) }));
     assert.ok(previous.getByText("Step 1 of 6"));
     fireEvent.click(previous.getByRole("button", { name: "Close" }));
   }

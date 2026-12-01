@@ -268,6 +268,17 @@ test("AppliedFrom is one plain line: Brought back <rev> / Copied from <rev> on <
   assert.ok(mergeDetails.getByRole("heading", { level: 3, name: "Copied files" }));
 });
 
+test("AppliedFrom leaves out a line that only repeats the version title, but keeps its reason", () => {
+  const repeat = render(<AppliedFrom state={capturedOperation("revert", "")} revisionId="final" title="Brought back V3" />);
+  assert.equal(repeat.container.querySelector(".applied-from"), null);
+  cleanup();
+  const withReason = render(<AppliedFrom state={capturedOperation("revert")} revisionId="final" title="Brought back V3" />);
+  assert.equal(withReason.container.textContent, "Because");
+  cleanup();
+  const differentTitle = render(<AppliedFrom state={capturedOperation("merge")} revisionId="final" title="Copied 1 file from Prototype" />);
+  assert.equal(differentTitle.container.textContent, "Copied from V8 on Prototype — Because");
+});
+
 // ---- The hook with a real in-memory project ----
 async function project() {
   const vault = new InMemoryFileSystemAdapter("UVault"),
