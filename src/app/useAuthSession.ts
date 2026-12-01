@@ -185,6 +185,8 @@ export function useAuthSession({
     }
   };
   return {
+    // False when this build has no sign-in set up; the Account control is then not shown.
+    signInAvailable: !authAdapter.unavailable,
     authState,
     authStateRef,
     accountDialog,

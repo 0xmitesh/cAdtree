@@ -238,13 +238,23 @@ export function checkPackages(entries, options = {}) {
 
 // --- Command line ----------------------------------------------------------
 
+// Runs npm without `shell: true` (deprecated with arguments, Node DEP0190). Under `npm run`, npm's
+// own CLI script is in npm_execpath and runs with this Node; otherwise Windows needs cmd.exe to
+// start npm.cmd, and other systems run npm directly.
+function npmCommand(args) {
+  const npmCli = process.env.npm_execpath;
+  if (npmCli && /\.c?js$/.test(npmCli)) return [process.execPath, [npmCli, ...args]];
+  if (process.platform === "win32") return [process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", "npm", ...args]];
+  return ["npm", args];
+}
+
 function listInstalledPackages(projectDir) {
-  const output = execFileSync("npm", ["query", "*", "--json"], {
+  const [command, args] = npmCommand(["query", "*", "--json"]);
+  const output = execFileSync(command, args, {
     cwd: projectDir,
     encoding: "utf8",
     maxBuffer: 256 * 1024 * 1024,
     stdio: ["ignore", "pipe", "pipe"],
-    shell: process.platform === "win32",
   });
   return JSON.parse(output);
 }

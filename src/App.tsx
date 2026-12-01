@@ -170,6 +170,7 @@ export default function App({ auth }: { auth?: AuthAdapter } = {}) {
     handleContinueWithGoogle,
     handleSubmitEmailAuth,
     handleForgotPassword,
+    signInAvailable,
   } = useAuthSession({
     auth,
     // Declared below by useOperation; read only after this render.
@@ -1370,7 +1371,7 @@ export default function App({ auth }: { auth?: AuthAdapter } = {}) {
           }}
           onAllWorkspaces={allWorkspaces}
           accountLabel={accountLabel(authState.user)}
-          onAccount={openAccount}
+          onAccount={signInAvailable ? openAccount : undefined}
           onBrowseFolders={() => setExplorerOpen(true)}
           onLearn={() => setLearningOpen(true)}
         />
