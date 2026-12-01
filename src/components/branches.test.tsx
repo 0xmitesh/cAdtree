@@ -283,6 +283,22 @@ test("App creates cases, preserves Main and case notes, and keeps graph highligh
   await selectBranch(ctx.ui, "branch-main");
   await waitFor(() => assert.equal(appBusy(ctx.ui), false));
   assert.ok(ctx.ui.getByText("Records and file contents checked"));
+  // Creating a case and saving another version preserves V1's verified object status.
+  fireEvent.click(ctx.ui.getByRole("button", { name: "Graph" }));
+  await createFromUI(ctx, "Case B");
+  await ctx.main.writeFileBytes(["Part.SLDPRT"], new Uint8Array([9, 9]));
+  await selectBranch(ctx.ui, "branch-main");
+  fireEvent.click(within(ctx.ui.getByRole("navigation")).getByRole("button", { name: "Changes" }));
+  await waitForScan(ctx.ui);
+  changes = visibleChanges(ctx.ui.container);
+  fireEvent.change(changes.getByRole("textbox", { name: /What changed/ }), { target: { value: "Main V3" } });
+  fireEvent.click(changes.getByRole("button", { name: "Save version" }));
+  await waitFor(async () => assert.equal((await openExistingVault(ctx.vault)).revisions.length, 3));
+  await waitFor(() => assert.equal(appBusy(ctx.ui), false));
+  fireEvent.click(ctx.ui.getByRole("button", { name: "History" }));
+  fireEvent.click(ctx.ui.getByRole("button", { name: /V1: Original housing/ }));
+  fireEvent.click(within(ctx.ui.container.querySelector<HTMLElement>(".revision-detail")!).getByText("Troubleshooting"));
+  assert.ok(ctx.ui.getByText("Records and file contents checked"));
 });
 
 test("Create design case works without a Why and still stores one when given", async () => {

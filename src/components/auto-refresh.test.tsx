@@ -354,3 +354,19 @@ test("the hash cache is never used across cases", () => {
   assert.equal(knownHashesFor(null, "case-A"), undefined);
   assert.deepEqual([...knownHashesFor(previous, "case-A")!.keys()], ["a.txt"]);
 });
+
+test("auto-scan of an unconnected case does not show 'Couldn't check files'", async () => {
+  const { sample, ui, nav } = await openSample();
+  // Remove the prototype case's working folder on disk so switching to it leaves it unconnected.
+  const caseId = sample.caseId;
+  await sample.workspace.root.removeEntry(
+    [...sample.project.record.containerPath.split("/"), "working", sample.caseFolder.name],
+    { recursive: true },
+  );
+  await selectBranch(ui, caseId);
+  fireEvent.click(nav.getByRole("button", { name: "Changes" }));
+  await focusWindow();
+  await sleep(100);
+  assert.equal(ui.queryByTestId("check-failed"), null);
+  assert.equal(ui.queryByText(/Couldn't check files/), null);
+});

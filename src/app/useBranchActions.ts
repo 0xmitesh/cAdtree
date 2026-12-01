@@ -21,6 +21,7 @@ export type UseBranchActionsArgs = {
   activeBranchId: string;
   managedProject: ManagedProject | null;
   workspace: WorkspaceState | null;
+  homeRoot?: FileSystemDirectoryAdapter | null;
   operationRef: RefObject<AbortController | null>;
   contextVersion: RefObject<number>;
   perform: Perform;
@@ -36,7 +37,6 @@ export type UseBranchActionsArgs = {
   refreshWorkspace: () => Promise<void>;
   ensureHomeAddress: (scope: "home" | "workspace") => Promise<void>;
   budgetWorkspaceAddress: () => Promise<string | undefined>;
-  setVaultState: Dispatch<SetStateAction<VaultState | null>>;
   setManagedProject: Dispatch<SetStateAction<ManagedProject | null>>;
   setWorkingFolders: Dispatch<SetStateAction<WorkingFolderBindings>>;
   setWorkingDir: Dispatch<SetStateAction<FileSystemDirectoryAdapter | null>>;
@@ -53,6 +53,7 @@ export function useBranchActions({
   activeBranchId,
   managedProject,
   workspace,
+  homeRoot,
   operationRef,
   contextVersion,
   perform,
@@ -64,7 +65,6 @@ export function useBranchActions({
   refreshWorkspace,
   ensureHomeAddress,
   budgetWorkspaceAddress,
-  setVaultState,
   setManagedProject,
   setWorkingFolders,
   setWorkingDir,
@@ -252,10 +252,10 @@ export function useBranchActions({
             },
           );
           // The case is published: update the Map (the new case and its folder).
-          refreshGuidesAfter({ project: projectGuideTarget(workspace, current) });
+          refreshGuidesAfter({ project: projectGuideTarget(workspace, current), homeRoot });
           if (!context.current()) return;
           setManagedProject(current);
-          setVaultState(current.vaultState);
+          applyVaultState(current.vaultState);
           setWorkingFolders(current.workingFolders);
           setWorkingDir(current.workingFolders[current.createdBranchId]!);
           setActiveBranchId(current.createdBranchId);

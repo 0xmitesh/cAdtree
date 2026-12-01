@@ -441,10 +441,14 @@ export async function openWorkspace(
   }
   const counts = new Map<string, number>();
   for (const entry of projects)
-    if (entry.projectId)
+    if (entry.projectId && entry.status !== "incomplete")
       counts.set(entry.projectId, (counts.get(entry.projectId) ?? 0) + 1);
   for (const entry of projects)
-    if (entry.projectId && counts.get(entry.projectId)! > 1) {
+    if (
+      entry.projectId &&
+      entry.status !== "incomplete" &&
+      counts.get(entry.projectId)! > 1
+    ) {
       entry.status = "duplicate";
       entry.issues.push(DUPLICATE_PROJECT_REASON);
     }

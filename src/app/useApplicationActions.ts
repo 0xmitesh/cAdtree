@@ -27,6 +27,7 @@ export type UseApplicationActionsArgs = {
   activeBranchId: string;
   managedProject: ManagedProject | null;
   workspace: WorkspaceState | null;
+  homeRoot?: FileSystemDirectoryAdapter | null;
   perform: Perform;
   assertProjectWritable: AssertProjectWritable;
   applyVaultState: (next: VaultState) => void;
@@ -61,6 +62,7 @@ export function useApplicationActions({
   activeBranchId,
   managedProject,
   workspace,
+  homeRoot,
   perform,
   assertProjectWritable,
   applyVaultState,
@@ -164,7 +166,7 @@ export function useApplicationActions({
         } finally {
           if (context.current()) await refreshApplicationState();
           if (saved && workspace && managedProject)
-            refreshGuidesAfter({ project: projectGuideTarget(workspace, managedProject) });
+            refreshGuidesAfter({ project: projectGuideTarget(workspace, managedProject), homeRoot });
         }
       },
       { rethrow: true, banner: false },

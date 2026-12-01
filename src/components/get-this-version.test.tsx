@@ -284,7 +284,41 @@ test("the hook checks with a fresh scan, writes through perform, rescans and say
   await main.writeFileText(["A.txt"], "edited after the check");
   await assert.rejects(result.current.confirm(fresh), ReplacePlanChangedError);
   assert.equal(await main.readFileText(["A.txt"]), "edited after the check");
-  // A revision of another case says which case it is on.
+  // If projectFolder only has read permission, Get this version requests readwrite permission first.
+  const freshForPerm = await result.current.check(r1, "A.txt");
+  let requestedProjectWrite = 0;
+  let projectPerm: "prompt" | "granted" | "denied" = "prompt";
+  const origGetDirectory = root.getDirectory.bind(root);
+  root.getDirectory = async (segments, options) => {
+    const dir = await origGetDirectory(segments, options);
+    if (segments.join("/") === created.record.containerPath) {
+      dir.queryPermission = async () => projectPerm;
+      dir.requestPermission = async () => {
+        requestedProjectWrite++;
+        projectPerm = "granted";
+        return "granted";
+      };
+    }
+    return dir;
+  };
+  await result.current.confirm(freshForPerm);
+  assert.equal(requestedProjectWrite, 1);
+  assert.equal(await main.readFileText(["A.txt"]), "a1");
+  // Denied project-folder write permission stops before replacing.
+  await main.writeFileText(["A.txt"], "a3 blocked");
+  const blockedCheck = await result.current.check(r1, "A.txt");
+  root.getDirectory = async (segments, options) => {
+    const dir = await origGetDirectory(segments, options);
+    if (segments.join("/") === created.record.containerPath) {
+      dir.queryPermission = async () => "denied";
+      dir.requestPermission = async () => "denied";
+    }
+    return dir;
+  };
+  await assert.rejects(result.current.confirm(blockedCheck), /Read\/write access to the project folder is required/);
+  assert.equal(await main.readFileText(["A.txt"]), "a3 blocked");
+  root.getDirectory = origGetDirectory;
+  // A version of another case says which case it is on.
   const withCase = await createManagedBranch(root, created.record.containerPath, {
     sourceRevisionId: r1, name: "Lighter", reason: "Try",
   });

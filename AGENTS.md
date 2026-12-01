@@ -18,7 +18,7 @@ Cadtree Home                 one user-chosen root; .cadtree-home.json + .cadtree
 └── <Workspace>/             .cadtree-workspace.json (workspaceId), projects/
     └── projects/<Project>/  .cadtree/{project.json, ready.json, attempt.json, branches/<branchId>.json}; _MAP cAdtree.txt (derived text), _RESTORE cAdtree.html (derived page)
         ├── vault/           objects/<2>/<sha256>.bin, revisions/ (<rev>.manifest.json + derived <rev>.txt listing), branches/, completed/,
-        │                    components/, references/, applications/, case-lifecycle/, staging/, knowledge/ (Knowledge Lab records)
+        │                    components/, references/, applications/, case-lifecycle/, staging/, quarantine/, knowledge/ (Knowledge Lab records)
         │                    (immutable, verified history); cache/index.json (derived speed-up copy, not authoritative)
         ├── working/main     Main's working files (the user edits these in CAD)
         ├── working/<Case>   one independent working folder per design case (branch)

@@ -1,3 +1,4 @@
+import { isReservedFolderName } from '../engine/folder-names';
 import { splitAndValidatePath } from '../engine/fs-adapter';
 
 export type PathSyntax = 'windows' | 'posix';
@@ -44,7 +45,7 @@ export function normalizeFolderPath(input: string): string {
 }
 
 export function validateWindowsSegments(parts: string[]) {
-  if (parts.some(p => !p || p === '.' || p === '..' || /[\\/:*?"<>|\x00-\x1f\x7f]/.test(p) || /[ .]$/.test(p) || /^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(p))) {
+  if (parts.some(p => !p || p === '.' || p === '..' || /[\\/:*?"<>|\x00-\x1f\x7f]/.test(p) || /[ .]$/.test(p) || isReservedFolderName(p))) {
     throw new Error('The path contains a name or character that Windows cannot use.');
   }
 }

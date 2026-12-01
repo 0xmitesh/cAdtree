@@ -1,6 +1,7 @@
-import { FileSystemDirectoryAdapter } from './fs-adapter';
+import { FileConflictError, type FileSystemDirectoryAdapter } from './fs-adapter';
 import { hashStream, hashString } from './hash';
 import { compactHex } from './path-encoding';
+import type { VaultState } from './types';
 
 export function getObjectPathSegments(sha256: string): string[] {
   if (!/^[a-f0-9]{64}$/.test(sha256)) {
@@ -8,6 +9,18 @@ export function getObjectPathSegments(sha256: string): string[] {
   }
   const prefix = sha256.slice(0, 2);
   return ['objects', prefix, `${sha256}.bin`];
+}
+
+const MAX_QUARANTINE_SEQUENCE = 999_999;
+
+export function getQuarantineObjectPathSegments(sha256: string, sequence: number): string[] {
+  if (!/^[a-f0-9]{64}$/.test(sha256)) {
+    throw new Error(`Invalid SHA-256 digest: "${sha256}"`);
+  }
+  if (!Number.isInteger(sequence) || sequence < 1 || sequence > MAX_QUARANTINE_SEQUENCE) {
+    throw new Error(`Invalid quarantine sequence: ${sequence}`);
+  }
+  return ['quarantine', `${sha256}.${String(sequence).padStart(6, '0')}.bin`];
 }
 
 /** First 22 characters of the compact session hash: 132 bits, collision risk negligible, same safe charset. */
@@ -91,11 +104,80 @@ export async function verifyStoredObject(
   }
 }
 
+function canQuarantineUnreferencedObject(state: VaultState | undefined, sha256: string): boolean {
+  if (!state) return false;
+  if (state.revisions.some((r) => r.integrityStatus === 'corrupted')) return false;
+  if (
+    state.corruptedRecords.some(
+      (c) => c.recordPath.startsWith('completed/') || c.recordPath.startsWith('revisions/')
+    )
+  ) {
+    return false;
+  }
+  if (!state.references || !['legacy', 'available'].includes(state.references.status)) {
+    return false;
+  }
+  for (const rev of state.revisions) {
+    if (rev.manifest.files.some((f) => f.sha256 === sha256)) return false;
+  }
+  for (const ref of state.references.library) {
+    if (ref.versions.some((v) => v.sha256 === sha256)) return false;
+  }
+  for (const catalog of Object.values(state.references.catalogs)) {
+    for (const ref of catalog.record.references) {
+      if (ref.versions.some((v) => v.sha256 === sha256)) return false;
+    }
+  }
+  return true;
+}
+
+async function quarantineUnreferencedObject(
+  vaultDir: FileSystemDirectoryAdapter,
+  objectSegments: string[],
+  sha256: string,
+  signal?: AbortSignal
+): Promise<void> {
+  const { sha256: badSha, size: badSize } = await hashStream(
+    await vaultDir.readFileStream(objectSegments),
+    { signal }
+  );
+  for (let seq = 1; seq <= MAX_QUARANTINE_SEQUENCE; seq++) {
+    const candidate = getQuarantineObjectPathSegments(sha256, seq);
+    if (await vaultDir.hasFile(candidate)) continue;
+    try {
+      const { bytesWritten } = await vaultDir.writeFileStream(
+        candidate,
+        await vaultDir.readFileStream(objectSegments),
+        { signal, exclusive: true }
+      );
+      if (bytesWritten !== badSize) {
+        throw new Error(`Quarantine copy size mismatch (${bytesWritten} vs ${badSize}).`);
+      }
+      const verified = await hashStream(await vaultDir.readFileStream(candidate), { signal });
+      if (verified.size !== badSize || verified.sha256 !== badSha) {
+        throw new Error('Quarantine copy readback checksum mismatch.');
+      }
+      await vaultDir.removeEntry(objectSegments);
+      return;
+    } catch (err) {
+      if (err instanceof FileConflictError) continue;
+      throw err;
+    }
+  }
+  throw new Error(`No free quarantine slot for object ${sha256}.`);
+}
+
+export interface WriteAndVerifyObjectOptions {
+  /** Committed vault state used to decide if a corrupt existing object is unreferenced and safe to quarantine. */
+  vaultState?: VaultState;
+}
+
 /**
  * Stores a content-addressed binary object using staging + readback verification.
  * If the object already exists in the vault, it is verified by reading back all bytes
- * before reusing it. If an existing object in the vault is corrupt, capture aborts
- * unless overwritten cleanly or reported.
+ * before reusing it. If an existing object is corrupt and unused by committed history,
+ * it is moved aside into `vault/quarantine/` and written fresh; if committed history
+ * uses it (or history state is unreadable), capture aborts with an integrity error.
  */
 export async function writeAndVerifyObject(
   vaultDir: FileSystemDirectoryAdapter,
@@ -103,7 +185,8 @@ export async function writeAndVerifyObject(
   expectedSha256: string,
   expectedSize: number,
   openSourceStream: () => Promise<ReadableStream<Uint8Array>>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: WriteAndVerifyObjectOptions
 ): Promise<{ reused: boolean; bytesProcessed: number }> {
   const objectSegments = getObjectPathSegments(expectedSha256);
   const alreadyExists = await vaultDir.hasFile(objectSegments);
@@ -111,11 +194,25 @@ export async function writeAndVerifyObject(
   if (alreadyExists) {
     const verification = await verifyStoredObject(vaultDir, expectedSha256, expectedSize, signal);
     if (!verification.valid) {
-      throw new Error(
-        `Vault integrity error on reused object ${expectedSha256}: ${verification.reason}`
-      );
+      if (canQuarantineUnreferencedObject(options?.vaultState, expectedSha256)) {
+        try {
+          await quarantineUnreferencedObject(vaultDir, objectSegments, expectedSha256, signal);
+        } catch (quarantineErr) {
+          if (quarantineErr instanceof DOMException && quarantineErr.name === 'AbortError') {
+            throw quarantineErr;
+          }
+          throw new Error(
+            `Vault integrity error on reused object ${expectedSha256}: ${verification.reason}`
+          );
+        }
+      } else {
+        throw new Error(
+          `Vault integrity error on reused object ${expectedSha256}: ${verification.reason}`
+        );
+      }
+    } else {
+      return { reused: true, bytesProcessed: expectedSize };
     }
-    return { reused: true, bytesProcessed: expectedSize };
   }
 
   const stagingSegments = getStagingObjectPathSegments(sessionId, expectedSha256);
@@ -138,14 +235,27 @@ export async function writeAndVerifyObject(
     );
   }
 
-  // 3. Stream verified staged bytes into canonical object path
-  const stagedStreamForCommit = await vaultDir.readFileStream(stagingSegments);
-  await vaultDir.writeFileStream(objectSegments, stagedStreamForCommit, signal);
+  // 3. Stream verified staged bytes into canonical object path, cleaning up our own partial/unverified write on failure.
+  try {
+    const stagedStreamForCommit = await vaultDir.readFileStream(stagingSegments);
+    await vaultDir.writeFileStream(objectSegments, stagedStreamForCommit, { signal, exclusive: true });
 
-  // 4. Reopen final stored object and verify size and SHA-256
-  const finalVerification = await verifyStoredObject(vaultDir, expectedSha256, expectedSize, signal);
-  if (!finalVerification.valid) {
-    throw new Error(`Published object verification failed: ${finalVerification.reason}`);
+    // 4. Reopen final stored object and verify size and SHA-256
+    const finalVerification = await verifyStoredObject(vaultDir, expectedSha256, expectedSize, signal);
+    if (!finalVerification.valid) {
+      throw new Error(`Published object verification failed: ${finalVerification.reason}`);
+    }
+  } catch (err) {
+    if (!(err instanceof FileConflictError)) {
+      try {
+        if (await vaultDir.hasFile(objectSegments)) {
+          await vaultDir.removeEntry(objectSegments);
+        }
+      } catch {
+        // Best-effort cleanup of our failed canonical write; unreferenced leftovers are also quarantined on retry.
+      }
+    }
+    throw err;
   }
 
   // 5. Remove staged temporary file

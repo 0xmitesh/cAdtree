@@ -264,3 +264,19 @@ test('prepareReviewExport succeeds for a reserved-looking project name and uses 
   assert.ok(!isReservedFolderName(plan.folderName));
   assert.ok(plan.folderName.length <= 64);
 });
+
+test('export verification ignores unreadable untracked OS clutter in the export folder', async () => {
+  const f = await fixture();
+  let injectedClutter = false;
+  f.disk.setHooks({
+    onAfterWrite: async (full) => {
+      if (!injectedClutter && full.endsWith(`/${f.plan.summaryName}`)) {
+        injectedClutter = true;
+        await f.parent.writeFileBytes([f.plan.folderName, 'Thumbs.db'], new Uint8Array([1, 2, 3]));
+        f.disk.markFileUnreadable(['Reviews', f.plan.folderName, 'Thumbs.db']);
+      }
+    },
+  });
+  const out = await f.run();
+  assert.equal(out.filesCount, f.plan.files.length);
+});

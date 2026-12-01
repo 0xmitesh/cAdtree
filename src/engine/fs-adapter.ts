@@ -1,3 +1,4 @@
+import { isReservedFolderName } from './folder-names';
 import { diagnosePathFailure, joinAddress } from './path-limits';
 
 export interface DirectoryEntryInfo {
@@ -86,12 +87,6 @@ export interface FileSystemDirectoryAdapter {
   removeEntry(pathSegments: string[], options?: { recursive?: boolean }): Promise<void>;
 }
 
-const WINDOWS_RESERVED_NAMES = new Set([
-  'CON', 'PRN', 'AUX', 'NUL',
-  'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
-  'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9',
-]);
-
 export function splitAndValidatePath(relativePath: string): string[] {
   if (typeof relativePath !== 'string' || relativePath.length === 0) {
     throw new Error('Invalid path: path must be a non-empty string.');
@@ -122,8 +117,7 @@ export function splitAndValidatePath(relativePath: string): string[] {
         `Unsafe path "${relativePath}": segment "${segment}" ends with space or period (invalid on Windows).`
       );
     }
-    const baseUpper = segment.split('.')[0].toUpperCase();
-    if (WINDOWS_RESERVED_NAMES.has(baseUpper)) {
+    if (isReservedFolderName(segment)) {
       throw new Error(
         `Unsafe path "${relativePath}": "${segment}" is a reserved Windows device name.`
       );
@@ -451,7 +445,6 @@ export class RealFileSystemAdapter implements FileSystemDirectoryAdapter {
     try {
       while (true) {
         if (signal?.aborted) {
-          await writable.abort();
           throw new DOMException('Write cancelled by user.', 'AbortError');
         }
         const { done, value } = await reader.read();

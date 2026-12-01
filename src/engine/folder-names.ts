@@ -53,7 +53,7 @@ export function clashKey(name: string): string {
   return name.toLowerCase().normalize("NFKC").toLowerCase();
 }
 
-const RESERVED_DEVICE_NAME = /^(?:CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³])$/;
+export const RESERVED_DEVICE_NAME = /^(?:CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³])$/;
 
 /** True for Windows reserved device names (with or without an extension). */
 export function isReservedFolderName(name: string): boolean {

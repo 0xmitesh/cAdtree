@@ -23,6 +23,7 @@ import {
 } from "./copy-service";
 import { hashString } from "./hash";
 import { getObjectPathSegments } from "./object-store";
+import { locateProjectById } from "../app/project-lookup";
 import { initializeProjectVault, openExistingVault } from "./vault-service";
 import { captureRevision } from "./revision-service";
 import { scanBranchChanges } from "./scanner";
@@ -1034,4 +1035,46 @@ test("import rejects a source whose case locations share a leaf case-insensitive
   const projects = (await openWorkspace(other)).projects;
   assert.equal(projects.filter((entry) => entry.status === "ready").length, 0);
   assert.equal(projects.length, 0);
+});
+
+test("retrying an interrupted adoption/managed-import does not mark the completed copy as duplicate", async () => {
+  const { root, project, renamed } = await renamedProjectWithCase();
+  const other = new InMemoryFileSystemAdapter("Other workspace");
+  await createWorkspace(other);
+  const sourceContainer = await root.getDirectory(renamed.split("/"));
+
+  // Interrupt after .cadtree/project.json is written, before .cadtree/ready.json.
+  const controller = new AbortController();
+  await assert.rejects(
+    importProject(other, sourceContainer, "ignored", {
+      signal: controller.signal,
+      onProgress: (progress) => {
+        if (progress.message === "Finishing the project copy…")
+          controller.abort();
+      },
+    }),
+  );
+
+  // Retry succeeds into `<Name> (2)`.
+  const retried = await importProject(other, sourceContainer, "ignored");
+  assert.equal(retried.ready, true);
+  assert.equal(retried.record.projectId, project.record.projectId);
+
+  const discovered = await openWorkspace(other);
+  assert.equal(discovered.projects.length, 2);
+  const incomplete = discovered.projects.find((entry) => entry.status === "incomplete");
+  const ready = discovered.projects.find((entry) => entry.status === "ready");
+  assert.ok(incomplete, "the interrupted attempt stays incomplete");
+  assert.ok(ready, "the retried copy must stay ready, not duplicate");
+  assert.equal(ready.project?.record.projectId, project.record.projectId);
+  assert.equal(
+    discovered.projects.filter((entry) => entry.status === "duplicate").length,
+    0,
+  );
+  const lookup = locateProjectById(discovered, project.record.projectId, ready.containerPath);
+  assert.equal(lookup.kind, "ok");
+  if (lookup.kind === "ok") {
+    assert.equal(lookup.project.record.containerPath, ready.containerPath);
+    assert.equal(lookup.renamed, false);
+  }
 });

@@ -157,7 +157,7 @@ test("pickFreeName creates nothing", async () => {
 
 test("outputs are valid single path segments on every platform", async () => {
   const inputs = [
-    "CON", "con.txt", "CON.v2", "Con .txt", "Rev.2 bracket", "NUL", "COM1", "COM¹", "LPT³", "LPT0", ".", "..", "...", ".hidden",
+    "CON", "con.txt", "CON.v2", "Con .txt", "Rev.2 bracket", "NUL", "COM0", "COM1", "COM¹", "LPT³", "LPT0", ".", "..", "...", ".hidden",
     "Client/ABC", "a\\b", "x:y", "த".repeat(200), "😀".repeat(100), "a".repeat(300),
     "a".repeat(254) + ".b", "", "   ", "trailing. . ", "ＣＯＮ", "tab\tname", "Parts?*",
   ];
@@ -174,5 +174,10 @@ test("outputs are valid single path segments on every platform", async () => {
       assert.ok(bytes(out) <= 255);
       assert.ok(noLoneSurrogate(out));
     }
+  }
+  for (const reserved of ["CON", "COM0", "LPT0", "COM¹", "LPT²", "COM0.SLDPRT", "CON .txt"]) {
+    assert.equal(isReservedFolderName(reserved), true, reserved);
+    assert.throws(() => splitAndValidatePath(reserved), /reserved Windows device/, reserved);
+    assert.throws(() => validateWindowsSegments([reserved]), /Windows cannot use/, reserved);
   }
 });

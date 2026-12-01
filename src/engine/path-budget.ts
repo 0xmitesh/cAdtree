@@ -19,7 +19,9 @@ import type { FileSystemDirectoryAdapter } from './fs-adapter';
 import {
   applicationEventPath, applicationPlanPath, applicationStagedPath, applicationUnexpectedPath,
 } from './application-records';
-import { getObjectPathSegments, getStagingObjectPathSegments, getStagingSessionPathSegments } from './object-store';
+import {
+  getObjectPathSegments, getQuarantineObjectPathSegments, getStagingObjectPathSegments, getStagingSessionPathSegments,
+} from './object-store';
 import { lifecyclePath } from './case-lifecycle';
 import { branchAttemptPath, branchReadyPath, branchRecordPath } from './branch-service';
 import { RECOVERY_MARKER_FILENAME as CASE_INCOMPLETE_MARKER } from './recovery-service';
@@ -143,6 +145,7 @@ export const INTERNAL_PATH_TEMPLATES: readonly InternalPathTemplate[] = [
   template('vault version listing', 'file', below(V, revisionListingPath(REV)), 'vault/revisions/{rev}.txt'),
   template('vault cache index', 'file', [V, 'cache', 'index.json'], 'vault/cache/index.json'),
   template('vault content object', 'file', below(V, getObjectPathSegments(SHA)), 'vault/objects/{sha2}/{sha}.bin'),
+  template('vault quarantined object', 'file', below(V, getQuarantineObjectPathSegments(SHA, SEQ)), 'vault/quarantine/{sha}.{seq}.bin'),
   template('vault staged object', 'file', below(V, getStagingObjectPathSegments('sample-session', SHA)), 'vault/staging/{b64uuid}/{b64}.tmp'),
   template('vault staging session folder', 'dir', below(V, stagingSession), 'vault/staging/{b64uuid}'),
   template('vault branch attempt', 'file', below(V, branchAttemptPath(CASE_ID)), 'vault/staging/{caseId}.branch-attempt.json'),
