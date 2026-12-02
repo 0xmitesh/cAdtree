@@ -175,3 +175,92 @@ test("real OPFS: 0-byte canonical object leftover is quarantined and replaced wh
   expect(verified).toEqual({ valid: true, hasObject: true, quarantinedLen: 0 });
   expect(errors).toEqual([]);
 });
+
+test("real OPFS: adding a reference quarantines an unreferenced broken object and shows the notice", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (msg) => {
+    if (msg.type() === "error") errors.push(msg.text());
+  });
+
+  await page.goto("/");
+  const refContent = "real-opfs-reference-spec";
+  const info = await page.evaluate(async (content) => {
+    const mod = (p: string) => p;
+    const storage = await navigator.storage.getDirectory();
+    const sandbox = await storage.getDirectoryHandle(`ref-q-opfs-${crypto.randomUUID()}`, { create: true });
+    const homeHandle = await sandbox.getDirectoryHandle("Cadtree", { create: true });
+
+    const { RealFileSystemAdapter } = await import(/* @vite-ignore */ mod("/src/engine/fs-adapter.ts"));
+    const { createHome, createHomeWorkspace } = await import(/* @vite-ignore */ mod("/src/engine/home-service.ts"));
+    const { createProject } = await import(/* @vite-ignore */ mod("/src/engine/workspace-service.ts"));
+    const { hashString } = await import(/* @vite-ignore */ mod("/src/engine/hash.ts"));
+    const { getObjectPathSegments } = await import(/* @vite-ignore */ mod("/src/engine/object-store.ts"));
+
+    const home = new RealFileSystemAdapter(homeHandle);
+    await createHome(home);
+    const { workspace } = await createHomeWorkspace(home, "Designs");
+    const project = await createProject(workspace.root, "Bracket");
+
+    // Plant an unreferenced broken object at the reference content's canonical path.
+    const sha = hashString(content);
+    await project.vaultDir.writeFileBytes(getObjectPathSegments(sha), new Uint8Array([1, 2, 3]));
+
+    Object.assign(window, {
+      __refQHome: homeHandle,
+      showDirectoryPicker: async () => homeHandle,
+    });
+    return { sha, containerPath: project.record.containerPath };
+  }, refContent);
+
+  await page.getByRole("button", { name: "Open my Cadtree home" }).click();
+  await page.getByRole("textbox", { name: "Cadtree home folder address" }).fill("D:\\Cadtree");
+  await page.getByRole("button", { name: "Complete setup", exact: true }).click();
+  await page.getByRole("button", { name: "Open workspace" }).click();
+  await page.getByRole("button", { name: "Open project" }).click();
+  await expect(page.locator("main")).toHaveAttribute("aria-busy", "false");
+
+  await page.getByRole("navigation").getByRole("button", { name: "References", exact: true }).click();
+  const view = page.locator(".references-page");
+  await view.getByRole("button", { name: "Add reference…", exact: true }).click();
+  await view.getByLabel("Reference files", { exact: true }).setInputFiles({
+    name: "Spec.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(refContent),
+  });
+  await view.getByRole("button", { name: "Add", exact: true }).click();
+
+  await expect(
+    page.getByText(/Added 1 reference to the project\. It is included whenever you save a version\./),
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(
+    page.getByText(/A damaged copy of a file was set aside in the saved versions folder\. Nothing was lost\./),
+  ).toBeVisible();
+
+  const verified = await page.evaluate(
+    async ({ sha, containerPath, contentLen }) => {
+      const mod = (p: string) => p;
+      const homeHandle = (window as unknown as { __refQHome: FileSystemDirectoryHandle }).__refQHome;
+      const { RealFileSystemAdapter } = await import(/* @vite-ignore */ mod("/src/engine/fs-adapter.ts"));
+      const { getObjectPathSegments, getQuarantineObjectPathSegments, verifyStoredObject } = await import(
+        /* @vite-ignore */ mod("/src/engine/object-store.ts")
+      );
+      const { openWorkspace } = await import(/* @vite-ignore */ mod("/src/engine/workspace-service.ts"));
+
+      const ws = (
+        await openWorkspace(new RealFileSystemAdapter(await homeHandle.getDirectoryHandle("Designs")))
+      ).projects.find((p: { containerPath: string }) => p.containerPath === containerPath)!.project!;
+      const objValid = await verifyStoredObject(ws.vaultDir, sha, contentLen);
+      const quarantinedBytes = await ws.vaultDir.readFileBytes(getQuarantineObjectPathSegments(sha, 1));
+      const hasObject = await ws.vaultDir.hasFile(getObjectPathSegments(sha));
+      return { valid: objValid.valid, hasObject, quarantinedLen: quarantinedBytes.byteLength };
+    },
+    { ...info, contentLen: refContent.length },
+  );
+
+  expect(verified).toEqual({ valid: true, hasObject: true, quarantinedLen: 3 });
+  expect(errors).toEqual([]);
+});

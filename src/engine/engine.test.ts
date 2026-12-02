@@ -39,7 +39,7 @@ import {
 } from './recovery-service';
 import { CADTREE_SCHEMA_VERSION, MAIN_BRANCH_ID, RevisionManifest } from './types';
 import { getObjectPathSegments, getQuarantineObjectPathSegments, verifyStoredObject, writeAndVerifyObject } from './object-store';
-import { importReferenceAttachment } from './references';
+import { importReferenceAttachment, importReferenceAttachmentWithResult } from './references';
 
 test('Incremental Sha256Hasher matches Node crypto across boundary sizes and chunk splits', async () => {
   const sizes = [0, 1, 55, 56, 57, 63, 64, 65, 127, 128, 129, 4096, 131072];
@@ -1173,7 +1173,7 @@ test('interrupted canonical object write leaves no permanent deadlock on retry f
   const refSha = hashBytes(refBytes);
   const refObjRel = getObjectPathSegments(refSha);
   await vault.writeFileBytes(refObjRel, refBytes.subarray(0, 4));
-  const afterRef = await importReferenceAttachment(
+  const afterRefResult = await importReferenceAttachmentWithResult(
     vault,
     saved.vaultState.project.projectId,
     {
@@ -1184,12 +1184,28 @@ test('interrupted canonical object write leaves no permanent deadlock on retry f
     },
     { title: 'Spec', description: '', tags: [] },
   );
+  assert.equal(afterRefResult.quarantinedObjects, 1, 'the reference import reports the damaged copy it set aside');
+  const afterRef = afterRefResult.vaultState;
   assert.equal(afterRef.references?.library.length, 1);
   assert.equal((await verifyStoredObject(vault, refSha, refBytes.byteLength)).valid, true);
   assert.deepEqual(
     await vault.readFileBytes(getQuarantineObjectPathSegments(refSha, 1)),
     refBytes.subarray(0, 4),
   );
+
+  const cleanRefBytes = new TextEncoder().encode('clean-reference-bytes');
+  const cleanRefResult = await importReferenceAttachmentWithResult(
+    vault,
+    afterRef.project.projectId,
+    {
+      name: 'clean.pdf',
+      type: 'application/pdf',
+      size: cleanRefBytes.byteLength,
+      stream: () => new Blob([cleanRefBytes]).stream(),
+    },
+    { title: 'Clean', description: '', tags: [] },
+  );
+  assert.equal(cleanRefResult.quarantinedObjects, 0, 'a clean reference import reports zero quarantined objects');
 
   // Step 3/4 failure cleanup: a canonical object created by this failed write is removed cleanly.
   const cleanupBytes = new TextEncoder().encode('cleanup-on-step4-failure');
@@ -1212,7 +1228,7 @@ test('interrupted canonical object write leaves no permanent deadlock on retry f
       cleanupBytes.byteLength,
       async () => new Blob([cleanupBytes]).stream(),
       undefined,
-      { vaultState: afterRef },
+      { vaultState: cleanRefResult.vaultState },
     ),
     /Published object verification failed/,
   );

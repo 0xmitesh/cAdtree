@@ -2,10 +2,11 @@ import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { AuthSnapshot } from "../auth/firebase-auth";
 import type { FileSystemDirectoryAdapter } from "../engine/fs-adapter";
 import { AddReferencesError } from "../components/ReferencesView";
-import { importReferenceAttachment, updateProjectReference } from "../engine/references";
+import { importReferenceAttachmentWithResult, updateProjectReference } from "../engine/references";
 import type { VaultState } from "../engine/types";
 import { openExistingVault } from "../engine/vault-service";
 import type { ManagedProject, WorkspaceState } from "../engine/workspace-service";
+import { quarantineNotice } from "../utils/quarantine-notice";
 import { projectGuideTarget, refreshGuidesAfter } from "./offline-guide-refresh";
 import type { AssertProjectWritable, Perform, StatusBanner } from "./types";
 
@@ -49,6 +50,7 @@ export function useReferenceActions({
       async (context) => {
         await assertProjectWritable(context);
         let published = 0;
+        let quarantinedObjects = 0;
         let current = 0;
         try {
           for (const [index, file] of files.entries()) {
@@ -56,13 +58,14 @@ export function useReferenceActions({
             // One reference per file, named after the file; the note is kept as its description. The engine publishes
             // the reference and its whole-project link in one write, so a file is never added without being applied.
             context.progress({ phase: "writing_objects", currentFile: file.name, processedFiles: index, totalFiles: files.length, processedBytes: 0, totalBytes: file.size, message: `Adding ${file.name}…` });
-            await importReferenceAttachment(
+            const imported = await importReferenceAttachmentWithResult(
               vaultDir, projectId, file,
               { title: file.name, description: note.trim(), tags: [] },
               undefined,
               { savedBy, applyToProject: true, signal: context.signal, onProgress: context.progress },
             );
             published++;
+            quarantinedObjects += imported.quarantinedObjects;
           }
         } catch (error) {
           // Show whatever was published, so the list never lags behind the disk.
@@ -89,7 +92,12 @@ export function useReferenceActions({
         applyVaultState(latest);
         setStatusBanner({
           type: "success",
-          message: `Added ${published} reference${published === 1 ? "" : "s"} to the project. ${published === 1 ? "It is" : "They are"} included whenever you save a version.`,
+          message: [
+            `Added ${published} reference${published === 1 ? "" : "s"} to the project. ${published === 1 ? "It is" : "They are"} included whenever you save a version.`,
+            quarantineNotice(quarantinedObjects),
+          ]
+            .filter(Boolean)
+            .join(" "),
         });
       },
       { rethrow: true, banner: false },
