@@ -259,3 +259,42 @@ test("current App: compact headings, case context, bounded resizing and mobile E
   }
   expect(errors).toEqual([]);
 });
+
+for (const lanes of [4, 5, 6]) {
+  for (const width of [390, 360]) {
+    test(`History graph fits a ${width}px phone with ${lanes} lanes`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(`/tests/preview.html?scenario=lanes${lanes}`);
+      const viewport = page.locator(".graph-viewport.graph");
+      await expect(viewport).toBeVisible();
+      const stage = page.locator(".graph-stage");
+      await expect(stage).toHaveClass(/tight/);
+      const metrics = await page.evaluate(() => {
+        const box = document.querySelector(".graph-viewport")!;
+        const edge = box.getBoundingClientRect();
+        const outside = [
+          ...document.querySelectorAll(".graph-dot, .graph-label, .graph-branches"),
+        ].filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.left < edge.left - 0.5 || r.right > edge.right + 0.5;
+        }).length;
+        return {
+          page: document.documentElement.scrollWidth - innerWidth,
+          graph: box.scrollWidth - box.clientWidth,
+          outside,
+        };
+      });
+      expect(metrics).toEqual({ page: 0, graph: 0, outside: 0 });
+      await expect(page.locator(".graph-direction")).not.toContainText("Scroll sideways");
+    });
+  }
+}
+
+test("History graph keeps its regular layout on a desktop with 4 lanes", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/tests/preview.html?scenario=lanes4");
+  await expect(page.locator(".graph-stage")).not.toHaveClass(/tight/);
+  expect(
+    await page.locator(".graph-viewport").evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBe(0);
+});

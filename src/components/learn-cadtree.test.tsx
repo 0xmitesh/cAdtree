@@ -27,6 +27,11 @@ test("homepage Learn cards replace the footer link and only the available tutori
   const footer = ui.container.querySelector(".welcome-footer")!;
   assert.ok(footer.contains(benefits));
   assert.equal(ui.queryByText("Your files. Your storage."), null, "the homepage does not repeat the sidebar footer");
+  assert.deepEqual(
+    [...cards[4].querySelectorAll(".learn-graph-preview text")].map((t) => t.textContent).slice(0, 2),
+    ["V1", "V3"],
+    "the compare card preview says version, never revision",
+  );
   assert.ok(within(cards[4]).getByText("7 steps"));
   assert.ok(within(cards[4]).getByRole("button", { name: "Start tutorial" }));
   fireEvent.click(within(cards[0]).getByRole("button", { name: "Start tutorial" }));
