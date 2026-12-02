@@ -4,6 +4,7 @@ import { type RevisionGraph as Graph } from "../history/layout";
 import { formatRevisionNumber } from "../engine/vault-service";
 import type { FileHistoryRecord } from "../history/file-history";
 import { formatTimestamp } from "../utils/format";
+import { layoutTightRows } from "./graph-tight-rows";
 
 /**
  * Graph geometry. The regular layout is used whenever its lanes and a readable label
@@ -11,8 +12,8 @@ import { formatTimestamp } from "../utils/format";
  * four or more cases gets the tightest layout. The stage is never narrower than its
  * panel, so labels end inside the panel and long titles end in an ellipsis instead of
  * being cut by the panel edge. The tightest layout has a narrow label column, so its
- * titles and dates wrap onto more lines and its rows are taller (`rowHeightFor`) instead
- * of ending in an ellipsis. If even the tightest layout does not fit (a very narrow
+ * titles, dates and case names (the line above a title and the case chip) wrap onto more
+ * lines and its rows are taller (`rowHeightFor`) instead of ending in an ellipsis. If even the tightest layout does not fit (a very narrow
  * panel with many cases), the graph scrolls sideways inside its own panel and says so.
  * `end` is the gap between the label column and the stage edge (see `.graph-label`).
  */
@@ -25,18 +26,16 @@ const labelStart = (g: Geometry, lanes: number) =>
 const stageWidth = (g: Geometry, lanes: number) =>
   labelStart(g, lanes) + g.minLabel + g.end;
 /**
- * Distance between versions. The tight layout wraps a label over more lines the narrower
- * its column is, so its rows grow as the column shrinks: a label is at most about 130px
- * tall at 100px wide (the bound below, +48 for a three-line file-history line). Its case
- * chip sits above the version, in the gap above the label, so a row also has room for
- * the chip (`TIGHT_CHIP`) and the first version starts lower (`firstY`).
+ * Distance between versions. The regular and compact layouts use fixed rows. The tight
+ * layout wraps case names, titles and dates, so each of its rows is as tall as its own
+ * text needs (`layoutTightRows`); its case chip sits above the version, in the gap above
+ * the label.
  */
-const TIGHT_CHIP = 36;
-const rowHeightFor = (g: Geometry, labelWidth: number, withFiles: boolean) => {
-  if (g !== TIGHT) return withFiles ? 140 : 104;
-  const bound = labelWidth >= 150 ? 90 : labelWidth >= 115 ? 118 : 134;
-  return bound + TIGHT_CHIP + (withFiles ? 48 : 0);
-};
+const rowHeightFor = (withFiles: boolean) => (withFiles ? 140 : 104);
+/** Least distance between two dots in the tight layout, so the lines between them keep their curves. */
+/** Room a tight chip leaves at the stage's right edge: the row's own 12px inset on each side. */
+const TIGHT_CHIP_MARGIN = 24;
+const TIGHT_MIN_STEP = 2 * TIGHT.radius + 62;
 const revisionName = (graph: Graph, id: string) => {
   const node = graph.nodes.find((n) => n.id === id);
   return node ? formatRevisionNumber(node.revision.manifest.displayNumber) : null;
@@ -114,20 +113,49 @@ export function RevisionGraph({
     geometry.minLabel,
     (viewportWidth ?? 0) - labelStart(geometry, graph.lanes) - geometry.end,
   );
-  const rowHeight = rowHeightFor(geometry, labelWidth, Boolean(fileRecords));
-  const firstY = geometry === TIGHT ? 76 : 62;
+  const fixedRowHeight = rowHeightFor(Boolean(fileRecords));
+  // The tight layout sizes every row to its own text (see `layoutTightRows`).
+  const tightRows = useMemo(() => {
+    if (geometry !== TIGHT) return null;
+    const stageW = Math.max(stageWidth(TIGHT, graph.lanes), viewportWidth ?? 0);
+    return layoutTightRows(
+      graph.nodes.map((node) => ({
+        branchName: node.branchName,
+        latest: node.latest,
+        needsAttention: node.warnings.length > 0,
+        title: node.revision.manifest.summary,
+        date: formatTimestamp(node.revision.manifest.captureCompletedAt),
+        fileText: fileEventText(fileRecords?.get(node.id)),
+        chips: graph.branches
+          .filter((branch) => branch.headIds.includes(node.id))
+          .map((branch) => ({ name: branch.name, current: Boolean(branch.current) })),
+        chipRoom: stageW - (TIGHT.firstLane + node.lane * TIGHT.laneGap) - TIGHT.radius - TIGHT_CHIP_MARGIN,
+      })),
+      // The label's text box: its column minus the label's own padding and border.
+      labelWidth - 14,
+      TIGHT_MIN_STEP,
+      76,
+    );
+  }, [geometry, graph, viewportWidth, labelWidth, fileRecords]);
+  const rowYs = tightRows
+    ? tightRows.ys
+    : visualNodes.map((_, index) => 62 + index * fixedRowHeight);
+  const rowHeightAt = (index: number) =>
+    tightRows ? tightRows.heights[index] : fixedRowHeight - (fileRecords ? 26 : 20);
   const positions = new Map(
     visualNodes.map((node, index) => [
       node.id,
       {
         x: geometry.firstLane + node.lane * geometry.laneGap,
-        y: firstY + index * rowHeight,
+        y: rowYs[index],
       },
     ]),
   );
   const labelX = labelStart(geometry, graph.lanes);
   const width = stageWidth(geometry, graph.lanes);
-  const height = Math.max(300, firstY - 62 + graph.nodes.length * rowHeight + 28);
+  const height = tightRows
+    ? tightRows.total
+    : Math.max(300, graph.nodes.length * fixedRowHeight + 28);
   const edgeColors = [...new Set(graph.edges.map((edge) => edge.color))];
   const hiddenNode = new Set(
     graph.nodes.filter((node) => node.hidden).map((node) => node.id),
@@ -152,7 +180,7 @@ export function RevisionGraph({
   };
   // Imperative positioning after entering the diagram; selection itself remains shared.
   useEffect(() => {
-    const structure = `${mode}:${rowHeight}:${firstY}:${graph.nodes.map((n) => n.id).join(":")}`;
+    const structure = `${mode}:${rowYs.join(",")}:${graph.nodes.map((n) => n.id).join(":")}`;
     if (centeredStructure.current === structure) return;
     centeredStructure.current = structure;
     if (mode !== "graph") return;
@@ -163,10 +191,10 @@ export function RevisionGraph({
       if (index >= 0)
         container.scrollTop = Math.max(
           0,
-          firstY + index * rowHeight - container.clientHeight / 2,
+          rowYs[index] - container.clientHeight / 2,
         );
     }
-  }, [mode, graph.nodes, selectedId, rowHeight, firstY]);
+  }, [mode, graph.nodes, selectedId, rowYs]);
   const keyboard = (event: React.KeyboardEvent, index: number) => {
     let next: number;
     if (event.key === "ArrowDown" || event.key === "ArrowRight")
@@ -399,7 +427,7 @@ export function RevisionGraph({
                     style={
                       {
                         top: position.y - 42,
-                        height: rowHeight - (fileRecords ? 26 : 20),
+                        height: rowHeightAt(index),
                         "--branch-color": node.color,
                       } as React.CSSProperties
                     }
@@ -478,7 +506,7 @@ export function RevisionGraph({
                               ? Math.max(width, viewportWidth ?? 0) -
                                 position.x -
                                 nodeRadius -
-                                24
+                                TIGHT_CHIP_MARGIN
                               : width - position.x - 54,
                         }}
                       >
