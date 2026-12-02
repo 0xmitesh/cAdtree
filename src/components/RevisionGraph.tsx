@@ -7,19 +7,21 @@ import { formatTimestamp } from "../utils/format";
 
 /**
  * Graph geometry. The regular layout is used whenever its lanes and a readable label
- * fit the panel; a narrow panel (a phone, or many lanes) gets smaller dots and closer
- * lanes. The stage is never narrower than its panel, so labels end inside the panel
- * and long titles end in an ellipsis instead of being cut by the panel edge.
+ * fit the panel; a narrower panel gets smaller dots and closer lanes, and a phone with
+ * four or more cases gets the tightest layout. The stage is never narrower than its
+ * panel, so labels end inside the panel and long titles end in an ellipsis instead of
+ * being cut by the panel edge. If even the tightest layout does not fit (a very narrow
+ * panel with many cases), the graph scrolls sideways inside its own panel and says so.
+ * `end` is the gap between the label column and the stage edge (see `.graph-label`).
  */
-const REGULAR = { radius: 22, laneGap: 76, firstLane: 60, labelGap: 22, minLabel: 220 };
-const COMPACT = { radius: 18, laneGap: 44, firstLane: 36, labelGap: 14, minLabel: 100 };
+const REGULAR = { radius: 22, laneGap: 76, firstLane: 60, labelGap: 22, minLabel: 220, end: 30 };
+const COMPACT = { radius: 18, laneGap: 44, firstLane: 36, labelGap: 14, minLabel: 100, end: 30 };
+const TIGHT = { radius: 13, laneGap: 24, firstLane: 19, labelGap: 8, minLabel: 96, end: 20 };
 type Geometry = typeof REGULAR;
-/** The row's right inset after the label column. */
-const LABEL_END = 30;
 const labelStart = (g: Geometry, lanes: number) =>
   g.firstLane + g.radius + g.labelGap + (lanes - 1) * g.laneGap;
 const stageWidth = (g: Geometry, lanes: number) =>
-  labelStart(g, lanes) + g.minLabel + LABEL_END;
+  labelStart(g, lanes) + g.minLabel + g.end;
 const revisionName = (graph: Graph, id: string) => {
   const node = graph.nodes.find((n) => n.id === id);
   return node ? formatRevisionNumber(node.revision.manifest.displayNumber) : null;
@@ -88,10 +90,11 @@ export function RevisionGraph({
   }, [graph, highlightedBranch, fileRecords]);
   // Graph and list both read newest first; the graph's arrows point down to parents.
   const visualNodes = graph.nodes;
-  const geometry =
-    viewportWidth !== null && viewportWidth < stageWidth(REGULAR, graph.lanes)
-      ? COMPACT
-      : REGULAR;
+  const fits = (g: Geometry) =>
+    viewportWidth === null || viewportWidth >= stageWidth(g, graph.lanes);
+  const geometry = fits(REGULAR) ? REGULAR : fits(COMPACT) ? COMPACT : TIGHT;
+  const scrollsSideways =
+    viewportWidth !== null && viewportWidth < stageWidth(geometry, graph.lanes);
   const nodeRadius = geometry.radius;
   const positions = new Map(
     visualNodes.map((node, index) => [
@@ -267,7 +270,7 @@ export function RevisionGraph({
       >
         {mode === "graph" ? (
           <div
-            className={`graph-stage${geometry === COMPACT ? " compact" : ""}`}
+            className={`graph-stage${geometry === COMPACT ? " compact" : geometry === TIGHT ? " tight" : ""}`}
             style={{ width: `max(100%, ${width}px)`, height }}
           >
               <svg
@@ -557,6 +560,7 @@ export function RevisionGraph({
           <span className="graph-direction">
             ↓ Arrows point to the version before
             {graph.copies.length ? " · Dashed lines point to where files were copied or brought back from" : ""}
+            {scrollsSideways ? " · Scroll sideways to see every case" : ""}
           </span>
         ) : null}
       </div>

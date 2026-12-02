@@ -1026,6 +1026,18 @@ progress {
 .graph-stage.compact .graph-dot {
   font-size: 11px;
 }
+/* Phone with four or more cases: smaller dots and labels so every lane and label fits the panel. */
+.graph-stage.tight .graph-dot {
+  font-size: 10px;
+  border-width: 1.5px;
+}
+.graph-stage.tight .graph-dot.latest {
+  outline-offset: 3px;
+}
+.graph-stage.tight .graph-label {
+  right: 8px;
+  padding: 6px 8px;
+}
 .revision-eyebrow {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 12px;

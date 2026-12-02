@@ -143,6 +143,33 @@ export function scenarioState(scenario: string) {
     );
     state.branchHeads.prototype = "p2";
   }
+  const lanes = /^lanes(\d+)$/.exec(scenario);
+  if (lanes) {
+    // Main plus N-1 cases, each branching from a different early revision, so the
+    // graph needs N lanes. Long case names and titles are the worst case for labels.
+    const names = [
+      "Lightweight concept",
+      "Manufacturing alternative",
+      "Prototype for the client review",
+      "Cost reduced variant with cast housing",
+      "Thermal compensation experiment",
+    ];
+    for (let i = 1; i < Number(lanes[1]); i++) {
+      const id = `case${i}`;
+      state.branches.push({
+        ...state.branches[0],
+        branchId: id,
+        name: names[(i - 1) % names.length],
+        isMain: false,
+        startingRevisionId: "r" + Math.min(i + 1, 5),
+      });
+      state.revisions.push(
+        revision(`${id}-1`, "r" + Math.min(i + 1, 5), 6 + i * 2, id),
+        revision(`${id}-2`, `${id}-1`, 7 + i * 2, id),
+      );
+      state.branchHeads[id] = `${id}-2`;
+    }
+  }
   if (scenario === "damaged") {
     state.revisions[2].manifest.parentRevisionId = "missing-record";
     state.revisions[3].integrityStatus = "corrupted";
