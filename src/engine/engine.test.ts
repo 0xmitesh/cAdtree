@@ -1251,3 +1251,57 @@ test('interrupted canonical object write leaves no permanent deadlock on retry f
   );
   assert.equal(await vault.hasFile(getQuarantineObjectPathSegments(refSha, 2)), false);
 });
+
+test('a failed or cancelled quarantine reports its cause and never leaves a truncated kept copy', async () => {
+  const root = new InMemoryFileSystemAdapter('quarantine-fail');
+  const working = await root.getDirectory(['working'], { create: true });
+  const vault = await root.getDirectory(['vault'], { create: true });
+  await initializeProjectVault(working, vault, 'Quarantine Fail');
+  await working.writeFileBytes(['A.SLDPRT'], new TextEncoder().encode('a'));
+  const saved = await captureRevision(working, vault, {
+    branchId: MAIN_BRANCH_ID,
+    summary: 'V1',
+    notes: { problem: '', modification: '', observations: '' },
+    workingFolders: { [MAIN_BRANCH_ID]: working },
+  });
+
+  const bytes = new TextEncoder().encode('unreferenced-object');
+  const sha = hashBytes(bytes);
+  const objRel = getObjectPathSegments(sha);
+  const quarantineRel = getQuarantineObjectPathSegments(sha, 1);
+  const bad = new Uint8Array([1, 2, 3]);
+  await vault.writeFileBytes(objRel, bad);
+  const run = () =>
+    writeAndVerifyObject(vault, 'session-q', sha, bytes.byteLength, async () => new Blob([bytes]).stream(), undefined, {
+      vaultState: saved.vaultState,
+    });
+
+  // Non-cancel failure: the real cause is reported, not generic vault damage.
+  root.setHooks({
+    onBeforeWrite: async (fullPath) => {
+      if (fullPath.endsWith(`/${quarantineRel.join('/')}`)) throw new Error('permission denied');
+    },
+  });
+  await assert.rejects(run(), /Could not set aside damaged vault object.*permission denied/);
+  assert.deepEqual(await vault.readFileBytes(objRel), bad);
+  assert.equal(await vault.hasFile(quarantineRel), false);
+
+  // Cancel after the copy was written: no truncated or partial kept copy remains, the original stays.
+  root.setHooks({
+    onBeforeWrite: undefined,
+    onAfterWrite: async (fullPath) => {
+      if (fullPath.endsWith(`/${quarantineRel.join('/')}`)) {
+        throw new DOMException('Write cancelled by user.', 'AbortError');
+      }
+    },
+  });
+  await assert.rejects(run(), (err: unknown) => err instanceof DOMException && err.name === 'AbortError');
+  assert.deepEqual(await vault.readFileBytes(objRel), bad);
+  assert.equal(await vault.hasFile(quarantineRel), false);
+
+  // Retry without faults: bad copy kept complete, fresh object written.
+  root.setHooks({ onAfterWrite: undefined });
+  await run();
+  assert.deepEqual(await vault.readFileBytes(quarantineRel), bad);
+  assert.equal((await verifyStoredObject(vault, sha, bytes.byteLength)).valid, true);
+});

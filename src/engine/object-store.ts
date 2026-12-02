@@ -161,6 +161,13 @@ async function quarantineUnreferencedObject(
       return;
     } catch (err) {
       if (err instanceof FileConflictError) continue;
+      // The original is still in place (it is removed only after the copy is verified), so an
+      // interrupted or failed copy is dropped: a truncated file must never look like a kept copy.
+      try {
+        if (await vaultDir.hasFile(candidate)) await vaultDir.removeEntry(candidate);
+      } catch {
+        // Best effort; the original bad bytes are untouched either way.
+      }
       throw err;
     }
   }
@@ -202,7 +209,10 @@ export async function writeAndVerifyObject(
             throw quarantineErr;
           }
           throw new Error(
-            `Vault integrity error on reused object ${expectedSha256}: ${verification.reason}`
+            `Could not set aside damaged vault object ${expectedSha256} (${verification.reason}): ${
+              quarantineErr instanceof Error ? quarantineErr.message : String(quarantineErr)
+            }`,
+            { cause: quarantineErr }
           );
         }
       } else {
