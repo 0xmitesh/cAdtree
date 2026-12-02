@@ -285,6 +285,25 @@ for (const lanes of [4, 5, 6]) {
         };
       });
       expect(metrics).toEqual({ page: 0, graph: 0, outside: 0 });
+      // Titles and dates wrap instead of ending in an ellipsis, and nothing overlaps.
+      const text = await page.evaluate(() => {
+        const cut = [...document.querySelectorAll(".graph-label strong, .graph-label time")].filter(
+          (el) => el.scrollWidth > el.clientWidth + 0.5 || el.scrollHeight > el.clientHeight + 0.5,
+        ).length;
+        const boxes = [
+          ...document.querySelectorAll(".graph-label, .graph-branches"),
+        ].map((el) => el.getBoundingClientRect());
+        let overlaps = 0;
+        boxes.forEach((a, i) =>
+          boxes.slice(i + 1).forEach((b) => {
+            if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)
+              overlaps++;
+          }),
+        );
+        return { count: document.querySelectorAll(".graph-label strong").length, cut, overlaps };
+      });
+      expect(text.count).toBeGreaterThan(0);
+      expect(text).toEqual({ count: text.count, cut: 0, overlaps: 0 });
       await expect(page.locator(".graph-direction")).not.toContainText("Scroll sideways");
     });
   }
