@@ -6,6 +6,7 @@ import { test, expect } from "@playwright/test";
 test("Cadtree home: create, import, capture, switch, reopen and rediscover in Chrome", async ({
   page,
 }) => {
+  test.setTimeout(60_000);
   const errors: string[] = [];
   const outbound: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));

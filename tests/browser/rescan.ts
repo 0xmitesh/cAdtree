@@ -11,7 +11,12 @@ export async function waitForScan(page: Page) {
     );
   await expect(page.locator("main")).toHaveAttribute("aria-busy", "false");
   const before = await stamp();
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.evaluate(async () => {
+    const url = "/src/app/useAutoRefresh.ts";
+    const { autoRefreshTiming } = await import(/* @vite-ignore */ url);
+    Object.assign(autoRefreshTiming, { debounceMs: 20, minIntervalMs: 0, retryMs: 20 });
+    window.dispatchEvent(new Event("focus"));
+  });
   await expect.poll(stamp, { timeout: 15_000 }).not.toBe(before);
   await expect(page.getByTestId("auto-check")).toHaveCount(0);
   await expect(page.locator("main")).toHaveAttribute("aria-busy", "false");

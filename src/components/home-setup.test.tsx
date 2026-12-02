@@ -96,12 +96,14 @@ test("native folder selection precedes required address; invalid, empty and canc
   assert.equal((await first.listEntries()).length, 0);
   fireEvent.change(field, { target: { value: "D:\\First" } });
   fireEvent.click(ui.getByRole("button", { name: "Back" }));
-  await waitFor(() =>
-    assert.ok(ui.getByText("Second Cadtree", { exact: true })),
-  );
+  const secondDialog = await waitFor(() => {
+    const dialog = ui.getByRole("dialog", { name: "Complete home setup" });
+    assert.ok(within(dialog).getByText("Second Cadtree", { exact: true }));
+    return dialog;
+  });
   assert.equal(
     (
-      ui.getByRole("textbox", {
+      within(secondDialog).getByRole("textbox", {
         name: "Cadtree home folder address",
       }) as HTMLInputElement
     ).value,
