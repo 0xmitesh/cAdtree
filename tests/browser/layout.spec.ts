@@ -285,14 +285,38 @@ for (const lanes of [4, 5, 6]) {
         };
       });
       expect(metrics).toEqual({ page: 0, graph: 0, outside: 0 });
-      // Titles and dates wrap instead of ending in an ellipsis, and nothing overlaps.
+      // Titles, dates and case names (the line in each label and the case chip) wrap
+      // instead of ending in an ellipsis, and nothing overlaps.
       const text = await page.evaluate(() => {
-        const cut = [...document.querySelectorAll(".graph-label strong, .graph-label time")].filter(
-          (el) => el.scrollWidth > el.clientWidth + 0.5 || el.scrollHeight > el.clientHeight + 0.5,
-        ).length;
+        const wrapped = [
+          ...document.querySelectorAll(
+            ".graph-label strong, .graph-label time, .graph-label-case, .branch-chip-name",
+          ),
+        ];
+        const cut = wrapped.filter((el) => {
+          const style = getComputedStyle(el);
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const text = range.getBoundingClientRect();
+          const box = el.getBoundingClientRect();
+          // The text must end inside its own box and inside the label or chip around it.
+          const holder = el.closest(".graph-label, .branch-chip")!.getBoundingClientRect();
+          return (
+            el.scrollWidth > el.clientWidth + 0.5 ||
+            el.scrollHeight > el.clientHeight + 0.5 ||
+            text.right > box.right + 0.5 ||
+            text.bottom > box.bottom + 0.5 ||
+            text.right > holder.right + 0.5 ||
+            text.bottom > holder.bottom + 0.5 ||
+            (style.textOverflow === "ellipsis" && style.whiteSpace === "nowrap")
+          );
+        }).length;
         const boxes = [
-          ...document.querySelectorAll(".graph-label, .graph-branches"),
-        ].map((el) => el.getBoundingClientRect());
+          ...document.querySelectorAll(".graph-label, .graph-branches, .branch-chip, .graph-dot"),
+        ]
+          // Nested boxes (a chip in its row of chips) are not neighbours.
+          .filter((el, _, all) => !all.some((other) => other !== el && other.contains(el)))
+          .map((el) => el.getBoundingClientRect());
         let overlaps = 0;
         boxes.forEach((a, i) =>
           boxes.slice(i + 1).forEach((b) => {
@@ -300,10 +324,21 @@ for (const lanes of [4, 5, 6]) {
               overlaps++;
           }),
         );
-        return { count: document.querySelectorAll(".graph-label strong").length, cut, overlaps };
+        return {
+          count: document.querySelectorAll(".graph-label strong").length,
+          cases: [...document.querySelectorAll(".branch-chip-name")].map((el) => el.textContent),
+          cut,
+          overlaps,
+        };
       });
       expect(text.count).toBeGreaterThan(0);
-      expect(text).toEqual({ count: text.count, cut: 0, overlaps: 0 });
+      expect(text).toEqual({ count: text.count, cases: text.cases, cut: 0, overlaps: 0 });
+      // Every case's full name is on screen in its chip.
+      expect(text.cases).toContain("Lightweight concept");
+      if (lanes >= 5) expect(text.cases).toContain("Cost reduced variant with cast housing");
+      // And in the labels: a version's case line carries the whole name.
+      const labels = await page.locator(".graph-label-case").allTextContents();
+      expect(new Set(labels)).toContain("Lightweight concept");
       await expect(page.locator(".graph-direction")).not.toContainText("Scroll sideways");
     });
   }
@@ -313,7 +348,10 @@ test("History graph keeps its regular layout on a desktop with 4 lanes", async (
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/tests/preview.html?scenario=lanes4");
   await expect(page.locator(".graph-stage")).not.toHaveClass(/tight/);
-  expect(
-    await page.locator(".graph-viewport").evaluate((el) => el.scrollWidth - el.clientWidth),
-  ).toBe(0);
+  // The graph measures its panel after the first paint, so wait for that to settle.
+  await expect
+    .poll(() =>
+      page.locator(".graph-viewport").evaluate((el) => el.scrollWidth - el.clientWidth),
+    )
+    .toBe(0);
 });
