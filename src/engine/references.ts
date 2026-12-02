@@ -308,8 +308,9 @@ async function publishCatalog(vault: FileSystemDirectoryAdapter, state: VaultSta
  */
 async function storeReferenceObject(vault: FileSystemDirectoryAdapter, sha256: string, size: number, stream: () => ReadableStream<Uint8Array>, signal: AbortSignal | undefined, vaultState: VaultState) {
   const sessionId = newRecordId();
-  await writeAndVerifyObject(vault, sessionId, sha256, size, async () => stream(), signal, { vaultState });
+  const stored = await writeAndVerifyObject(vault, sessionId, sha256, size, async () => stream(), signal, { vaultState });
   await removeEmptyStagingSession(vault, sessionId);
+  return stored;
 }
 export interface ReferenceMetadata { title: string; description: string; tags: string[] }
 function cleanMetadata(input: ReferenceMetadata): ReferenceMetadata { return { title: input.title.trim(), description: input.description, tags: [...new Set(input.tags.map(t => t.trim()).filter(Boolean))] }; }
@@ -321,7 +322,13 @@ export interface ReferenceImportOptions extends CopyOptions {
   /** Test seam: supplies each candidate record ID for the enrollment and catalog files (the exclusive claims). Defaults to newRecordId(). */
   newRecordId?: () => string;
 }
-export async function importReferenceAttachment(vault: FileSystemDirectoryAdapter, projectId: string, source: AttachmentSource, metadata: ReferenceMetadata, referenceId?: string, options: ReferenceImportOptions = {}): Promise<VaultState> {
+export interface ImportReferenceAttachmentResult {
+  vaultState: VaultState;
+  /** Damaged, unreferenced vault copies set aside in `vault/quarantine/` while importing (D10). */
+  quarantinedObjects: number;
+}
+/** Imports a reference attachment and reports how many damaged, unreferenced vault objects were quarantined (D10). */
+export async function importReferenceAttachmentWithResult(vault: FileSystemDirectoryAdapter, projectId: string, source: AttachmentSource, metadata: ReferenceMetadata, referenceId?: string, options: ReferenceImportOptions = {}): Promise<ImportReferenceAttachmentResult> {
   return withProjectWriterLock(projectId, async () => {
     const { openExistingVault } = await import('./vault-service'); const state = await openExistingVault(vault);
     if (state.project.projectId !== projectId) throw new Error('Project changed before reference import.');
@@ -342,11 +349,17 @@ export async function importReferenceAttachment(vault: FileSystemDirectoryAdapte
     else library.push({ referenceId: id, ...cleanMetadata(metadata), versions: [version], projectVersionId, removed: false });
     validateLibrary(library, state.references?.library);
     options.onProgress?.({ phase: 'writing_objects', processedFiles: 0, totalFiles: 1, processedBytes: 0, totalBytes: measured.size, message: 'Copying and verifying the original reference attachment.' });
-    await storeReferenceObject(vault, measured.sha256, measured.size, () => source.stream(), options.signal, state);
+    const stored = await storeReferenceObject(vault, measured.sha256, measured.size, () => source.stream(), options.signal, state);
     throwIfCancelled(options.signal);
     await publishCatalog(vault, state, library, options.signal, [version], options.newRecordId);
-    return openExistingVault(vault);
+    return {
+      vaultState: await openExistingVault(vault),
+      quarantinedObjects: stored.quarantined ? 1 : 0,
+    };
   });
+}
+export async function importReferenceAttachment(vault: FileSystemDirectoryAdapter, projectId: string, source: AttachmentSource, metadata: ReferenceMetadata, referenceId?: string, options: ReferenceImportOptions = {}): Promise<VaultState> {
+  return (await importReferenceAttachmentWithResult(vault, projectId, source, metadata, referenceId, options)).vaultState;
 }
 /** Capture already owns the project writer lock. Validate the entire batch before publication. */
 export async function storeCaptureReferenceAttachments(vault: FileSystemDirectoryAdapter, state: VaultState, scan: ScanResult, files: ComponentFile[], review: ReferenceReview | undefined, attachments: PendingReferenceAttachment[], options: ReferenceImportOptions = {}) {
