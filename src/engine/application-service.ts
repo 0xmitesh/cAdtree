@@ -902,6 +902,7 @@ export async function applyAndSave(
             summary,
             revision,
             vaultState: reloaded,
+            quarantinedObjects: 0,
             cacheWarning: `The version was published, but its last step reported: ${error instanceof Error ? error.message : String(error)}`,
           };
         if (current) op.status = current.status;

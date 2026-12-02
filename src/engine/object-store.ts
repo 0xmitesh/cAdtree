@@ -185,6 +185,7 @@ export interface WriteAndVerifyObjectOptions {
  * before reusing it. If an existing object is corrupt and unused by committed history,
  * it is moved aside into `vault/quarantine/` and written fresh; if committed history
  * uses it (or history state is unreadable), capture aborts with an integrity error.
+ * `quarantined` tells the caller a damaged copy was set aside, so the UI can say so.
  */
 export async function writeAndVerifyObject(
   vaultDir: FileSystemDirectoryAdapter,
@@ -194,9 +195,10 @@ export async function writeAndVerifyObject(
   openSourceStream: () => Promise<ReadableStream<Uint8Array>>,
   signal?: AbortSignal,
   options?: WriteAndVerifyObjectOptions
-): Promise<{ reused: boolean; bytesProcessed: number }> {
+): Promise<{ reused: boolean; bytesProcessed: number; quarantined: boolean }> {
   const objectSegments = getObjectPathSegments(expectedSha256);
   const alreadyExists = await vaultDir.hasFile(objectSegments);
+  let quarantined = false;
 
   if (alreadyExists) {
     const verification = await verifyStoredObject(vaultDir, expectedSha256, expectedSize, signal);
@@ -215,13 +217,14 @@ export async function writeAndVerifyObject(
             { cause: quarantineErr }
           );
         }
+        quarantined = true;
       } else {
         throw new Error(
           `Vault integrity error on reused object ${expectedSha256}: ${verification.reason}`
         );
       }
     } else {
-      return { reused: true, bytesProcessed: expectedSize };
+      return { reused: true, bytesProcessed: expectedSize, quarantined: false };
     }
   }
 
@@ -275,5 +278,5 @@ export async function writeAndVerifyObject(
     // Non-fatal staging cleanup
   }
 
-  return { reused: false, bytesProcessed: expectedSize };
+  return { reused: false, bytesProcessed: expectedSize, quarantined };
 }

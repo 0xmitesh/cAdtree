@@ -149,6 +149,10 @@ test("real OPFS: 0-byte canonical object leftover is quarantined and replaced wh
   await page.getByRole("button", { name: "Save version" }).click();
 
   await expect(page.getByText(/Saved V1 on this case/)).toBeVisible({ timeout: 30_000 });
+  // The save tells the user a damaged copy was set aside (and that nothing was lost).
+  await expect(
+    page.getByText(/A damaged copy of a file was set aside in the saved versions folder\. Nothing was lost\./),
+  ).toBeVisible();
 
   const verified = await page.evaluate(async ({ sha, containerPath }) => {
     const mod = (p: string) => p;

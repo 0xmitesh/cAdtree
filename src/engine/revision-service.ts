@@ -78,6 +78,8 @@ export interface CaptureRevisionResult {
   revision: ReconstructedRevision;
   vaultState: VaultState;
   cacheWarning?: string;
+  /** Damaged, unreferenced vault copies set aside in `vault/quarantine/` while saving (D10). */
+  quarantinedObjects: number;
 }
 
 /** How many record IDs a capture draws before giving up (nothing is written by then). */
@@ -162,7 +164,7 @@ export async function captureUnderLock(
   const reconciled = input.reviewedChangesSignature && branchApplications(vaultState, input.branchId).find(op => op.status === 'captured' && op.events.some(event => event.kind === 'capture' && event.revisionId === op.capturedRevisionId && event.reviewedChangesSignature === input.reviewedChangesSignature));
   if (reconciled) {
     const revision = vaultState.revisions.find(r => r.manifest.revisionId === reconciled.capturedRevisionId)!;
-    return { revision, vaultState, cacheWarning: 'This change was already saved as a version; no duplicate was created.' };
+    return { revision, vaultState, quarantinedObjects: 0, cacheWarning: 'This change was already saved as a version; no duplicate was created.' };
   }
   const pendingApplication = branchApplications(vaultState, input.branchId).find(op => op.status === 'applied');
   getBranchBaseline(vaultState, input.branchId);
@@ -342,6 +344,7 @@ export async function captureUnderLock(
   // Step 3: Write new objects, close writes, reopen stored bytes, and verify size/hash.
   // Reused objects are also verified before the new revision relies on them.
   let processedBytes = 0;
+  let quarantinedObjects = 0;
   const totalBytes = freshScan.totalBytes;
 
   for (let i = 0; i < allSnapshotFiles.length; i++) {
@@ -361,7 +364,7 @@ export async function captureUnderLock(
       message: `Saving ${entry.path}...`,
     });
 
-    await writeAndVerifyObject(
+    const stored = await writeAndVerifyObject(
       vaultDir,
       sessionId,
       entry.sha256,
@@ -370,6 +373,7 @@ export async function captureUnderLock(
       input.signal,
       { vaultState }
     );
+    if (stored.quarantined) quarantinedObjects++;
 
     processedBytes += entry.size;
   }
@@ -581,6 +585,7 @@ export async function captureUnderLock(
     },
     vaultState: updatedVaultState,
     cacheWarning,
+    quarantinedObjects,
   };
 }
 
