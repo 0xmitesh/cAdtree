@@ -10,7 +10,9 @@ import { formatTimestamp } from "../utils/format";
  * fit the panel; a narrower panel gets smaller dots and closer lanes, and a phone with
  * four or more cases gets the tightest layout. The stage is never narrower than its
  * panel, so labels end inside the panel and long titles end in an ellipsis instead of
- * being cut by the panel edge. If even the tightest layout does not fit (a very narrow
+ * being cut by the panel edge. The tightest layout has a narrow label column, so its
+ * titles and dates wrap onto more lines and its rows are taller (`rowHeightFor`) instead
+ * of ending in an ellipsis. If even the tightest layout does not fit (a very narrow
  * panel with many cases), the graph scrolls sideways inside its own panel and says so.
  * `end` is the gap between the label column and the stage edge (see `.graph-label`).
  */
@@ -22,6 +24,19 @@ const labelStart = (g: Geometry, lanes: number) =>
   g.firstLane + g.radius + g.labelGap + (lanes - 1) * g.laneGap;
 const stageWidth = (g: Geometry, lanes: number) =>
   labelStart(g, lanes) + g.minLabel + g.end;
+/**
+ * Distance between versions. The tight layout wraps a label over more lines the narrower
+ * its column is, so its rows grow as the column shrinks: a label is at most about 130px
+ * tall at 100px wide (the bound below, +48 for a three-line file-history line). Its case
+ * chip sits above the version, in the gap above the label, so a row also has room for
+ * the chip (`TIGHT_CHIP`) and the first version starts lower (`firstY`).
+ */
+const TIGHT_CHIP = 36;
+const rowHeightFor = (g: Geometry, labelWidth: number, withFiles: boolean) => {
+  if (g !== TIGHT) return withFiles ? 140 : 104;
+  const bound = labelWidth >= 150 ? 90 : labelWidth >= 115 ? 118 : 134;
+  return bound + TIGHT_CHIP + (withFiles ? 48 : 0);
+};
 const revisionName = (graph: Graph, id: string) => {
   const node = graph.nodes.find((n) => n.id === id);
   return node ? formatRevisionNumber(node.revision.manifest.displayNumber) : null;
@@ -59,7 +74,6 @@ export function RevisionGraph({
   onHighlightBranch: (id: string | null) => void;
   fileRecords?: Map<string, FileHistoryRecord>;
 }) {
-  const rowHeight = fileRecords ? 140 : 104;
   const viewport = useRef<HTMLDivElement>(null);
   const [viewportWidth, setViewportWidth] = useState<number | null>(null);
   useEffect(() => {
@@ -96,18 +110,24 @@ export function RevisionGraph({
   const scrollsSideways =
     viewportWidth !== null && viewportWidth < stageWidth(geometry, graph.lanes);
   const nodeRadius = geometry.radius;
+  const labelWidth = Math.max(
+    geometry.minLabel,
+    (viewportWidth ?? 0) - labelStart(geometry, graph.lanes) - geometry.end,
+  );
+  const rowHeight = rowHeightFor(geometry, labelWidth, Boolean(fileRecords));
+  const firstY = geometry === TIGHT ? 76 : 62;
   const positions = new Map(
     visualNodes.map((node, index) => [
       node.id,
       {
         x: geometry.firstLane + node.lane * geometry.laneGap,
-        y: 62 + index * rowHeight,
+        y: firstY + index * rowHeight,
       },
     ]),
   );
   const labelX = labelStart(geometry, graph.lanes);
   const width = stageWidth(geometry, graph.lanes);
-  const height = Math.max(300, graph.nodes.length * rowHeight + 28);
+  const height = Math.max(300, firstY - 62 + graph.nodes.length * rowHeight + 28);
   const edgeColors = [...new Set(graph.edges.map((edge) => edge.color))];
   const hiddenNode = new Set(
     graph.nodes.filter((node) => node.hidden).map((node) => node.id),
@@ -132,7 +152,7 @@ export function RevisionGraph({
   };
   // Imperative positioning after entering the diagram; selection itself remains shared.
   useEffect(() => {
-    const structure = `${mode}:${graph.nodes.map((n) => n.id).join(":")}`;
+    const structure = `${mode}:${rowHeight}:${firstY}:${graph.nodes.map((n) => n.id).join(":")}`;
     if (centeredStructure.current === structure) return;
     centeredStructure.current = structure;
     if (mode !== "graph") return;
@@ -143,10 +163,10 @@ export function RevisionGraph({
       if (index >= 0)
         container.scrollTop = Math.max(
           0,
-          62 + index * rowHeight - container.clientHeight / 2,
+          firstY + index * rowHeight - container.clientHeight / 2,
         );
     }
-  }, [mode, graph.nodes, selectedId, rowHeight]);
+  }, [mode, graph.nodes, selectedId, rowHeight, firstY]);
   const keyboard = (event: React.KeyboardEvent, index: number) => {
     let next: number;
     if (event.key === "ArrowDown" || event.key === "ArrowRight")
@@ -379,7 +399,7 @@ export function RevisionGraph({
                     style={
                       {
                         top: position.y - 42,
-                        height: fileRecords ? 114 : 84,
+                        height: rowHeight - (fileRecords ? 26 : 20),
                         "--branch-color": node.color,
                       } as React.CSSProperties
                     }
@@ -445,8 +465,21 @@ export function RevisionGraph({
                         className="graph-branches"
                         style={{
                           left: position.x + nodeRadius,
-                          top: fileRecords ? 104 : 72,
-                          maxWidth: width - position.x - 54,
+                          top:
+                            geometry === TIGHT
+                              ? undefined
+                              : fileRecords
+                                ? 104
+                                : 72,
+                          // The tight stage can be wider than its minimum width, so the
+                          // chip may use the real panel width up to the label's edge.
+                          maxWidth:
+                            geometry === TIGHT
+                              ? Math.max(width, viewportWidth ?? 0) -
+                                position.x -
+                                nodeRadius -
+                                24
+                              : width - position.x - 54,
                         }}
                       >
                         {heads.map((branch) => (
@@ -468,7 +501,7 @@ export function RevisionGraph({
                             }
                           >
                             <GitBranch size={11} />
-                            {branch.name}
+                            <span className="branch-chip-name">{branch.name}</span>
                             {branch.current ? (
                               <span
                                 className="current-branch-marker"

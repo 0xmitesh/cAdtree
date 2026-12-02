@@ -1034,9 +1034,60 @@ progress {
 .graph-stage.tight .graph-dot.latest {
   outline-offset: 3px;
 }
+/* The label column is narrow here, so a version's title and date wrap onto more lines
+   (rows are taller, see `rows` in RevisionGraph.tsx) instead of ending in an ellipsis.
+   Only the case name and the file-history line still shorten; their full text is the
+   hover title and the case button above the graph. A title past four lines (an unusually
+   long one) ends in an ellipsis; its full text is the hover title and the version panel. */
 .graph-stage.tight .graph-label {
   right: 8px;
-  padding: 6px 8px;
+  padding: 6px 6px;
+}
+.graph-stage.tight .graph-label .revision-eyebrow {
+  flex-wrap: wrap;
+  gap: 2px 6px;
+}
+/* The case chip sits just above the version, clear of the taller label beside it. */
+.graph-stage.tight .graph-branches {
+  bottom: 100%;
+  margin-bottom: 3px;
+}
+.graph-stage.tight .graph-branches .branch-chip {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.graph-stage.tight .branch-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.graph-stage.tight .graph-label-case {
+  max-width: 100%;
+}
+.graph-stage.tight .graph-label strong,
+.graph-stage.tight .graph-label time {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.graph-stage.tight .graph-label strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-height: 1.3;
+}
+.graph-stage.tight .graph-label time {
+  line-height: 1.3;
+}
+.graph-stage.tight .graph-label .file-history-event {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.graph-stage.tight .graph-label .attention-label {
+  white-space: normal;
 }
 .revision-eyebrow {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
