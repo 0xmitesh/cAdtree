@@ -10,6 +10,7 @@ import {
 } from "../engine/branch-state";
 import type { ReferenceReview } from "../engine/references";
 import { captureRevision, ReviewStaleError } from "../engine/revision-service";
+import { quarantineNotice } from "../utils/quarantine-notice";
 import { knownHashesFor, scanBranchChanges, type KnownHashes } from "../engine/scanner";
 import type { FileSpecificNote, ScanResult, VaultState } from "../engine/types";
 import { formatRevisionNumber, openExistingVault } from "../engine/vault-service";
@@ -270,7 +271,13 @@ export function useCaptureActions({
           if (context.current())
             setStatusBanner({
               type: "success",
-              message: `Saved ${formatRevisionNumber(result.revision.manifest.displayNumber)} on this case. ${result.cacheWarning ?? ""}`,
+              message: [
+                `Saved ${formatRevisionNumber(result.revision.manifest.displayNumber)} on this case.`,
+                result.cacheWarning,
+                quarantineNotice(result.quarantinedObjects),
+              ]
+                .filter(Boolean)
+                .join(" "),
             });
         } catch (error) {
           if (error instanceof ReviewStaleError && context.current())

@@ -1161,6 +1161,7 @@ test('interrupted canonical object write leaves no permanent deadlock on retry f
     workingFolders: { [MAIN_BRANCH_ID]: working },
   });
   assert.equal(saved.revision.manifest.displayNumber, 1);
+  assert.equal(saved.quarantinedObjects, 1, 'the save reports the damaged copy it set aside');
   assert.equal((await verifyStoredObject(vault, partSha, partBytes.byteLength)).valid, true);
   assert.deepEqual(
     await vault.readFileBytes(getQuarantineObjectPathSegments(partSha, 1)),

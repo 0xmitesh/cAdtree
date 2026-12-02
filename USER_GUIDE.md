@@ -138,6 +138,12 @@ Cancellation, read failures, unstable source files, and failed writes leave iden
 
 An established case with a broken publication marker remains visible as damaged, keeps its identity/name reserved, and remains part of folder-isolation checks. Its historical records are not repaired or rewritten automatically. Settings explains integrity failures and interrupted attempts.
 
+### Troubleshooting: "A damaged copy of a file was set aside"
+
+After a save, cAdtree can say **A damaged copy of a file was set aside in the saved versions folder. Nothing was lost.** It means that, while saving, cAdtree found a broken copy of one of your files in the project's `vault/objects/` folder (for example, left half-written by a crash or a full disk) and that no saved version or reference used that copy. cAdtree moved the broken copy to `vault/quarantine/` inside the project, wrote a fresh, checksum-verified copy from your working file, and finished the save.
+
+Nothing was lost: your working files were not touched, and no saved version was changed. The new version is complete and verified. You do not need to do anything. cAdtree never deletes the set-aside copy. After you have confirmed that the new version is fine, you can delete the files in `vault/quarantine/` yourself, or keep them as evidence. If a damaged copy belongs to a saved version, cAdtree does not replace it: the save stops with an integrity error instead. If the notice appears again and again, check the disk that holds the project and your backups.
+
 ## Path length limits
 
 Windows, and the browser's folder access on top of it, cannot open very long paths. cAdtree keeps every folder and file it creates under **240 characters** of full path, counted from the drive (for example `C:\Cadtree\Client ABC\projects\Packaging Gripper\...`). It measures the longest path that could appear later in that location: its own deepest internal files, and your longest CAD file path when it is known.

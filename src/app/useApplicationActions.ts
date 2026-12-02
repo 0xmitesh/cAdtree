@@ -15,6 +15,7 @@ import type { WorkingFolderBindings } from "../engine/branch-state";
 import type { FileSystemDirectoryAdapter } from "../engine/fs-adapter";
 import type { RevisionNotes, VaultState } from "../engine/types";
 import { formatRevisionNumber, openExistingVault } from "../engine/vault-service";
+import { quarantineNotice } from "../utils/quarantine-notice";
 import { resolveManagedProject, type ManagedProject, type WorkspaceState } from "../engine/workspace-service";
 import { projectGuideTarget, refreshGuidesAfter } from "./offline-guide-refresh";
 import type { AssertProjectWritable, Context, Perform, StatusBanner } from "./types";
@@ -131,11 +132,13 @@ export function useApplicationActions({
       (r) => r.manifest.revisionId === previousId,
     );
     const saved = formatRevisionNumber(result.revision.manifest.displayNumber);
+    const quarantine = quarantineNotice(result.quarantinedObjects);
     setStatusBanner({
       type: "success",
-      message: previous
-        ? `Saved as ${saved}. To undo, bring back ${formatRevisionNumber(previous.manifest.displayNumber)}.${result.cacheWarning ? ` ${result.cacheWarning}` : ""}`
-        : `Saved as ${saved}.`,
+      message:
+        (previous
+          ? `Saved as ${saved}. To undo, bring back ${formatRevisionNumber(previous.manifest.displayNumber)}.${result.cacheWarning ? ` ${result.cacheWarning}` : ""}`
+          : `Saved as ${saved}.`) + (quarantine ? ` ${quarantine}` : ""),
       action: previous
         ? {
             label: `Bring back ${formatRevisionNumber(previous.manifest.displayNumber)}`,
