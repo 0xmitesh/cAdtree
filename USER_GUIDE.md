@@ -76,6 +76,8 @@ projects/Packaging Gripper/
 
 Project and case folders also use the names you typed, with ` (2)` on a clash. `main` is reserved for Main's folder.
 
+Names that Windows reserves for devices (`CON`, `PRN`, `AUX`, `NUL`, `COM0` to `COM9`, `LPT0` to `LPT9`, with or without an extension such as `COM0.txt`) cannot be saved on any computer, so projects stay portable to Windows. A working file or folder with one of these names is reported as an error when cAdtree scans it, on Mac and Linux too. Rename it in your CAD app or file manager, then save again.
+
 Scan/capture starts at the active `working/.../` leaf. The enclosing project container, other cases, vault, and management records are not scanned as part of that leaf.
 
 cAdtree checks the working folder for changes by itself: when you return to the browser tab or window, and after Apply or Bring back. It also re-reads the home and workspace lists when you return to those pages, so there are no Scan or Refresh buttons. A quiet **Checking files…** line shows while it runs; it never blocks what you do next (your own action stops it), keeps the previous list on screen until the new one is ready, and only reads files. To go quicker it reuses the stored fingerprint of a file whose size and modified time did not change; **Save version** always reads and fingerprints every file again.

@@ -18,8 +18,8 @@ Cadtree Home                 one user-chosen root; .cadtree-home.json + .cadtree
 └── <Workspace>/             .cadtree-workspace.json (workspaceId), projects/
     └── projects/<Project>/  .cadtree/{project.json, ready.json, attempt.json, branches/<branchId>.json}; _MAP cAdtree.txt (derived text), _RESTORE cAdtree.html (derived page)
         ├── vault/           objects/<2>/<sha256>.bin, revisions/ (<rev>.manifest.json + derived <rev>.txt listing), branches/, completed/,
-        │                    components/, references/, applications/, case-lifecycle/, staging/, quarantine/, knowledge/ (Knowledge Lab records)
-        │                    (immutable, verified history); cache/index.json (derived speed-up copy, not authoritative)
+        │                    components/, references/, applications/, case-lifecycle/, staging/, knowledge/ (Knowledge Lab records)
+        │                    (immutable, verified history); quarantine/ (kept aside, unverified: a broken, unreferenced object moved out of objects/); cache/index.json (derived speed-up copy, not authoritative)
         ├── working/main     Main's working files (the user edits these in CAD)
         ├── working/<Case>   one independent working folder per design case (branch)
         └── Discarded/       <date time>/ copies of discarded or replaced unsaved changes (+ `_DISCARDED cAdtree.txt`), never deleted by cAdtree
@@ -37,6 +37,7 @@ Cadtree Home                 one user-chosen root; .cadtree-home.json + .cadtree
 - It is cross-platform safe: illegal characters become `-`, reserved names get a counter (`CON (2)`), and names are capped at 255 UTF-8 bytes.
 - Name clashes are case-insensitive and get a counter, e.g. `Name (2)`.
 - `main` is reserved under `working/`.
+- Windows device names are rejected on every platform, with or without an extension or trailing space/dot (`CON`, `PRN`, `AUX`, `NUL`, `COM0`-`COM9`, `LPT0`-`LPT9`, also `COM¹²³`/`LPT¹²³`): `isReservedFolderName` in `folder-names.ts`, enforced in `splitAndValidatePath`. A file with such a name shows as a scan error even on macOS and Linux, by design (portable to Windows).
 - CAD and part files are never renamed.
 
 **Identity comes from metadata IDs, never from folder locations.**
@@ -94,7 +95,7 @@ Cadtree Home                 one user-chosen root; .cadtree-home.json + .cadtree
    - Publication uses completion or ready markers.
    - New folders are created with `exclusiveCreate`.
    - The write order is fixed. For example, a home registration is written before its folder. A design case goes: exclusive staging attempt, working folder, restored files, workspace breadcrumb, vault branch record, then the ready marker last.
-2. **Fail conservatively.** Damaged, ambiguous or incomplete state becomes read-only or reported, never silently repaired, rebound or overwritten. Leftovers from failed attempts are kept and never reused: a retry gets `(2)`.
+2. **Fail conservatively.** Damaged, ambiguous or incomplete state becomes read-only or reported, never silently repaired, rebound or overwritten. One named exception: an unreferenced broken vault object that blocks a save is replaced and the bad copy kept in `vault/quarantine/` (D10); objects any saved version or reference uses are never replaced. Leftovers from failed attempts are kept and never reused: a retry gets `(2)`.
 3. **Never touch a user's real CAD folders.** Tests and experiments use disposable homes and in-memory adapters (`InMemoryFileSystemAdapter`). Retrieval and history views do no writes.
 4. **Review before apply.** Older parts may not fit newer assemblies, so conflicts are surfaced and never hidden.
 5. **Knowledge Lab trust rules** (`src/knowledge`, `tests/knowledge-lab`):
