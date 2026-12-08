@@ -127,7 +127,8 @@ export function statusBannerAutoDismissMs(
   projectView: boolean,
 ): number | null {
   if (banner.type === "error") return null;
-  if (projectView && (banner.action || banner.copyFolder)) return null;
+  if (banner.copyFolder) return null;
+  if (projectView && banner.action) return null;
   return Math.min(
     AUTO_DISMISS_MAX_MS,
     Math.max(AUTO_DISMISS_MIN_MS, banner.message.length * AUTO_DISMISS_PER_CHAR_MS),
@@ -228,7 +229,7 @@ function StatusDock({
               {banner.action.label}
             </button></>
           ) : null}
-          {banner.copyFolder && projectView ? (
+          {banner.copyFolder ? (
             <>{" "}<CopyFolderPathButton
               label={banner.copyFolder.label}
               resolve={banner.copyFolder.resolve}

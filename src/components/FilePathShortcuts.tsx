@@ -6,9 +6,10 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { MoreHorizontal } from "lucide-react";
+import { Copy, MoreHorizontal } from "lucide-react";
 import {
   composeFilePaths,
+  composeRootPath,
   type ResolveFilePath,
 } from "../utils/folder-path";
 import { getWorkspacePath } from "../engine/idb-store";
@@ -23,7 +24,14 @@ import {
   type HomeAddress,
 } from "./FolderAddressDialog";
 
-type CopyRequest = { resolve: ResolveFilePath; containingFolder: boolean };
+type CopyRequest =
+  | { kind: "home"; feedback?: string }
+  | {
+      kind?: "path";
+      resolve: ResolveFilePath;
+      containingFolder: boolean;
+      feedback?: string;
+    };
 interface ShortcutContext {
   copy: (request: CopyRequest) => void;
   configure: () => void;
@@ -106,12 +114,20 @@ export function FilePathShortcutsProvider({
 
   const execute = async (request: CopyRequest, root: string) => {
     const currentVersion = version.current;
-    const location = await request.resolve();
-    if (!workspaceId || location.workspaceId !== workspaceId)
-      throw new Error(
-        "File path unavailable. Open the workspace this project belongs to first.",
-      );
-    if (currentVersion !== version.current) return;
+    let location;
+    if (request.kind === "home") {
+      if (!home || !workspaceId)
+        throw new Error(
+          "Cadtree home path unavailable. Open a Cadtree home first.",
+        );
+    } else {
+      location = await request.resolve();
+      if (!workspaceId || location.workspaceId !== workspaceId)
+        throw new Error(
+          "File path unavailable. Open the workspace this project belongs to first.",
+        );
+      if (currentVersion !== version.current) return;
+    }
     // A click can arrive before the initial preference read finishes.
     if (!root) {
       try {
@@ -127,15 +143,25 @@ export function FilePathShortcutsProvider({
       setEditing(true);
       return;
     }
-    const paths = composeFilePaths(root, location);
-    const path = request.containingFolder ? paths.folder : paths.file;
+    const path =
+      request.kind === "home"
+        ? composeRootPath(root)
+        : (() => {
+            const paths = composeFilePaths(root, location!);
+            return request.containingFolder ? paths.folder : paths.file;
+          })();
     try {
       if (!navigator.clipboard?.writeText)
         throw new Error("Clipboard unavailable");
       await navigator.clipboard.writeText(path);
       if (currentVersion === version.current)
         setFeedback(
-          request.containingFolder ? "Folder path copied" : "File path copied",
+          request.feedback ??
+            (request.kind === "home"
+              ? "Home path copied"
+              : request.containingFolder
+                ? "Folder path copied"
+                : "File path copied"),
         );
     } catch {
       if (currentVersion === version.current) setManualPath(path);
@@ -292,6 +318,69 @@ export function FilePathShortcutsProvider({
   );
 }
 
+/** Generic path-copy control for a Cadtree home, folder, or file (prompts for home address if unknown). */
+export function CopyPathButton({
+  target = "folder",
+  resolve,
+  label = "Copy path",
+  feedback,
+  className = "button secondary",
+  disabled = false,
+  showIcon = true,
+  ariaLabel,
+}: {
+  target?: "home" | "folder" | "file";
+  resolve?: ResolveFilePath;
+  label?: string;
+  feedback?: string;
+  className?: string;
+  disabled?: boolean;
+  showIcon?: boolean;
+  ariaLabel?: string;
+}) {
+  const context = useContext(Shortcuts);
+  if (!context) return null;
+  if (target === "home") {
+    if (!context.home) return null;
+    return (
+      <button
+        type="button"
+        className={className}
+        disabled={disabled}
+        aria-label={ariaLabel}
+        onClick={() => context.copy({ kind: "home", feedback })}
+      >
+        {showIcon ? (
+          <Copy
+            size={className.includes("text-button") ? 14 : 15}
+            aria-hidden="true"
+          />
+        ) : null}
+        <span>{label}</span>
+      </button>
+    );
+  }
+  if (!resolve) return null;
+  const containingFolder = target === "folder";
+  return (
+    <button
+      type="button"
+      className={className}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      onClick={() => context.copy({ resolve, containingFolder, feedback })}
+    >
+      {showIcon ? (
+        <Copy
+          size={className.includes("text-button") ? 14 : 15}
+          aria-hidden="true"
+        />
+      ) : null}
+      <span>{label}</span>
+    </button>
+  );
+}
+
 /** Copies a folder's full address (asks for the home address first when it is unknown). */
 export function CopyFolderPathButton({
   resolve,
@@ -302,16 +391,13 @@ export function CopyFolderPathButton({
   label?: string;
   className?: string;
 }) {
-  const context = useContext(Shortcuts);
-  if (!context) return null;
   return (
-    <button
-      type="button"
+    <CopyPathButton
+      target="folder"
+      resolve={resolve}
+      label={label}
       className={className}
-      onClick={() => context.copy({ resolve, containingFolder: true })}
-    >
-      {label}
-    </button>
+    />
   );
 }
 

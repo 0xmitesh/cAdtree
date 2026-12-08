@@ -105,7 +105,7 @@ export function AppDialogs({
           }}
         />
       ) : null}
-      {learningOpen && !homeView && vaultState ? (
+      {learningOpen ? (
         <ProjectLearningModal busy={busy} onClose={() => setLearningOpen(false)} />
       ) : null}
       {explorerOpen ? (

@@ -9,7 +9,7 @@ import type { RememberedHome } from "../engine/idb-store";
 import type { ProgressUpdate } from "../engine/types";
 import { MessageLines, Modal, Notice, OperationProgress } from "./ui";
 import { pathBudgetBlockSentence, workspaceNameHint } from "../utils/path-budget-message";
-import { HomeFolderAddressSetting } from "./FilePathShortcuts";
+import { CopyPathButton, HomeFolderAddressSetting } from "./FilePathShortcuts";
 import { HomeWelcome } from "./HomeWelcome";
 
 /** Every status other than "ready" (damaged, incomplete, duplicate) is shown as "Needs attention"; the reason stays on the card. */
@@ -56,11 +56,22 @@ export function HomeWorkspacesView(props: {
             <h1>
               My workspaces<span className="heading-dot">.</span>
             </h1>
-            <p>
-              {props.home
-                ? props.home.identity.name
-                : "Your designs. Your versions. Your storage."}
-            </p>
+            <div className="home-identity-meta">
+              <p>
+                {props.home
+                  ? props.home.identity.name
+                  : "Your designs. Your versions. Your storage."}
+              </p>
+              {props.home ? (
+                <CopyPathButton
+                  target="home"
+                  label="Copy home path"
+                  feedback="Home path copied"
+                  className="text-button home-copy-path"
+                  disabled={props.busy}
+                />
+              ) : null}
+            </div>
           </div>
           <div className="home-heading-actions">
             {props.home ? (

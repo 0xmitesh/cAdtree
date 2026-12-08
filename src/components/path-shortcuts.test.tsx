@@ -1,6 +1,7 @@
 import "../../tests/dom";
 import {
   openHomeWorkspace,
+  completeHomeAddress,
   appBusy,
   currentBranchId,
   selectBranch, waitForScan,
@@ -17,6 +18,7 @@ import {
   act,
 } from "@testing-library/react";
 import {
+  CopyPathButton,
   FilePathActions,
   FilePathShortcutsProvider,
 } from "./FilePathShortcuts";
@@ -500,4 +502,106 @@ test("App keeps the workspace overview separate, copies explicit history-branch/
   assert.ok(ui.container.querySelector(".workspace-folder-bar") === null);
   assert.ok(ui.queryByText(/Opened managed location/) === null);
   assert.ok(ui.getByRole("heading", { name: "Engineering workspace." }));
+});
+
+test("CopyPathButton copies the Cadtree home path on creating or opening a home and falls back when clipboard is unavailable", async () => {
+  const root = new InMemoryFileSystemAdapter("Cadtree");
+  const copied: string[] = [];
+  clipboard(async (value) => {
+    copied.push(value);
+  });
+  Object.assign(window, {
+    showDirectoryPicker: async () => nativeDirectory(root),
+  });
+  const ui = render(<App />);
+  fireEvent.click(ui.getByRole("button", { name: "Start my Cadtree home" }));
+  await completeHomeAddress(ui, "D:\\Engineering\\Cadtree");
+  await idle(ui);
+  await waitFor(() =>
+    assert.ok(ui.getByRole("heading", { name: "My workspaces." })),
+  );
+  fireEvent.click(ui.getByRole("button", { name: "Copy home path" }));
+  await waitFor(() => assert.equal(copied.length, 1));
+  assert.equal(copied[0], "D:\\Engineering\\Cadtree");
+  assert.ok(ui.getByText("Home path copied"));
+
+  // Reopening an existing home also offers Copy home path and falls back cleanly without navigator.clipboard.
+  cleanup();
+  clipboard(undefined);
+  Object.assign(window, {
+    showDirectoryPicker: async () => nativeDirectory(root),
+  });
+  const reopened = render(<App />);
+  await waitFor(() =>
+    assert.ok(reopened.getByRole("button", { name: "Return to Cadtree" })),
+  );
+  fireEvent.click(reopened.getByRole("button", { name: "Return to Cadtree" }));
+  await waitFor(() =>
+    assert.equal(
+      (reopened.getByRole("button", { name: "Copy home path" }) as HTMLButtonElement).disabled,
+      false,
+    ),
+  );
+  fireEvent.click(reopened.getByRole("button", { name: "Copy home path" }));
+  await waitFor(() =>
+    assert.ok(reopened.getByRole("dialog", { name: "Copy path manually" })),
+  );
+  assert.equal(
+    (reopened.getByRole("textbox", { name: "Path to copy" }) as HTMLTextAreaElement).value,
+    "D:\\Engineering\\Cadtree",
+  );
+});
+
+test("creating a project offers Main working folder copy actions in the landing notice and on Changes", async () => {
+  const root = new InMemoryFileSystemAdapter("Cadtree");
+  await createHome(root);
+  const { directory: wsDir } = await createHomeWorkspace(root, "Designs");
+  const copied: string[] = [];
+  clipboard(async (value) => {
+    copied.push(value);
+  });
+  Object.assign(window, {
+    showDirectoryPicker: async () => nativeDirectory(root),
+  });
+  const ui = render(<App />);
+  fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  await completeHomeAddress(ui, "D:\\Cadtree");
+  await idle(ui);
+  await waitFor(() =>
+    assert.ok(ui.getByRole("button", { name: "Open workspace" })),
+  );
+  fireEvent.click(ui.getByRole("button", { name: "Open workspace" }));
+  await idle(ui);
+  await waitFor(() =>
+    assert.ok(ui.getByRole("button", { name: "Create project" })),
+  );
+  fireEvent.click(ui.getByRole("button", { name: "Create project" }));
+  const dialog = within(ui.getByRole("dialog", { name: "Create project" }));
+  fireEvent.change(dialog.getByRole("textbox", { name: "Project name" }), {
+    target: { value: "Gripper" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Create project" }));
+  const expectedMain = `D:\\Cadtree\\${wsDir}\\projects\\Gripper\\working\\main`;
+  const bannerButton = await ui.findByRole("button", { name: "Copy Main folder path" });
+  await idle(ui);
+  const changesButton = ui.getByRole("button", { name: "Copy working folder path" });
+  fireEvent.click(bannerButton);
+  await waitFor(() => assert.equal(copied.length, 1));
+  assert.equal(copied[0], expectedMain);
+
+  // Dismissing the creation notice keeps the Changes button reachable.
+  fireEvent.click(ui.getByRole("button", { name: "Dismiss message" }));
+  assert.equal(ui.queryByRole("button", { name: "Copy Main folder path" }), null);
+  fireEvent.click(changesButton);
+  await waitFor(() => assert.equal(copied.length, 2));
+  assert.equal(copied[1], expectedMain);
+});
+
+test("CopyPathButton hides when outside a home target context", () => {
+  const ui = render(
+    <FilePathShortcutsProvider workspace={workspace()} convenienceEpoch={0}>
+      <CopyPathButton target="home" label="Copy home path" />
+    </FilePathShortcutsProvider>,
+  );
+  assert.equal(ui.queryByRole("button", { name: "Copy home path" }), null);
 });

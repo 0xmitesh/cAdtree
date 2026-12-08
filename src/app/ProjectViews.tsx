@@ -281,6 +281,7 @@ export function ProjectViews({
             resolveFilePath={(path) =>
               workingFileResolver(branch.branchId, path)()
             }
+            resolveFolderPath={() => workingFolderResolver(branch.branchId)()}
             discard={discardController(branch.branchId)}
             prefill={
               capturePrefill &&

@@ -81,6 +81,7 @@ import type {
   ActiveTab,
   Context,
   PendingHome,
+  StatusBanner,
 } from "./app/types";
 import {
   PROJECT_NEEDS_ATTENTION,
@@ -635,6 +636,7 @@ export default function App({ auth }: { auth?: AuthAdapter } = {}) {
     context: Context,
     message = "",
     requestedBranchId?: string,
+    copyFolder?: StatusBanner["copyFolder"],
   ) => {
     if (!context.current()) return;
     if (requestedBranchId) {
@@ -703,10 +705,11 @@ export default function App({ auth }: { auth?: AuthAdapter } = {}) {
     }
     if (context.current())
       setStatusBanner(
-        message.trim() || warning.trim()
+        message.trim() || warning.trim() || copyFolder
           ? {
               type: "info",
               message: `${message} ${warning}`.trim(),
+              ...(copyFolder ? { copyFolder } : {}),
             }
           : null,
       );
@@ -912,6 +915,12 @@ export default function App({ auth }: { auth?: AuthAdapter } = {}) {
           (source
             ? `Continue working in this copy: ${current.root.name}/${project.workingPaths[MAIN_BRANCH_ID]}. The original "${source.name}" was left unchanged and is not tracked by this project. Open the new copy in the app you use and check its references. Save the first version yourself.`
             : `Created project "${project.record.name}". Put your files in ${current.root.name}/${project.workingPaths[MAIN_BRANCH_ID]}/. cAdtree checks that folder for changes automatically; save your first version when you are ready.`) + (pathBudgetWarnSentence(project.pathBudget) ? ` ${pathBudgetWarnSentence(project.pathBudget)}` : ""),
+          undefined,
+          {
+            label: "Copy Main folder path",
+            resolve: () =>
+              resolveProjectWorkingFolder(current, project, MAIN_BRANCH_ID),
+          },
         );
       },
       true,
@@ -1227,20 +1236,27 @@ export default function App({ auth }: { auth?: AuthAdapter } = {}) {
       ? resolveHomeFilePath(shortcutHome, homeEntry, location)
       : location;
   };
-  const workingFolderResolver = (branchId: string) => async () => {
-    if (!workspace || !managedProject)
-      throw new Error(
-        "Folder path unavailable. Open the project first.",
-      );
+  const resolveProjectWorkingFolder = async (
+    targetWorkspace: WorkspaceState,
+    targetProject: ManagedProject,
+    branchId: string,
+  ) => {
     const location = await resolveWorkingFolderPath(
-      workspace.root,
-      workspace.identity.workspaceId,
-      managedProject.record.containerPath,
+      targetWorkspace.root,
+      targetWorkspace.identity.workspaceId,
+      targetProject.record.containerPath,
       branchId,
     );
     return shortcutHome && homeEntry?.directory
       ? resolveHomeFilePath(shortcutHome, homeEntry, location)
       : location;
+  };
+  const workingFolderResolver = (branchId: string) => async () => {
+    if (!workspace || !managedProject)
+      throw new Error(
+        "Folder path unavailable. Open the project first.",
+      );
+    return resolveProjectWorkingFolder(workspace, managedProject, branchId);
   };
   /** A folder inside the open project (e.g. Discarded/<name>), for Copy path. Read-only. */
   const projectFolderResolver = (relative: string) => async () => {

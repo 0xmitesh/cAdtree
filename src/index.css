@@ -1829,6 +1829,7 @@ input::placeholder {
   margin-top: 4px;
 }
 .calm-check {
+  flex-shrink: 0;
   border-radius: 100%;
   background: #e1efda;
   color: #6c9257;
@@ -2783,6 +2784,19 @@ input::placeholder {
   }
 }
 
+.home-identity-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 8px;
+}
+.home-identity-meta p {
+  margin-top: 0;
+}
+.home-copy-path {
+  font-size: 12px;
+}
 .home-heading-actions {
   display: flex;
   flex-wrap: wrap;

@@ -11,8 +11,8 @@ import { formatRevisionNumber } from "../engine/vault-service";
 import { formatBytes, formatTimestamp } from "../utils/format";
 import { Notice, OperationProgress, StatusBadge } from "./ui";
 import { NoteEditor } from "./NoteEditor";
-import { FilePathActions } from "./FilePathShortcuts";
-import type { FilePathLocation } from "../utils/folder-path";
+import { CopyPathButton, FilePathActions } from "./FilePathShortcuts";
+import type { FilePathLocation, ResolveFilePath } from "../utils/folder-path";
 import { createIdentityReview, prepareComponentRecord, type IdentityReview } from '../engine/component-identity';
 import { canMatchRename, canTreatAsNew, ComponentIdentityControls, identityReviewStale, MatchRenameDialog, TreatAsNewDialog } from './ComponentIdentityControls';
 import { createReferenceReview, prepareReferenceContext, referenceSelectionChanged, type ReferenceReview, type PendingReferenceAttachment } from '../engine/references';
@@ -53,6 +53,7 @@ export interface ChangesCaptureViewProps {
   onReattachWorkingFolder: () => Promise<void>;
   operationBlockReason?: string;
   resolveFilePath?: (path: string) => Promise<FilePathLocation>;
+  resolveFolderPath?: ResolveFilePath;
   /** Save now after a Bring back or Copy that wasn't saved: fills the summary and
    * notes once per `key`. */
   prefill?: { summary: string; notes: RevisionNotes; key: string };
@@ -90,6 +91,7 @@ export function ChangesCaptureView({
   onReattachWorkingFolder,
   operationBlockReason,
   resolveFilePath,
+  resolveFolderPath,
   draftCache,
   draftKey,
   onEnableComponentTracking,
@@ -311,6 +313,15 @@ export function ChangesCaptureView({
           </h1>
           <p>What changed, and why it matters.</p>
         </div>
+        {workingFolderName && resolveFolderPath ? (
+          <CopyPathButton
+            resolve={resolveFolderPath}
+            target="folder"
+            label="Copy working folder path"
+            className="button secondary"
+            disabled={busy}
+          />
+        ) : null}
       </div>
       <div className="scan-strip">
         <span>
@@ -407,13 +418,14 @@ export function ChangesCaptureView({
           <span className="calm-check">✓</span>
           <div>
             <h2>
-              No changes since{" "}
               {head
-                ? formatRevisionNumber(head.manifest.displayNumber)
-                : "the last check"}
+                ? `No changes since ${formatRevisionNumber(head.manifest.displayNumber)}`
+                : "Ready for your first version"}
             </h2>
             <p>
-              Your working folder matches the saved project state.
+              {head
+                ? "Your working folder matches the saved project state."
+                : `Put your design files in ${workingFolderName ? `${caseLabel(vaultState, activeBranchId)}'s working folder` : "your working folder"}. cAdtree checks it automatically so you can save V1 here.`}
               {hasDraft ? " Your draft is kept below." : ""}
             </p>
           </div>
