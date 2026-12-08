@@ -177,7 +177,8 @@ export function HomeWorkspacesView(props: {
         <>
           <div className="section-heading">
             <p>
-              {homeWorkspaceGroups(props.home.workspaces).length} workspaces
+              {homeWorkspaceGroups(props.home.workspaces).length} workspace
+              {homeWorkspaceGroups(props.home.workspaces).length === 1 ? "" : "s"}
             </p>
           </div>
           {!props.home.workspaces.length ? (

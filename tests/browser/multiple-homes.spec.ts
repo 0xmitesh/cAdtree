@@ -103,6 +103,7 @@ for (const width of [1366, 390]) {
     await twoHomes(page);
     await expect(workspaceHeading(page, "Garden Robot")).toBeVisible();
     await expect(workspaceHeading(page, "Client ABC")).toHaveCount(0);
+    await expect(page.getByText("1 workspace", { exact: true })).toBeVisible();
     await page.screenshot({
       path: `artifacts/screenshots/homes-home-page-${width}.png`,
     });

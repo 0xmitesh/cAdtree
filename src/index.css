@@ -2340,6 +2340,10 @@ input::placeholder {
   gap: 14px;
   border-bottom: 0;
 }
+/* These cards have no icon column, so the phone indent for project rows does not apply. */
+.home-workspaces .project-row .button {
+  margin-left: 0;
+}
 .home-workspaces .disclosure {
   margin-top: 0;
   padding: 14px 22px;
