@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { FolderOpen, Plus } from "lucide-react";
+import { ArrowLeftRight, FolderOpen, Plus } from "lucide-react";
 import {
   homeWorkspaceGroups,
   type HomeState,
@@ -25,11 +25,6 @@ const homeFolderPrompts = {
     title: "Open your Cadtree home",
     text: "Choose your existing Cadtree home folder.",
   },
-  switch: {
-    create: false,
-    title: "Switch Cadtree home",
-    text: "Choose the other Cadtree home folder.",
-  },
 };
 
 /** Every status other than "ready" (damaged, incomplete, duplicate) is shown as "Needs attention"; the reason stays on the card. */
@@ -45,6 +40,8 @@ export function HomeWorkspacesView(props: {
   busy: boolean;
   progress: ProgressUpdate | null;
   onConnect: (create: boolean) => Promise<void>;
+  /** Opens the list of remembered homes. */
+  onShowHomes: () => void;
   onReconnect: () => Promise<void>;
   onCreate: (name: string) => Promise<void>;
   /** Resolves to false when the folder window was closed without a choice. */
@@ -117,6 +114,14 @@ export function HomeWorkspacesView(props: {
                 Create workspace
               </button>
             ) : null}
+            <button
+              className="button secondary"
+              disabled={props.busy}
+              onClick={props.onShowHomes}
+            >
+              <ArrowLeftRight size={15} aria-hidden="true" />
+              Switch home
+            </button>
             <details className="workspace-menu home-options" ref={options}>
               <summary
                 onClick={(event) => {
@@ -153,13 +158,6 @@ export function HomeWorkspacesView(props: {
                     </button>
                   </>
                 ) : null}
-                <button
-                  className="text-button"
-                  disabled={props.busy}
-                  onClick={() => chooseHome("switch")}
-                >
-                  Switch Cadtree home
-                </button>
               </div>
             </details>
           </div>
@@ -173,6 +171,7 @@ export function HomeWorkspacesView(props: {
           onStart={() => chooseHome("start")}
           onOpen={() => chooseHome("open")}
           onReturn={() => void run(props.onReconnect)}
+          onShowHomes={props.onShowHomes}
         />
       ) : (
         <>

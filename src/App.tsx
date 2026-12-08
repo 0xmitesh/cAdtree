@@ -10,6 +10,7 @@ import {
   type RememberedWorkspace,
   rememberHome,
   getRememberedHome,
+  findRememberedHome,
   getWorkspacePath,
   type RememberedHome,
   bindWorkspacePathToRoot,
@@ -77,6 +78,8 @@ import { useDiagnosticsActions } from "./app/useDiagnosticsActions";
 import { useOperation } from "./app/useOperation";
 import { useReferenceActions } from "./app/useReferenceActions";
 import { useReviewActions } from "./app/useReviewActions";
+import { useHomes } from "./app/useHomes";
+import { HomeSwitcher } from "./components/HomeSwitcher";
 import type {
   ActiveTab,
   Context,
@@ -118,6 +121,14 @@ export default function App({ auth }: { auth?: AuthAdapter } = {}) {
   );
   const draftCache = useRef(new Map<string, CaptureDraft>());
   const branchContexts = useRef(new Map<string, string>());
+  // Typed notes and open cases of the homes left in this tab. Copies of a home share every ID, so they are kept by folder.
+  const parkedHomes = useRef<
+    {
+      root: FileSystemDirectoryAdapter;
+      drafts: Map<string, CaptureDraft>;
+      branches: Map<string, string>;
+    }[]
+  >([]);
   const [activeTab, setActiveTab] = useState<ActiveTab>("connect");
   const [workspace, setWorkspace] = useState<WorkspaceState | null>(null);
   useEffect(() => {
@@ -308,6 +319,18 @@ export default function App({ auth }: { auth?: AuthAdapter } = {}) {
     setLearningOpen(false);
     setExplorerOpen(false);
   };
+  const switchHomeMemory = async (root: FileSystemDirectoryAdapter) => {
+    if (!home || (await home.root.isSameEntry(root))) return;
+    let next: (typeof parkedHomes.current)[number] | undefined;
+    for (const parked of parkedHomes.current)
+      if (await parked.root.isSameEntry(root)) next = parked;
+    parkedHomes.current = [
+      ...parkedHomes.current.filter((parked) => parked !== next),
+      { root: home.root, drafts: draftCache.current, branches: branchContexts.current },
+    ];
+    draftCache.current = next?.drafts ?? new Map();
+    branchContexts.current = next?.branches ?? new Map();
+  };
   const installHome = async (
     next: HomeState,
     root: RealFileSystemAdapter,
@@ -317,6 +340,7 @@ export default function App({ auth }: { auth?: AuthAdapter } = {}) {
   ) => {
     // A home was created or opened: give it its Readme and Index (skipped when it is read-only).
     refreshGuidesAfter({ homeRoot: root });
+    await switchHomeMemory(root);
     leaveProject();
     setWorkspace(null);
     setManagedWorkspaceKey(null);
@@ -382,11 +406,30 @@ export default function App({ auth }: { auth?: AuthAdapter } = {}) {
             });
           return;
         }
-        const next = await openHome(root);
+        let next: HomeState;
+        try {
+          next = await openHome(root);
+        } catch (error: unknown) {
+          if (saved && error instanceof DOMException && error.name === "NotFoundError")
+            throw new Error(
+              `cAdtree cannot find the home "${saved.name}". Its folder may have been moved, renamed or deleted, or its drive is not connected. Nothing was changed.`,
+            );
+          throw error;
+        }
         if (saved && next.identity.homeId !== saved.homeId)
           throw new Error(
             "This folder contains a different Cadtree home. Open it explicitly.",
           );
+        // A chosen folder that is already listed is the same home: keep its place in the list and where the user was.
+        let known = saved;
+        let notice = "";
+        if (!saved) {
+          const listed = await findRememberedHome(root.handle).catch(() => undefined);
+          if (listed?.homeId === next.identity.homeId) {
+            known = listed;
+            notice = `"${listed.name}" is already in your list of homes, so it was not added twice.`;
+          }
+        }
         let path = "";
         for (const address of [...homeAddressCache.current].reverse()) {
           if (
@@ -408,13 +451,13 @@ export default function App({ auth }: { auth?: AuthAdapter } = {}) {
           }
         }
         if (!context.current()) return;
-        if (path) await installHome(next, root, path, saved);
+        if (path) await installHome(next, root, path, known, notice);
         else
           setPendingHome({
             root,
             next,
             create,
-            saved,
+            saved: known,
             requestId: crypto.randomUUID(),
           });
       },
@@ -956,12 +999,13 @@ export default function App({ auth }: { auth?: AuthAdapter } = {}) {
     setCheckFailed,
     setStatusBanner,
   });
+  const homes = useHomes({ home, setRememberedHome });
   // Quiet refresh of the page on screen: on focus, and after Apply or Bring back (see useAutoRefresh).
   const { checking: isChecking, request: requestAutoRefresh } = useAutoRefresh({
     backgroundRef,
     operationRef,
     contextVersion,
-    dialogOpen: Boolean(pendingHome || addressPrompt || learningOpen || explorerOpen || accountDialog),
+    dialogOpen: Boolean(pendingHome || addressPrompt || learningOpen || explorerOpen || accountDialog || homes.homesOpen),
     run: async (context) => {
       // Reads only: access that is gone is left to the Reconnect path, never asked for here.
       if (homeView) {
@@ -1438,6 +1482,7 @@ export default function App({ auth }: { auth?: AuthAdapter } = {}) {
                 busy={busy}
                 progress={progress}
                 onConnect={connectHome}
+                onShowHomes={homes.showHomes}
                 onReconnect={async () => {
                   if (home) {
                     allWorkspaces();
@@ -1524,6 +1569,24 @@ export default function App({ auth }: { auth?: AuthAdapter } = {}) {
               </div>
             ) : null}
           </main>
+          {homes.homesOpen ? (
+            <HomeSwitcher
+              rows={homes.rows}
+              message={homes.message}
+              atHome={homeView && !introView}
+              busy={busy}
+              onOpen={(saved) => {
+                homes.closeHomes();
+                void connectHome(false, saved);
+              }}
+              onForget={(row) => void homes.forget(row)}
+              onAdd={(create) => {
+                homes.closeHomes();
+                void connectHome(create);
+              }}
+              onClose={homes.closeHomes}
+            />
+          ) : null}
           <AppDialogs
             busy={busy}
             home={home}

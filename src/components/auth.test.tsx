@@ -509,7 +509,10 @@ test("signing out and signing in as another account keeps the open home, its wor
 
   // The disk is untouched, and a fresh page still offers the home to whoever opens the browser.
   assert.ok((await homeA.listEntries()).some((entry) => entry.name === ".cadtree-home.json"));
-  assert.equal((await getRememberedHome())?.homeId, createdA.identity.homeId);
+  // Saving what the browser remembers finishes just after the page appears.
+  await waitFor(async () =>
+    assert.equal((await getRememberedHome())?.homeId, createdA.identity.homeId),
+  );
   cleanup();
   const reopened = render(<App auth={createTestAuthController({ ready: true, user: null }).adapter} />);
   await waitFor(() =>

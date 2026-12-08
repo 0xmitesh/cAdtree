@@ -18,12 +18,14 @@ export function HomeWelcome({
   onStart,
   onOpen,
   onReturn,
+  onShowHomes,
 }: {
   remembered: RememberedHome | null;
   busy: boolean;
   onStart: () => void;
   onOpen: () => void;
   onReturn: () => void;
+  onShowHomes?: () => void;
 }) {
   return (
     <>
@@ -84,14 +86,25 @@ export function HomeWelcome({
                     Return to {remembered.name}
                     <ArrowRight size={16} aria-hidden="true" />
                   </button>
-                  <button
-                    className="text-button welcome-open-another"
-                    disabled={busy}
-                    onClick={onOpen}
-                    title="Choose a Cadtree home folder"
-                  >
-                    Open my Cadtree home
-                  </button>
+                  <div className="welcome-more-homes">
+                    <button
+                      className="text-button welcome-open-another"
+                      disabled={busy}
+                      onClick={onOpen}
+                      title="Choose a Cadtree home folder"
+                    >
+                      Open my Cadtree home
+                    </button>
+                    {onShowHomes ? (
+                      <button
+                        className="text-button welcome-open-another"
+                        disabled={busy}
+                        onClick={onShowHomes}
+                      >
+                        See all my homes
+                      </button>
+                    ) : null}
+                  </div>
                 </>
               ) : (
                 <>
