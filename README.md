@@ -6,7 +6,7 @@ It is made for people without enterprise file-management systems: individual eng
 
 ## Status
 
-Early. cAdtree is in a building phase and has no stable release yet. It works only in **Chrome or Edge on a desktop computer**, because those are the browsers that let a web page work on a folder you choose. Safari and Firefox don't. So far it is being tested mainly with SolidWorks parts, assemblies and drawings on Windows.
+Early. cAdtree is in a building phase and has no stable release yet. It works only in **desktop browsers like Chrome and Edge**, because they let a web page work on a folder you choose. Safari and Firefox don't. The home page says so, and shows a clear notice in a browser that cannot open folders. So far it is being tested mainly with SolidWorks parts, assemblies and drawings on Windows.
 
 cAdtree does not read or compare the contents of CAD files. It can tell you that a file changed (its checksum, a short fingerprint of its contents, is different), not what changed inside it.
 

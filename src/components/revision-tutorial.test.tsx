@@ -42,7 +42,7 @@ test("Tutorial 2 uses the shared gated carousel without changing the connected p
   const next = () => fireEvent.click(dialog.getByRole("button", { name: "Next" }));
 
   for (const [index, step] of tutorial.steps.entries()) {
-    assert.ok(dialog.getByText(`Step ${index + 1} of 6`));
+    assert.ok(dialog.getByText(`Step ${index + 1} of 7`));
     assert.ok(dialog.getByRole("heading", { name: step.title, level: 3 }));
     assert.equal(dialog.getAllByRole("img").length, 1);
     assert.equal(dialog.getByRole("img").getAttribute("src"), step.visuals![0].src);
@@ -51,7 +51,7 @@ test("Tutorial 2 uses the shared gated carousel without changing the connected p
     if (step.visuals!.length > 1) {
       assert.equal(forward.disabled, true);
       fireEvent.click(forward);
-      assert.ok(dialog.getByText(`Step ${index + 1} of 6`), "footer cannot skip unseen images");
+      assert.ok(dialog.getByText(`Step ${index + 1} of 7`), "footer cannot skip unseen images");
       assert.equal((dialog.getByRole("button", { name: "Previous visual" }) as HTMLButtonElement).disabled, true);
       // Go back before completing the three-image step; re-entry must reset the image.
       if (index === 1) {
@@ -63,14 +63,14 @@ test("Tutorial 2 uses the shared gated carousel without changing the connected p
       }
       for (let v = 1; v < step.visuals!.length; v++) {
         fireEvent.click(dialog.getByRole("button", { name: "Next visual" }));
-        assert.ok(dialog.getByText(`Step ${index + 1} of 6`), "image navigation stays in the step");
+        assert.ok(dialog.getByText(`Step ${index + 1} of 7`), "image navigation stays in the step");
         assert.equal(dialog.getAllByRole("img").length, 1);
         assert.equal(dialog.getByRole("img").getAttribute("src"), step.visuals![v].src);
         assert.ok(dialog.getByText(step.visuals![v].caption));
         assert.ok(dialog.getByText(step.visuals![v].kind === "os" ? "Windows" : "cAdtree", { exact: true }));
       }
       assert.equal((dialog.getByRole("button", { name: "Next visual" }) as HTMLButtonElement).disabled, true);
-    } else assert.ok(dialog.getByText("Concept", { exact: true }));
+    } else assert.ok(dialog.getByText(step.visuals![0].kind === "concept" ? "Concept" : "cAdtree", { exact: true }));
     assert.equal(forward.disabled, false);
     fireEvent.click(forward);
   }
@@ -98,7 +98,7 @@ test("Tutorial 2 closes and reopens at its first step using keyboard controls", 
   assert.equal(document.activeElement, trigger);
   await user.keyboard("{Enter}");
   dialog = within(ui.getByRole("dialog", { name: tutorial.title }));
-  assert.ok(dialog.getByText("Step 1 of 6"));
+  assert.ok(dialog.getByText("Step 1 of 7"));
   fireEvent.click(dialog.getByRole("button", { name: "Next" }));
   assert.ok(dialog.getByLabelText("Visual 1 of 3"));
   assert.equal((dialog.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled, true);

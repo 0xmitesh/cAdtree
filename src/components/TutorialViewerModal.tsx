@@ -63,6 +63,8 @@ export function TutorialViewerModal({
           <h3>{step.title}</h3>
         </div>
 
+        {step.requirement ? <Notice>{step.requirement}</Notice> : null}
+
         <p className="tutorial-summary">{step.summary}</p>
 
         {step.hierarchy ? (

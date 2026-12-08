@@ -4,7 +4,7 @@ Your designs. Your versions. Your storage.
 
 ## Run locally
 
-Use a current standalone desktop Microsoft Edge or Google Chrome tab on Windows, macOS or Linux. Folder access is checked by browser capability, not by operating-system name. Use HTTPS or localhost; an embedded preview, Safari or Firefox cannot provide this folder workflow. If access is denied or revoked, allow local folder access in the browser site settings and explicitly reconnect the home. Cancelling a picker makes no connection or version. From the source folder:
+cAdtree works only in desktop browsers like Chrome and Edge. The home page says so, and shows a notice at the top when this browser cannot open folders. Use a current standalone desktop Microsoft Edge or Google Chrome tab on Windows, macOS or Linux. Folder access is checked by browser capability, not by operating-system name. Use HTTPS or localhost; an embedded preview, Safari or Firefox cannot provide this folder workflow. If access is denied or revoked, allow local folder access in the browser site settings and explicitly reconnect the home. Cancelling a picker makes no connection or version. From the source folder:
 
 ```powershell
 npm ci
@@ -30,7 +30,8 @@ The hierarchy is **Cadtree home → Workspaces → Projects → Design cases and
 2. In **Complete home setup**, enter the selected folder’s full **Cadtree home folder address**, for example `D:\Cadtree`. Paste the path you copied; surrounding quotes are removed for you. This is required before the home is connected. Cancel or Back leaves the selected folder untouched; Back lets you choose a different folder, which clears the address. The browser grants folder access but does not share its full absolute address, so cAdtree cannot compare your entry with the selected folder.
 3. On **My workspaces**, **Copy home path** copies the Cadtree home folder's full address. Choose **Create workspace** and enter a readable name. cAdtree creates a folder with that name inside the home automatically (characters a folder name can't hold become `-`). No second parent picker is needed. A repeated name gets its own identity and a folder with a counter, such as `Client ABC (2)`.
 4. **Open workspace** opens its projects. Use **Explorer** to move between connected workspaces, or **My workspaces** to return home. Switching never removes another workspace's registration.
-5. The home shows actual discovered project counts and connection state. Missing, damaged, duplicate, and incomplete locations remain visible; no identity is guessed from a folder name.
+5. After you create a project, copy the path of its Main folder (`working/main`) so you can open it and put your files there before you save the first version. You can always find it in **Settings**: **Working folder**, then **Copy path**.
+6. The home shows actual discovered project counts and connection state. Missing, damaged, duplicate, and incomplete locations remain visible; no identity is guessed from a folder name.
 
 Select the **cAdtree logo** to revisit the introduction. **My workspaces** returns to your connected home's workspace overview. **Learn cAdtree** in the sidebar opens the tutorials from any screen, including after creating a new home before any workspace or project exists. Returning from the introduction keeps the connected home available without another folder prompt.
 

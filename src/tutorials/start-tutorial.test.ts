@@ -7,21 +7,21 @@ import { normalizeFolderPath } from "../utils/folder-path";
 test("Tutorial 1 has six steps with distinct home creation and path-copy instructions", () => {
   const steps = START_TUTORIAL.steps;
   assert.equal(START_TUTORIAL.id, "start-with-cadtree");
-  assert.deepEqual(steps.map(s => s.title), ["Cadtree Home", "Create Cadtree Home", "Copy the Cadtree Home address", "Workspace", "Project", "Ready to work"]);
-  assert.deepEqual(steps.map(s => s.visuals?.length ?? 0), [0, 2, 2, 2, 2, 0]);
-  assert.deepEqual(steps[1].visuals?.map(v => v.kind), ["cadtree", "os"]);
-  assert.deepEqual(steps[2].visuals?.map(v => v.kind), ["os", "cadtree"]);
-  assert.deepEqual(steps[3].visuals?.map(v => v.kind), ["cadtree", "cadtree"]);
-  assert.deepEqual(steps[4].visuals?.map(v => v.kind), ["cadtree", "cadtree"]);
-  assert.deepEqual(steps[1].visuals?.map(v => v.caption), ["1. Click Start my Cadtree home.", "2. Select a dedicated empty folder for Cadtree Home."]);
-  assert.deepEqual(steps[2].visuals?.map(v => v.caption), ["1. In File Explorer, right-click Cadtree Home and choose Copy as path.", "2. Paste the folder address into cAdtree and click Complete setup."]);
-  assert.ok(!steps[1].visuals?.some(v => v.src.includes("complete-home-setup")));
-  assert.match(steps[2].note!, /cannot provide or verify its full local filesystem address/);
-  assert.match(steps[2].points[0], /removes matching surrounding quotes automatically/);
+  assert.deepEqual(steps.map(s => s.title), ["Create or open your Cadtree Home", "Paste the home path", "Create a workspace", "Create a project", "Copy the Main folder path now", "Ready to work"]);
+  assert.deepEqual(steps.map(s => s.visuals?.length ?? 0), [3, 1, 2, 2, 1, 0]);
+  assert.deepEqual(steps[0].visuals?.map(v => v.kind), ["os", "cadtree", "os"]);
+  assert.match(steps[0].requirement!, /only in desktop browsers like Chrome and Edge/);
+  // The home path is copied at step 1, before the folder is selected, for new and existing homes.
+  assert.match(steps[0].summary, /Copy its folder path now, before you select it/);
+  assert.match(steps[0].visuals![0].caption, /^1\. Copy the folder path first/);
+  assert.match(steps[0].points.join(" "), /Start my Cadtree home.*Open my Cadtree home/);
+  assert.match(steps[1].note!, /cannot read or check its full path/);
+  assert.match(steps[1].points[0], /cAdtree removes them/);
   assert.equal(normalizeFolderPath('"D:\\Cadtree"'), "D:\\Cadtree", "the wording matches the existing path parser");
-  assert.ok(!JSON.stringify(steps[4]).toLowerCase().includes("vault"));
-  assert.match(steps[5].points[1], /paste it into your system file manager/);
-  assert.equal(steps[5].nextHint, "Next: save your first revision.");
+  assert.ok(!JSON.stringify(steps[3]).toLowerCase().includes("vault"));
+  assert.match(steps[4].summary, /Right after you create a project, copy the path of its Main folder/);
+  assert.match(steps[4].points[0], /Settings: Working folder, then Copy path/);
+  assert.equal(steps[5].nextHint, "Next: save your first version.");
   for (const step of steps) for (const visual of step.visuals ?? []) {
     assert.ok(visual.alt && visual.caption);
     assert.ok(existsSync(new URL(`../../public${visual.src}`, import.meta.url)), `missing tutorial asset: ${visual.src}`);

@@ -166,12 +166,13 @@ npm run dev:synthetic        # synthetic preview, :2517 (fake "Test Engineer" si
 npm run dev:knowledge-lab    # :2727, Knowledge Explorer at /tests/knowledge-lab.html
 npm run lint                 # tsc --noEmit
 npm run check:licenses       # dependency licences against the allowlist
-npm test                     # engine/history/knowledge/components (~910 tests)
+npm test                     # engine/history/knowledge/components/tutorials (~940 tests)
 npm run test:knowledge-lab   # 27 tests
 npm run build
 npm run test:ui              # Playwright; needs `npx playwright install chromium` or CADTREE_BROWSER_CHANNEL=chrome
-node tests/tutorial-{3,4,5}-capture.cjs   # regenerate tutorial screenshots (needs Google Chrome; run `npm run build` first);
-                                          # keep only PNGs whose content really changed (dates/layout drift otherwise)
+node tests/tutorial-capture.cjs   # regenerate tutorial screenshots (needs Google Chrome; run `npm run build` first);
+                                  # keep only PNGs whose content really changed (dates/layout drift otherwise)
+node tests/tutorial-check.cjs     # screenshot every tutorial pane at desktop and phone widths (after `npm run build`)
 ```
 
 **Environment notes**
