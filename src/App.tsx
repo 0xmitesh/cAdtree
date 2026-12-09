@@ -46,6 +46,7 @@ import type { WorkspaceTreeProps } from "./components/WorkspaceTree";
 import {
   createHome,
   openHome,
+  checkHomeFolder,
   createHomeWorkspace,
   bringWorkspaceIntoHome,
   type HomeState,
@@ -410,15 +411,21 @@ export default function App({ auth }: { auth?: AuthAdapter } = {}) {
         try {
           next = await openHome(root);
         } catch (error: unknown) {
-          if (saved && error instanceof DOMException && error.name === "NotFoundError")
+          if (!saved) throw error;
+          const state = await checkHomeFolder(root, saved.homeId);
+          if (state === "unavailable")
             throw new Error(
               `cAdtree cannot find the home "${saved.name}". Its folder may have been moved, renamed or deleted, or its drive is not connected. Nothing was changed.`,
+            );
+          if (state === "unreadable")
+            throw new Error(
+              `cAdtree cannot read the home record of "${saved.name}", which may be missing or damaged. Nothing was changed.`,
             );
           throw error;
         }
         if (saved && next.identity.homeId !== saved.homeId)
           throw new Error(
-            "This folder contains a different Cadtree home. Open it explicitly.",
+            `This folder now holds a different home, not "${saved.name}". To use it, add this folder as an existing home. Nothing was changed.`,
           );
         // A chosen folder that is already listed is the same home: keep its place in the list and where the user was.
         let known = saved;

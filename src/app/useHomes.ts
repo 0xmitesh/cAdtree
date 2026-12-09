@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { RealFileSystemAdapter } from "../engine/fs-adapter";
-import { readHomeId, type HomeState } from "../engine/home-service";
+import { checkHomeFolder, type HomeFolderState, type HomeState } from "../engine/home-service";
 import {
   forgetHome,
   getRememberedHome,
@@ -10,7 +10,7 @@ import {
   type RememberedHome,
 } from "../engine/idb-store";
 
-export type HomeStatus = "ready" | "needs-access" | "unavailable";
+export type HomeStatus = HomeFolderState | "needs-access";
 export interface HomeRow {
   entry: KnownHome;
   address: string;
@@ -28,10 +28,12 @@ async function describe(entry: KnownHome, current: HomeState | null): Promise<Ho
   try {
     connected = current !== null && (await current.root.isSameEntry(root));
     address = (await getWorkspacePath(entry.homeId, entry.rootHandle)) || address;
-    if ((await root.queryPermission("readwrite")) !== "granted") status = "needs-access";
-    else if ((await readHomeId(root)) === entry.homeId) status = "ready";
+    status =
+      (await root.queryPermission("readwrite")) !== "granted"
+        ? "needs-access"
+        : await checkHomeFolder(root, entry.homeId);
   } catch {
-    // Moved, renamed, deleted, on a drive that is not connected, or no longer readable as a home.
+    // The browser can no longer reach the folder: moved, deleted or on a drive that is not connected.
   }
   return { entry, address, status, connected };
 }

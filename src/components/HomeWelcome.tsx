@@ -38,24 +38,28 @@ export function HomeWelcome({
                 <span className="welcome-path-icon">
                   <Plus size={21} aria-hidden="true" />
                 </span>
-                <p className="eyebrow">YOUR FIRST CHAPTER</p>
+                <p className="eyebrow">
+                  {remembered ? "A NEW CHAPTER" : "YOUR FIRST CHAPTER"}
+                </p>
               </div>
               <h2>Start something worth keeping.</h2>
               <p>
-                Create your Cadtree home: one place for your workspaces,
-                projects and saved design history.
+                {remembered
+                  ? "Create another Cadtree home: a separate place for its own workspaces, projects and saved design history."
+                  : "Create your Cadtree home: one place for your workspaces, projects and saved design history."}
               </p>
               <button
                 className="button primary welcome-action"
                 disabled={busy}
                 onClick={onStart}
               >
-                Start my Cadtree home{" "}
+                {remembered ? "Start another home" : "Start my Cadtree home"}{" "}
                 <ArrowRight size={16} aria-hidden="true" />
               </button>
               <p className="welcome-path-hint">
-                Choose a dedicated empty folder. Your first workspace comes
-                next.
+                {remembered
+                  ? "Choose a dedicated empty folder. Your other homes stay listed."
+                  : "Choose a dedicated empty folder. Your first workspace comes next."}
               </p>
             </article>
           ) : (
@@ -93,7 +97,7 @@ export function HomeWelcome({
                       onClick={onOpen}
                       title="Choose a Cadtree home folder"
                     >
-                      Open my Cadtree home
+                      Add existing home
                     </button>
                     {onShowHomes ? (
                       <button

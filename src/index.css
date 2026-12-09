@@ -2906,11 +2906,11 @@ input::placeholder {
   border: 1px solid var(--border);
   border-radius: 8px;
 }
+/* One fixed action column, so every row's buttons share the same edges. */
 .home-list li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px;
+  align-items: start;
   gap: 10px 16px;
   padding: 14px;
 }
@@ -2921,7 +2921,6 @@ input::placeholder {
   background: #f3f8f5;
 }
 .home-list-copy {
-  flex: 1 1 220px;
   min-width: 0;
 }
 .home-list h3 {
@@ -2958,14 +2957,21 @@ input::placeholder {
   background: #f5edd9;
   color: #755b14;
 }
-.home-state.unavailable {
+.home-state.unavailable,
+.home-state.unreadable,
+.home-state.different-home {
   background: #fae9e3;
   color: #98493a;
 }
 .home-list-actions {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 14px;
+  gap: 8px;
+}
+.home-list-actions .button {
+  align-self: stretch;
+  white-space: nowrap;
 }
 .modal p.home-list-note {
   font-size: 12px;
@@ -2982,6 +2988,17 @@ input::placeholder {
   }
   .home-options {
     margin-left: auto;
+  }
+  .home-list li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .home-list-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+  }
+  .home-list-actions .button {
+    align-self: auto;
   }
   .home-options .workspace-menu-content {
     right: 0;

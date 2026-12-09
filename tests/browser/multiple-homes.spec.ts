@@ -289,3 +289,73 @@ test("a single home saved by an earlier version appears in the list", async ({
     .click();
   await expect(workspaceHeading(page, "Client ABC")).toBeVisible();
 });
+
+test("every action in the desktop list shares the same edges", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await prepare(page, ["Fourth", "Locked", "Gone", "Damaged", "Open"]);
+  for (const [index, name] of ["Fourth", "Locked", "Gone", "Damaged", "Open"].entries()) {
+    await pickNext(page, name);
+    if (index) {
+      await openSwitcher(page);
+      await switcher(page)
+        .getByRole("button", { name: "Start a new home", exact: true })
+        .click();
+    } else
+      await page.getByRole("button", { name: "Start my Cadtree home" }).click();
+    await finishSetup(page, `D:\\${name}`);
+  }
+  await page.evaluate(async () => {
+    localStorage.setItem("locked:Locked", "1");
+    const storage = await navigator.storage.getDirectory();
+    await storage.removeEntry("Gone", { recursive: true });
+    const damaged = await storage.getDirectoryHandle("Damaged");
+    const record = await damaged.getFileHandle(".cadtree-home.json");
+    const writable = await record.createWritable();
+    await writable.write("{ not a record");
+    await writable.close();
+  });
+  await openSwitcher(page);
+  await expect(rowOf(page, "Locked")).toContainText("Needs access");
+  await expect(rowOf(page, "Gone")).toContainText("Unavailable");
+  await expect(rowOf(page, "Damaged")).toContainText("Cannot read");
+  const edges = await switcher(page)
+    .locator(".home-list-actions .button")
+    .evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const { left, right } = button.getBoundingClientRect();
+        // Nothing may be clipped or wrapped inside the fixed column.
+        const fits = button.scrollWidth <= button.clientWidth && button.clientHeight < 45;
+        return `${left}-${right}-${fits}`;
+      }),
+    );
+  expect(edges).toHaveLength(4);
+  expect(new Set(edges).size).toBe(1);
+  expect(edges[0]).toMatch(/true$/);
+  expect(await noSidewaysScroll(page)).toBe(true);
+  await page.screenshot({
+    path: "artifacts/screenshots/homes-aligned-1366.png",
+  });
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 640 });
+    expect(await noSidewaysScroll(page)).toBe(true);
+    // No action may spill into the card's padding.
+    const spilling = await switcher(page)
+      .locator(".home-list li")
+      .evaluateAll((rows) =>
+        rows.flatMap((row) => {
+          const limit =
+            row.getBoundingClientRect().right -
+            parseFloat(getComputedStyle(row).paddingRight);
+          return [...row.querySelectorAll("button")]
+            .filter((button) => button.getBoundingClientRect().right > limit + 0.5)
+            .map((button) => button.textContent);
+        }),
+      );
+    expect(spilling).toEqual([]);
+    await page.screenshot({
+      path: `artifacts/screenshots/homes-aligned-${width}.png`,
+    });
+  }
+});

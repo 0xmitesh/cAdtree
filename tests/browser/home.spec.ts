@@ -170,7 +170,7 @@ test("Cadtree home: create, import, capture, switch, reopen and rediscover in Ch
     name: "Workspace explorer",
   });
   await expect(explorer).toBeVisible();
-  await explorer.getByRole("treeitem", { name: "Cadtree home" }).focus();
+  await explorer.locator('[role="treeitem"].home').focus();
   await page.keyboard.press("ArrowDown");
   await expect(
     explorer.getByRole("treeitem", { name: "AutoCAD", exact: true }),

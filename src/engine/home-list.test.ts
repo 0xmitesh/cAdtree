@@ -98,3 +98,50 @@ test("forgetting removes only that home from the browser and leaves its files al
   assert.deepEqual(await names(), []);
   assert.equal(await getRememberedHome(), null);
 });
+
+test("a failed address save leaves the earlier address everywhere", async () => {
+  const disk = folder("Cadtree");
+  await saveWorkspacePath("home-Cadtree", "D:\\Before", nativeDirectory(disk));
+  await rememberHome(binding(disk));
+  const store = Object.getPrototypeOf(
+    await new Promise((resolve) => {
+      const request = indexedDB.open("cadtree_convenience_v1");
+      request.onsuccess = () => {
+        const db = request.result;
+        resolve(db.transaction("ui_preferences").objectStore("ui_preferences"));
+        db.close();
+      };
+    }),
+  ) as IDBObjectStore;
+  const put = store.put;
+  store.put = function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+    if (key === "homes") throw new Error("The list could not be written.");
+    return put.call(this, value, key);
+  };
+  try {
+    await assert.rejects(saveWorkspacePath("home-Cadtree", "E:\\After", nativeDirectory(disk)));
+  } finally {
+    store.put = put;
+  }
+  assert.equal(await getWorkspacePath("home-Cadtree", nativeDirectory(disk)), "D:\\Before");
+  assert.equal((await listRememberedHomes())[0].address, "D:\\Before");
+});
+
+test("saving a home waits while another tab is changing the list", async () => {
+  let release!: () => void;
+  let held!: () => void;
+  const holding = new Promise<void>((resolve) => (held = resolve));
+  // The lock another tab would hold.
+  const otherTab = navigator.locks.request("cadtree-writer-lock:remembered-homes", () => {
+    held();
+    return new Promise<void>((resolve) => (release = resolve));
+  });
+  await holding;
+  let saved = false;
+  const save = rememberHome(binding(folder("Cadtree"))).then(() => (saved = true));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(saved, false);
+  release();
+  await Promise.all([otherTab, save]);
+  assert.deepEqual(await names(), ["Cadtree"]);
+});

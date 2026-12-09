@@ -134,9 +134,19 @@ async function identity(
   segment(value.homeId);
   return value as unknown as HomeIdentity;
 }
-/** Reads only the home's identity record: enough to tell whether a remembered folder is still that home. */
-export async function readHomeId(root: FileSystemDirectoryAdapter): Promise<string> {
-  return (await identity(root)).homeId;
+export type HomeFolderState = "ready" | "different-home" | "unreadable" | "unavailable";
+/** Is a remembered folder still that home? Reads only its identity record and, if that fails, its listing. */
+export async function checkHomeFolder(root: FileSystemDirectoryAdapter, homeId: string): Promise<HomeFolderState> {
+  try {
+    return (await identity(root)).homeId === homeId ? "ready" : "different-home";
+  } catch {
+    try {
+      await root.listEntries();
+      return "unreadable";
+    } catch {
+      return "unavailable";
+    }
+  }
 }
 export async function createHome(
   root: FileSystemDirectoryAdapter,

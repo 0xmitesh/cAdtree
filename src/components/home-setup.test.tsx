@@ -167,7 +167,7 @@ test("two homes retain isolated addresses; saved paths reconnect without a promp
     "\\\\server\\share\\Home B",
   );
   await chooseHome(ui);
-  await waitFor(() => assert.ok(ui.getByText("Cadtree A", { exact: true })));
+  await waitFor(() => assert.ok(ui.getByRole("treeitem", { name: "Cadtree A" })));
   await ready(ui);
   assert.ok(!ui.queryByRole("dialog"));
   menu(ui);
@@ -199,7 +199,7 @@ test("two homes retain isolated addresses; saved paths reconnect without a promp
     true,
   );
   fireEvent.click(ui.getByRole("button", { name: "Cancel" }));
-  assert.ok(ui.getByText("Cadtree A", { exact: true }));
+  assert.ok(ui.getByRole("treeitem", { name: "Cadtree A" }));
   // A separate browser session with cleared preferences must ask again before connecting.
   cleanup();
   await clearAllConvenienceMetadata();

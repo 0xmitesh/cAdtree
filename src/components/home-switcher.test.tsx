@@ -94,6 +94,10 @@ test("a home that needs access again is allowed and opened in one click", async 
   };
   const reopened = render(<App />);
   await waitFor(() => assert.ok(reopened.getByRole("button", { name: "Return to Second" })));
+  // With homes remembered, the welcome page offers to add one rather than to start the first.
+  assert.ok(reopened.getByRole("button", { name: "Start another home" }));
+  assert.ok(reopened.getByRole("button", { name: "Add existing home" }));
+  assert.ok(!reopened.queryByRole("button", { name: "Open my Cadtree home" }));
   fireEvent.click(reopened.getByRole("button", { name: "See all my homes" }));
   await waitFor(() => assert.ok(switcher(reopened).getByText("Needs access")));
   assert.equal(asked, 0, "listing the homes asks for nothing");
@@ -102,12 +106,17 @@ test("a home that needs access again is allowed and opened in one click", async 
   assert.equal(asked, 1);
 });
 
+const gone = async () => {
+  throw new DOMException("A requested file or directory could not be found.", "NotFoundError");
+};
+
 test("a home whose folder is gone shows as unavailable and can be forgotten without touching any files", async () => {
   const [first, second] = await homes("First", "Second");
   const ui = render(<App />);
   await addAll(ui, [first, second]);
-  await first.removeEntry([".cadtree-home.json"]);
-  const before = (await first.listEntries()).map((entry) => entry.name);
+  const { readFileText, listEntries } = first;
+  Object.assign(first, { readFileText: gone, listEntries: gone });
+  const before = (await listEntries.call(first)).map((entry) => entry.name);
   await showHomes(ui);
   assert.ok(switcher(ui).getByText("Unavailable"));
   assert.ok(switcher(ui).getByRole("button", { name: "Try again First" }));
@@ -115,8 +124,32 @@ test("a home whose folder is gone shows as unavailable and can be forgotten with
   await waitFor(() => assert.ok(switcher(ui).getByText(/Forgot "First"/)));
   await waitFor(() => assert.ok(!switcher(ui).queryByText("D:\\First")));
   assert.deepEqual((await listRememberedHomes()).map((home) => home.name), ["Second"]);
+  Object.assign(first, { readFileText, listEntries });
   assert.deepEqual((await first.listEntries()).map((entry) => entry.name), before);
 });
+
+for (const [state, badge, row, error] of [
+  ["missing record", "Cannot read", /cannot read its home record/, /cannot read the home record of "First"/],
+  ["damaged record", "Cannot read", /cannot read its home record/, /cannot read the home record of "First"/],
+  ["different home", "Different home", /now holds a different home/, /now holds a different home, not "First"/],
+] as const)
+  test(`a folder with a ${state} says so in the list and when tried`, async () => {
+    const [first, second, other] = await homes("First", "Second", "Other");
+    const ui = render(<App />);
+    await addAll(ui, [first, second]);
+    if (state === "missing record") await first.removeEntry([".cadtree-home.json"]);
+    else
+      await first.writeFileText(
+        [".cadtree-home.json"],
+        state === "damaged record" ? "{ not a record" : await other.readFileText([".cadtree-home.json"]),
+      );
+    await showHomes(ui);
+    assert.ok(switcher(ui).getByText(badge));
+    assert.ok(switcher(ui).getByText(row));
+    assert.ok(!switcher(ui).queryByText(/moved, renamed or deleted/));
+    fireEvent.click(switcher(ui).getByRole("button", { name: "Try again First" }));
+    await waitFor(() => assert.match(ui.getByRole("alert").textContent!, error));
+  });
 
 test("switching away from a project keeps its typed note, and a copy of the home does not receive it", async () => {
   const [original] = await homes("Original");

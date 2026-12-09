@@ -6,6 +6,7 @@
  */
 
 import { normalizeFolderPath } from '../utils/folder-path';
+import { withProjectWriterLock } from './locks';
 
 const DB_NAME = 'cadtree_convenience_v1';
 const DB_VERSION = 1;
@@ -17,29 +18,43 @@ const STORE_PREFS = 'ui_preferences';
 export async function saveWorkspacePath(workspaceId: string, input: string, rootHandle?: FileSystemDirectoryHandle): Promise<void> {
   const path = normalizeFolderPath(input);
   if (!isIndexedDbAvailable()) throw new Error('Browser convenience storage is unavailable. This location can only be used for this session.');
+  // A listed home keeps its own copy: a copied home shares the ID and so the keys below.
+  // Found first, so that both are then written in one transaction or not at all.
+  const entry = rootHandle
+    ? await sameFolderEntry(rootHandle, (await listRememberedHomes()).filter((home) => home.homeId === workspaceId))
+    : undefined;
   const db = await openDatabase();
   return new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_PREFS, 'readwrite');
+    const fail = (error: unknown) => {
+      tx.abort();
+      reject(error);
+    };
     try {
       const store = tx.objectStore(STORE_PREFS);
       store.put(path, `windows-root:${workspaceId}`);
       // Retain the original preference keys for compatibility, including Windows paths.
       if (rootHandle) store.put(rootHandle, `windows-handle:${workspaceId}`);
       else store.delete(`windows-handle:${workspaceId}`);
+      if (entry) {
+        const list = store.get(HOMES);
+        const last = store.get('home');
+        last.onsuccess = () => {
+          try {
+            store.put(
+              homesFrom(list.result, last.result).map((home) => (home.key === entry.key ? { ...home, address: path } : home)),
+              HOMES,
+            );
+          } catch (error) {
+            fail(error);
+          }
+        };
+      }
     } catch (error) {
-      tx.abort();
-      db.close();
-      reject(error);
-      return;
+      fail(error);
     }
     tx.oncomplete = () => { db.close(); resolve(); };
     tx.onabort = tx.onerror = () => { db.close(); reject(tx.error ?? new Error('Could not remember the local folder address.')); };
-  }).then(async () => {
-    if (!rootHandle) return;
-    // A listed home keeps its own copy: a copied home shares the ID and so the keys above.
-    const entry = await findRememberedHome(rootHandle);
-    if (entry?.homeId === workspaceId)
-      await updateHomes((homes) => homes.map((home) => (home.key === entry.key ? { ...home, address: path } : home)));
   });
 }
 /** Associates a retained pre-home path setting with its actual original location. */
@@ -59,13 +74,14 @@ export async function bindWorkspacePathToRoot(workspaceId: string, rootHandle: F
 export async function getWorkspacePath(workspaceId: string, rootHandle?: FileSystemDirectoryHandle): Promise<string> {
   if (!isIndexedDbAvailable()) return '';
   const db = await openDatabase();
-  const saved = await new Promise<{ path: unknown; handle?: FileSystemDirectoryHandle }>((resolve, reject) => {
+  const saved = await new Promise<{ path: unknown; handle?: FileSystemDirectoryHandle; homes: KnownHome[] }>((resolve, reject) => {
     const tx = db.transaction(STORE_PREFS, 'readonly');
     const store = tx.objectStore(STORE_PREFS);
     const request = store.get(`windows-root:${workspaceId}`);
     const handle = store.get(`windows-handle:${workspaceId}`);
     const workspace = store.get(`workspace:${workspaceId}`);
     const home = store.get('home');
+    const list = store.get(HOMES);
     tx.oncomplete = () => {
       db.close();
       const remembered =
@@ -74,14 +90,14 @@ export async function getWorkspacePath(workspaceId: string, rootHandle?: FileSys
           : home.result?.homeId === workspaceId
             ? home.result.rootHandle
             : undefined;
-      resolve({ path: request.result, handle: handle.result ?? remembered });
+      const homes = homesFrom(list.result, home.result).filter((entry) => entry.homeId === workspaceId);
+      resolve({ path: request.result, handle: handle.result ?? remembered, homes });
     };
     tx.onabort = tx.onerror = () => { db.close(); reject(tx.error); };
   });
   let path = saved.path;
   if (rootHandle && !(saved.handle && (await sameFolder(rootHandle, saved.handle)))) {
-    const entry = await findRememberedHome(rootHandle);
-    path = entry?.homeId === workspaceId ? entry.address : undefined;
+    path = (await sameFolderEntry(rootHandle, saved.homes))?.address;
   }
   try { return typeof path === 'string' ? normalizeFolderPath(path) : ''; } catch { return ''; }
 }
@@ -152,11 +168,14 @@ export async function listRememberedHomes(): Promise<KnownHome[]> {
     };
   });
 }
-/** The listed home that is this same folder on disk. */
-export async function findRememberedHome(rootHandle: FileSystemDirectoryHandle): Promise<KnownHome | undefined> {
-  for (const home of await listRememberedHomes())
+async function sameFolderEntry(rootHandle: FileSystemDirectoryHandle, homes: KnownHome[]): Promise<KnownHome | undefined> {
+  for (const home of homes)
     if (await sameFolder(rootHandle, home.rootHandle)) return home;
   return undefined;
+}
+/** The listed home that is this same folder on disk. */
+export async function findRememberedHome(rootHandle: FileSystemDirectoryHandle): Promise<KnownHome | undefined> {
+  return sameFolderEntry(rootHandle, await listRememberedHomes());
 }
 /** Read and write the list in one transaction; `last` replaces the last-used home (null removes it). */
 async function updateHomes(
@@ -191,13 +210,9 @@ async function updateHomes(
     };
   });
 }
-// One change at a time, so two quick saves cannot list the same folder twice.
-let homeChanges: Promise<unknown> = Promise.resolve();
-function inTurn<T>(task: () => Promise<T>): Promise<T> {
-  const result = homeChanges.then(task, task);
-  homeChanges = result.catch(() => {});
-  return result;
-}
+// Finding a folder in the list is asynchronous, so a transaction cannot cover find-then-write.
+// One change at a time across tabs, so two saves cannot list the same folder twice.
+const inTurn = <T>(task: () => Promise<T>): Promise<T> => withProjectWriterLock("remembered-homes", task);
 
 /** Makes this the last-used home and adds it to the list, or updates its entry when the folder is already listed. */
 export async function rememberHome(binding: RememberedHome): Promise<void> {
@@ -207,13 +222,17 @@ export async function rememberHome(binding: RememberedHome): Promise<void> {
     );
   return inTurn(async () => {
     const known = await findRememberedHome(binding.rootHandle);
-    const address = (await getWorkspacePath(binding.homeId, binding.rootHandle)) || known?.address;
+    // The entry already holds this folder's own address; only a new entry has to look it up.
+    const address = known?.address || (await getWorkspacePath(binding.homeId, binding.rootHandle));
     const key = known?.key ?? crypto.randomUUID();
     const entry: KnownHome = { ...binding, key, ...(address ? { address } : {}) };
     await updateHomes(
       (homes) =>
         homes.some((home) => home.key === key)
-          ? homes.map((home) => (home.key === key ? entry : home))
+          ? homes.map((home) =>
+              // An address saved meanwhile is the newer one.
+              home.key === key ? (home.address ? { ...entry, address: home.address } : entry) : home,
+            )
           : [...homes, entry],
       binding,
     );

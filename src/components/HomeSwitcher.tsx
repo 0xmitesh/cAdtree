@@ -8,16 +8,24 @@ const words: Record<HomeStatus, string> = {
   ready: "Ready",
   "needs-access": "Needs access",
   unavailable: "Unavailable",
+  unreadable: "Cannot read",
+  "different-home": "Different home",
 };
 const action: Record<HomeStatus, string> = {
   ready: "Open",
   "needs-access": "Allow access and open",
   unavailable: "Try again",
+  unreadable: "Try again",
+  "different-home": "Try again",
 };
 const help: Partial<Record<HomeStatus, string>> = {
   "needs-access": "Your browser needs your permission again before cAdtree can use this folder.",
   unavailable:
     "cAdtree cannot find this home. Its folder may have been moved, renamed or deleted, or its drive is not connected. If you moved it, add it again from its new place.",
+  unreadable:
+    "cAdtree found this folder but cannot read its home record, which may be missing or damaged. Nothing was changed.",
+  "different-home":
+    "This folder now holds a different home. To use that one, choose Add existing home and select this folder. It replaces this entry.",
 };
 
 /** Every home this browser remembers. Forgetting one never touches its files. */

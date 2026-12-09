@@ -165,7 +165,7 @@ test("the remembered home is offered while the session is still being checked an
   assert.equal(
     (
       ui.getByRole("button", {
-        name: "Start my Cadtree home",
+        name: "Start another home",
       }) as HTMLButtonElement
     ).disabled,
     false,

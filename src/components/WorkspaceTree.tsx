@@ -194,7 +194,7 @@ export function WorkspaceTree(props: WorkspaceTreeProps) {
   const roots: TreeNode[] = [
     {
       key: "home",
-      label: "Cadtree home",
+      label: props.home?.identity.name ?? "Cadtree home",
       kind: "home",
       children: workspaces,
     },
