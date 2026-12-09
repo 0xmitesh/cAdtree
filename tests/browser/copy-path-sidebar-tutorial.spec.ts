@@ -41,7 +41,9 @@ test("sidebar tutorial entry, home copy-path, and Main working folder copy-path 
   const chooseDialog = page.getByRole("dialog", { name: "Choose your new home folder", exact: true });
   await expect(chooseDialog.getByRole("listitem")).toHaveCount(3);
   await expect(chooseDialog).toContainText("Copy as path, or press Ctrl+Shift+C");
-  await page.getByRole("button", { name: "Choose folder" }).click();
+  // Enter goes on to the folder window instead of closing the instructions.
+  await expect(chooseDialog.getByRole("button", { name: "Choose folder" })).toBeFocused();
+  await page.keyboard.press("Enter");
   // The address step repeats the guidance, expanded by default.
   const setupDialog = page.getByRole("dialog", { name: "Complete home setup", exact: true });
   await expect(setupDialog).toBeVisible();

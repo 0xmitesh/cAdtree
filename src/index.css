@@ -2015,17 +2015,26 @@ input::placeholder {
   font-size: 13px;
   line-height: 1.7;
 }
-/* The address dialog can be taller than the window with its help open: keep the actions in reach. */
-.modal:has(.folder-path-field) {
+/* The folder dialogs can be taller than the window: keep the actions in reach. */
+:is(.modal:has(.folder-path-field), .modal:has(.choose-folder-actions)) {
   scroll-padding-bottom: 80px;
 }
-.modal:has(.folder-path-field) .modal-actions {
+:is(.modal:has(.folder-path-field), .modal:has(.choose-folder-actions)) .modal-actions {
   position: sticky;
   bottom: calc(-1 * var(--modal-pad));
   margin: 12px calc(-1 * var(--modal-pad)) calc(-1 * var(--modal-pad));
   padding: 14px var(--modal-pad) 20px;
   background: #fff;
   border-top: 1px solid #e4eae3;
+}
+.modal .choose-folder-actions {
+  flex-wrap: wrap;
+}
+.choose-folder-actions .notice {
+  flex: 1 0 100%;
+  margin: 0;
+  max-height: 30vh;
+  overflow-y: auto;
 }
 /* Narrow phones: keep Back, Cancel and the main action on one line each. */
 @media (max-width: 380px) {

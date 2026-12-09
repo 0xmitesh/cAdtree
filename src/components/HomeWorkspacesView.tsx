@@ -47,7 +47,8 @@ export function HomeWorkspacesView(props: {
   onConnect: (create: boolean) => Promise<void>;
   onReconnect: () => Promise<void>;
   onCreate: (name: string) => Promise<void>;
-  onBring: () => Promise<void>;
+  /** Resolves to false when the folder window was closed without a choice. */
+  onBring: () => Promise<boolean | void>;
   onOpen: (entry: HomeWorkspaceEntry) => Promise<void>;
   onCancel: () => void;
 }) {
@@ -56,6 +57,7 @@ export function HomeWorkspacesView(props: {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [error, setError] = useState("");
+  const [pickerMessage, setPickerMessage] = useState("");
   const [choosing, setChoosing] = useState<keyof typeof homeFolderPrompts | null>(null);
   const nameHint = workspaceNameHint(props.homeAddress, name);
   const run = async (action: () => Promise<void>) => {
@@ -143,6 +145,7 @@ export function HomeWorkspacesView(props: {
                       disabled={props.busy}
                       onClick={() => {
                         setError("");
+                        setPickerMessage("");
                         setImporting(true);
                       }}
                     >
@@ -284,12 +287,15 @@ export function HomeWorkspacesView(props: {
           chooseLabel="Choose workspace folder"
           asksForPath={false}
           busy={props.busy}
+          notice={pickerMessage || undefined}
           error={error ? <MessageLines text={error} /> : undefined}
           onCancel={() => setImporting(false)}
           onChoose={() =>
             void run(async () => {
-              await props.onBring();
-              setImporting(false);
+              setPickerMessage("");
+              if ((await props.onBring()) === false)
+                setPickerMessage("Folder selection was cancelled. Choose a workspace folder when you are ready.");
+              else setImporting(false);
             })
           }
         >

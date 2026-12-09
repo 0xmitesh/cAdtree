@@ -484,13 +484,22 @@ export default function App({ auth }: { auth?: AuthAdapter } = {}) {
     if (!home) throw new Error("Choose a Cadtree home first.");
     // Only await when the prompt is needed: the folder picker below must still start inside the click.
     if (!budgetHomeAddress()) await ensureHomeAddress("home");
-    await perform(
+    return await perform(
       "connect",
       async (context) => {
         try {
           // The picker is part of this operation: keep account changes deferred
           // until the import has finished using the initiating account's scope.
-          const source = name === undefined ? await pickFolder("read") : undefined;
+          const source =
+            name === undefined
+              ? await pickFolder("read").catch((error) => {
+                  if (error instanceof DOMException && error.name === "AbortError")
+                    return null;
+                  throw error;
+                })
+              : undefined;
+          // Closing the folder window is not a failure: the caller keeps its instructions open.
+          if (source === null) return false;
           if (source && (await source.requestPermission("read")) !== "granted")
             throw new Error(
               "Grant access to inspect and copy the existing workspace.",
@@ -1436,7 +1445,7 @@ export default function App({ auth }: { auth?: AuthAdapter } = {}) {
                   }
                   if (rememberedHome) await connectHome(false, rememberedHome);
                 }}
-                onCreate={addHomeWorkspace}
+                onCreate={async (name) => void (await addHomeWorkspace(name))}
                 onBring={() => addHomeWorkspace()}
                 onOpen={openHomeEntry}
                 onCancel={handleCancelOperation}

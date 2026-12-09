@@ -5,6 +5,7 @@ import {
   selectBranch,
   completeHomeAddress,
   holdOperation,
+  openTestHome,
 } from "../../tests/app-controls";
 import { indexedDB } from "fake-indexeddb";
 import test, { afterEach } from "node:test";
@@ -564,4 +565,25 @@ test("folder browser opens in a dialog, supports keyboard traversal, and closes 
       name: "Client ABC",
     }),
   );
+});
+
+test("cancelling the folder window while importing a workspace shows one gentle message and keeps the instructions", async () => {
+  const home = new InMemoryFileSystemAdapter("Cadtree");
+  await createHome(home);
+  const ui = render(<App />);
+  await openTestHome(ui, home);
+  Object.assign(window, {
+    showDirectoryPicker: async () => {
+      throw new DOMException("The user aborted a request.", "AbortError");
+    },
+  });
+  fireEvent.click(ui.getByText("Home options"));
+  fireEvent.click(ui.getByRole("button", { name: "Import existing workspace" }));
+  const dialog = ui.getByRole("dialog", { name: "Import existing workspace" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Choose workspace folder" }));
+  await waitFor(() => assert.match(dialog.textContent!, /Folder selection was cancelled. Choose a workspace folder when you are ready./));
+  await idle(ui);
+  assert.ok(!/aborted/.test(ui.container.textContent!), "no browser error text");
+  assert.equal(ui.queryByRole("alert"), null);
+  assert.equal((within(dialog).getByRole("button", { name: "Choose workspace folder" }) as HTMLButtonElement).disabled, false);
 });
