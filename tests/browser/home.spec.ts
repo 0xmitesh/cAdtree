@@ -40,7 +40,7 @@ test("Cadtree home: create, import, capture, switch, reopen and rediscover in Ch
       testSource: source,
     });
   });
-  await page.getByRole("button", { name: "Start my Cadtree home" }).click();
+  await page.getByRole("button", { name: "Start my cAdtree home" }).click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   await page
     .getByRole("textbox", { name: "Cadtree home folder address" })

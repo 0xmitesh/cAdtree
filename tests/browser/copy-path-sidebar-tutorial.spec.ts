@@ -50,7 +50,7 @@ test("sidebar tutorial entry, home copy-path, and Main working folder copy-path 
   expect(orderCheck).toBe(true);
 
   // Before the folder window opens, say how to copy the path while it is open.
-  await page.getByRole("button", { name: "Start my Cadtree home", exact: true }).click();
+  await page.getByRole("button", { name: "Start my cAdtree home", exact: true }).click();
   const chooseDialog = page.getByRole("dialog", { name: "Choose your new home folder", exact: true });
   await expect(chooseDialog.getByRole("listitem")).toHaveCount(3);
   await expect(chooseDialog).toContainText("Copy as path, or press Ctrl+Shift+C");
@@ -263,7 +263,7 @@ test("short windows: home setup actions stay reachable and a new project's Main 
     });
     Object.assign(window, { showDirectoryPicker: async () => home });
   });
-  await page.getByRole("button", { name: "Start my Cadtree home", exact: true }).click();
+  await page.getByRole("button", { name: "Start my cAdtree home", exact: true }).click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   const complete = page.getByRole("button", { name: "Complete setup", exact: true });
   // The expanded address help makes the dialog scroll; its actions must not need scrolling.

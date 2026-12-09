@@ -63,7 +63,7 @@ async function createWorkspace(page: Page, name: string) {
 async function twoHomes(page: Page) {
   await prepare(page, ["Work Designs", "Hobby Designs"]);
   await pickNext(page, "Work Designs");
-  await page.getByRole("button", { name: "Start my Cadtree home" }).click();
+  await page.getByRole("button", { name: "Start my cAdtree home" }).click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   await finishSetup(page, "D:\\Work Designs");
   await createWorkspace(page, "Client ABC");
@@ -285,7 +285,7 @@ test("a single home saved by an earlier version appears in the list", async ({
 }) => {
   await prepare(page, ["Work Designs"]);
   await pickNext(page, "Work Designs");
-  await page.getByRole("button", { name: "Start my Cadtree home" }).click();
+  await page.getByRole("button", { name: "Start my cAdtree home" }).click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   await finishSetup(page, "D:\\Work Designs");
   await createWorkspace(page, "Client ABC");
@@ -328,7 +328,7 @@ test("every action in the desktop list shares the same edges", async ({
         .getByRole("button", { name: "Start a new home", exact: true })
         .click();
     } else
-      await page.getByRole("button", { name: "Start my Cadtree home" }).click();
+      await page.getByRole("button", { name: "Start my cAdtree home" }).click();
     await page.getByRole("button", { name: "Choose folder" }).click();
     await finishSetup(page, `D:\\${name}`);
   }
@@ -402,7 +402,7 @@ test("starred homes persist across reload, show up to 4 cards on the welcome pag
         .getByRole("button", { name: "Start a new home", exact: true })
         .click();
     } else {
-      await page.getByRole("button", { name: "Start my Cadtree home" }).click();
+      await page.getByRole("button", { name: "Start my cAdtree home" }).click();
     }
     await page.getByRole("button", { name: "Choose folder" }).click();
     await finishSetup(page, `D:\\Homes\\${name}`);
@@ -421,11 +421,24 @@ test("starred homes persist across reload, show up to 4 cards on the welcome pag
   await page.keyboard.press("Escape");
 
   const starred = page.getByRole("region", { name: "Starred homes" });
+  const order = () => starred.locator(".welcome-starred-name").allTextContents();
   await expect(starred.getByRole("listitem")).toHaveCount(4);
-  await expect(starred.getByRole("button", { name: /View all 5 starred homes/ })).toBeVisible();
+  await expect(starred.getByRole("button", { name: "See all 5 starred in All homes" })).toBeVisible();
+  // Newest star first.
+  expect(await order()).toEqual(["Epsilon", "Delta", "Gamma", "Beta"]);
 
   await page.reload();
   await expect(starred.getByRole("listitem")).toHaveCount(4);
+  expect(await order()).toEqual(["Epsilon", "Delta", "Gamma", "Beta"]);
+
+  // Unstarring the newest brings the oldest star into view, keeps the order, and keeps keyboard focus on the page.
+  const unstar = starred.getByRole("button", { name: "Unstar Epsilon", exact: true });
+  await unstar.focus();
+  await page.keyboard.press("Enter");
+  await expect(starred.getByRole("listitem")).toHaveCount(4);
+  await expect.poll(order).toEqual(["Delta", "Gamma", "Beta", "Alpha"]);
+  await expect(starred.getByRole("button", { name: /See all/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^All homes/ })).toBeFocused();
   await starred.getByRole("button", { name: "Open Delta", exact: true }).click();
   await expect(page.getByRole("heading", { name: "My workspaces." })).toBeVisible();
   await expect(page.locator(".page-heading p", { hasText: "Delta" })).toBeVisible();

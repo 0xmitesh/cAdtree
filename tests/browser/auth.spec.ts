@@ -51,7 +51,7 @@ test("signing in is optional: a signed-out visitor creates a home with no sign-i
       async () => dir;
   });
 
-  await page.getByRole("button", { name: "Start my Cadtree home" }).click();
+  await page.getByRole("button", { name: "Start my cAdtree home" }).click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   const addressDialog = page.getByRole("dialog", {
     name: "Complete home setup",

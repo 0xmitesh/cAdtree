@@ -58,7 +58,7 @@ export async function openTestHome(ui: RenderResult, home: InMemoryFileSystemAda
   const previous = Object.getOwnPropertyDescriptor(window, "showDirectoryPicker");
   Object.defineProperty(window, "showDirectoryPicker", { configurable: true, value: async () => nativeDirectory(home) });
   try {
-    fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+    fireEvent.click(ui.getByRole("button", { name: "Open my cAdtree home" }));
     fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
     await completeHomeAddress(ui);
     await waitFor(() => assert.equal(appBusy(ui), false));

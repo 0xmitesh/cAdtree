@@ -135,7 +135,7 @@ let count = 0;
         console.log(file);
         await page.evaluate(() => document.querySelectorAll('[data-capture-mark]').forEach((node) => { node.style.outline = ''; node.style.outlineOffset = ''; delete node.dataset.captureMark; }));
       },
-      async openHome(label = 'Open my Cadtree home') {
+      async openHome(label = 'Open my cAdtree home') {
         await ui.button(label).click();
         await ui.button('Choose folder').click();
         await page.getByRole('textbox', { name: 'Cadtree home folder address' }).fill('C:\\Users\\you\\Documents\\Cadtree');
@@ -186,7 +186,7 @@ let count = 0;
     // Tutorial 1: a first home, workspace, project and Main folder path.
     await scenario('first', async (ui) => {
       const { page } = ui;
-      const start = ui.button('Start my Cadtree home');
+      const start = ui.button('Start my cAdtree home');
       await ui.mark(start);
       await ui.shot('start-with-cadtree/step-2-start-home', page.locator('main .panel, main section').filter({ has: start }).last());
       await start.click();

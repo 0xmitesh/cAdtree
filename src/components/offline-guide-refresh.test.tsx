@@ -72,7 +72,7 @@ test("creating a home writes its Readme and Index; opening a writable home does 
   const created = new InMemoryFileSystemAdapter("Fresh Cadtree");
   Object.assign(window, { showDirectoryPicker: async () => nativeDirectory(created) });
   let ui = render(<App />);
-  fireEvent.click(ui.getByRole("button", { name: "Start my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Start my cAdtree home" }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, "D:\\Fresh Cadtree");
   await idle(ui);

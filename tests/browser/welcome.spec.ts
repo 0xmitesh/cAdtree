@@ -26,15 +26,18 @@ for (const width of [1366, 390]) {
       }),
     ).toHaveCount(0);
     const start = page.getByRole("button", {
-      name: "Start my Cadtree home",
+      name: "Start my cAdtree home",
       exact: true,
     });
     const open = page.getByRole("button", {
-      name: "Open my Cadtree home",
+      name: "Open my cAdtree home",
       exact: true,
     });
     await expect(start).toBeEnabled();
     await expect(open).toBeEnabled();
+    // Someone with no homes sees a clear open-or-create choice, not returning-user copy or an unused section.
+    await expect(page.getByRole("region", { name: "Starred homes" })).toHaveCount(0);
+    await expect(page.getByText("Pick up where you left off")).toHaveCount(0);
     // The rail caption is hidden on narrow screens on purpose (index.css).
     if (width >= 1000)
       await expect(

@@ -24,7 +24,7 @@ test("required home address and compact Home options support cancel, keyboard ac
     });
   });
   await page
-    .getByRole("button", { name: "Start my Cadtree home", exact: true })
+    .getByRole("button", { name: "Start my cAdtree home", exact: true })
     .click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   const setup = page.getByRole("dialog", { name: "Complete home setup" });
@@ -63,7 +63,7 @@ test("required home address and compact Home options support cancel, keyboard ac
     }),
   ).toEqual([]);
   await page
-    .getByRole("button", { name: "Start my Cadtree home", exact: true })
+    .getByRole("button", { name: "Start my cAdtree home", exact: true })
     .click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   await address.fill('"d:\\工程 Designs\\Cadtree\\"');

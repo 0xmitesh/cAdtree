@@ -28,7 +28,7 @@ test("an unsupported browser gets a prominent notice above the home actions with
   const notice = ui.getByRole("note", { name: "Browser support" });
   assert.ok(within(notice).getByText("Folders can't be opened here"));
   assert.ok(within(notice).getByText(reason!));
-  assert.ok(notice.compareDocumentPosition(ui.getByRole("button", { name: "Start my Cadtree home" })) & window.Node.DOCUMENT_POSITION_FOLLOWING);
+  assert.ok(notice.compareDocumentPosition(ui.getByRole("button", { name: "Start my cAdtree home" })) & window.Node.DOCUMENT_POSITION_FOLLOWING);
   assert.equal(ui.queryByText(BROWSER_SUPPORT), null, "the quiet line is not repeated");
 });
 

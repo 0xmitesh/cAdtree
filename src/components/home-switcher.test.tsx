@@ -49,7 +49,7 @@ async function addAll(ui: RenderResult, disks: InMemoryFileSystemAdapter[]) {
       fireEvent.click(switcher(ui).getByRole("button", { name: "Add existing home" }));
       fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
     } else {
-      fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+      fireEvent.click(ui.getByRole("button", { name: "Open my cAdtree home" }));
       fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
     }
     await completeHomeAddress(ui, `D:\\${disk.name}`);
@@ -99,7 +99,7 @@ test("a home that needs access again is allowed and opened in one click", async 
   // With homes remembered, the welcome page offers to add one rather than to start the first.
   assert.ok(reopened.getByRole("button", { name: "Start another home" }));
   assert.ok(reopened.getByRole("button", { name: "Add existing home" }));
-  assert.ok(!reopened.queryByRole("button", { name: "Open my Cadtree home" }));
+  assert.ok(!reopened.queryByRole("button", { name: "Open my cAdtree home" }));
   fireEvent.click(reopened.getByRole("button", { name: /All homes/ }));
   await waitFor(() => assert.ok(switcher(reopened).getByText("Needs access")));
   assert.equal(asked, 0, "listing the homes asks for nothing");
@@ -190,7 +190,7 @@ test("switching away from a project keeps its typed note, and a copy of the home
   };
 
   chosen = original;
-  fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Open my cAdtree home" }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, "D:\\Original");
   await onHome(ui, "Original");
@@ -260,19 +260,88 @@ test("starred homes persist locally, cap at 4 cards on the welcome page, and ope
   // Up to 4 starred cards render on the welcome page, with a link to view all 5.
   const starredSection = within(ui.getByRole("region", { name: "Starred homes" }));
   await waitFor(() => assert.equal(starredSection.queryAllByRole("listitem").length, 4));
-  assert.ok(starredSection.getByRole("button", { name: /View all 5 starred homes/ }));
+  assert.ok(starredSection.getByRole("button", { name: /See all 5 starred in All homes/ }));
 
   // Unstarring one from the welcome card drops to 4 total starred and hides the overflow button.
   fireEvent.click(starredSection.getAllByRole("button", { name: /^Unstar / })[0]);
-  await waitFor(() => assert.ok(!starredSection.queryByRole("button", { name: /View all 5 starred homes/ })));
+  await waitFor(() => assert.ok(!starredSection.queryByRole("button", { name: /See all 5 starred in All homes/ })));
   assert.equal(starredSection.getAllByRole("listitem").length, 4);
 
   // Stars persist across remount/reload and clicking a starred card opens that home without folder picking.
   cleanup();
   chosen = undefined as unknown as InMemoryFileSystemAdapter;
   const reopened = render(<App />);
+  await waitFor(() => assert.ok(reopened.getByRole("region", { name: "Starred homes" })));
   const reopenedStarred = within(reopened.getByRole("region", { name: "Starred homes" }));
   await waitFor(() => assert.equal(reopenedStarred.queryAllByRole("listitem").length, 4));
   fireEvent.click(reopenedStarred.getByRole("button", { name: "Open Alpha" }));
   await onHome(reopened, "Alpha");
+});
+
+test("quick star stars the last-used folder, not a copy that shares its ID and name; focus stays on the page", async () => {
+  const [original] = await homes("Original");
+  const copy = new InMemoryFileSystemAdapter("Copy");
+  const copyTree = async (from: InMemoryFileSystemAdapter, to: InMemoryFileSystemAdapter) => {
+    for (const entry of await from.listEntries())
+      if (entry.kind === "file") await to.writeFileBytes([entry.name], await from.readFileBytes([entry.name]));
+      else
+        await copyTree(
+          (await from.getDirectory([entry.name])) as InMemoryFileSystemAdapter,
+          (await to.getDirectory([entry.name], { create: true })) as InMemoryFileSystemAdapter,
+        );
+  };
+  await copyTree(original, copy);
+  const ui = render(<App />);
+  chosen = original;
+  fireEvent.click(ui.getByRole("button", { name: "Open my cAdtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
+  await completeHomeAddress(ui, "D:\\Original");
+  await onHome(ui, "Original");
+  chosen = copy;
+  await showHomes(ui);
+  fireEvent.click(switcher(ui).getByRole("button", { name: "Add existing home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
+  await completeHomeAddress(ui, "E:\\Copy");
+  await idle(ui);
+
+  fireEvent.click(ui.getByRole("button", { name: "cAdtree introduction" }));
+  const starred = () => within(ui.getByRole("region", { name: "Starred homes" }));
+  const named = () => {
+    const quick = starred().getByRole("button", { name: "Star Original" });
+    return document.getElementById(quick.getAttribute("aria-describedby") ?? "")?.textContent;
+  };
+  await waitFor(() => assert.equal(named(), "E:\\Copy", "the shortcut names the folder it will star"));
+  const quick = starred().getByRole("button", { name: "Star Original" });
+  fireEvent.click(quick);
+
+  await waitFor(() => assert.ok(starred().getByRole("button", { name: "Unstar Original" })));
+  assert.ok(starred().getByText("E:\\Copy"), "the folder that was last used is the one starred");
+  assert.ok(!starred().queryByText("D:\\Original"));
+  const entries = await listRememberedHomes();
+  assert.deepEqual(entries.filter((e) => e.starredAt !== undefined).map((e) => e.rootHandle.name), ["Copy"]);
+  assert.equal(
+    document.activeElement,
+    ui.getByRole("button", { name: /^All homes/ }),
+    "focus moves to a control that stays on the page",
+  );
+
+  const card = starred().getByRole("button", { name: "Open Original" });
+  assert.match(card.getAttribute("aria-describedby") ?? "", /path/);
+  const describedBy = (el: Element) =>
+    (el.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent).join(" ");
+  assert.match(describedBy(card), /E:\\Copy/);
+  assert.match(describedBy(starred().getByRole("button", { name: "Unstar Original" })), /E:\\Copy/);
+
+  fireEvent.click(starred().getByRole("button", { name: "Unstar Original" }));
+  await waitFor(() => assert.ok(starred().getByRole("button", { name: "Star Original" })));
+  assert.equal(document.activeElement, ui.getByRole("button", { name: /^All homes/ }));
+});
+
+test("first visit offers open or create, with no starred section or returning copy", async () => {
+  const ui = render(<App />);
+  await waitFor(() => assert.ok(ui.getByRole("button", { name: "Open my cAdtree home" })));
+  assert.ok(ui.getByRole("button", { name: "Start my cAdtree home" }));
+  assert.ok(!ui.queryByRole("region", { name: "Starred homes" }));
+  assert.ok(!ui.queryByRole("button", { name: /^All homes/ }));
+  assert.doesNotMatch(ui.container.textContent!, /Pick up where you left off/);
 });

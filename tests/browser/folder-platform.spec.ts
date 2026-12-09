@@ -14,7 +14,7 @@ for (const rootAddress of ['D:\\Cadtree', '\\\\server\\share\\Cadtree', '/Users/
     Object.assign(window, { platformHome: home, copiedPaths: [], showDirectoryPicker: async () => home });
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (path: string) => (window as any).copiedPaths.push(path) } });
   });
-  await page.getByRole('button', { name: 'Start my Cadtree home', exact: true }).click();
+  await page.getByRole('button', { name: 'Start my cAdtree home', exact: true }).click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   const setup = page.getByRole('dialog', { name: 'Complete home setup' });
   await expect(setup).toContainText('cannot compare it with the selected folder');
@@ -108,7 +108,7 @@ for (const rootAddress of ['D:\\Cadtree', '\\\\server\\share\\Cadtree', '/Users/
 test('unsupported browser receives guidance without entering folder setup', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => Object.assign(window, { showDirectoryPicker: undefined }));
-  await page.getByRole('button', { name: 'Start my Cadtree home', exact: true }).click();
+  await page.getByRole('button', { name: 'Start my cAdtree home', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('desktop Chrome or Edge');
   await expect(page.getByRole('alert')).toContainText('Safari and Firefox');
   await expect(page.getByRole('dialog')).toHaveCount(0);

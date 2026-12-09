@@ -65,7 +65,7 @@ test("real OPFS: retrying an interrupted managed project import opens cleanly wi
     });
   });
 
-  await page.getByRole("button", { name: "Open my Cadtree home" }).click();
+  await page.getByRole("button", { name: "Open my cAdtree home" }).click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   await page.getByRole("textbox", { name: "Cadtree home folder address" }).fill("D:\\Cadtree");
   await page.getByRole("button", { name: "Complete setup", exact: true }).click();
@@ -139,7 +139,7 @@ test("real OPFS: 0-byte canonical object leftover is quarantined and replaced wh
     return { sha, containerPath: project.record.containerPath };
   });
 
-  await page.getByRole("button", { name: "Open my Cadtree home" }).click();
+  await page.getByRole("button", { name: "Open my cAdtree home" }).click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   await page.getByRole("textbox", { name: "Cadtree home folder address" }).fill("D:\\Cadtree");
   await page.getByRole("button", { name: "Complete setup", exact: true }).click();
@@ -218,7 +218,7 @@ test("real OPFS: adding a reference quarantines an unreferenced broken object an
     return { sha, containerPath: project.record.containerPath };
   }, refContent);
 
-  await page.getByRole("button", { name: "Open my Cadtree home" }).click();
+  await page.getByRole("button", { name: "Open my cAdtree home" }).click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   await page.getByRole("textbox", { name: "Cadtree home folder address" }).fill("D:\\Cadtree");
   await page.getByRole("button", { name: "Complete setup", exact: true }).click();

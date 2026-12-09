@@ -110,7 +110,7 @@ test("Sidebar Learn cAdtree is visible and opens tutorials before any workspace 
   assert.ok(trigger.compareDocumentPosition(localBadge) & window.Node.DOCUMENT_POSITION_FOLLOWING);
 
   // Available right after creating a new home before any workspace or project exists.
-  fireEvent.click(ui.getByRole("button", { name: "Start my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Start my cAdtree home" }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, "D:\\Cadtree");
   await waitFor(() => assert.ok(ui.getByRole("heading", { name: "My workspaces." })));

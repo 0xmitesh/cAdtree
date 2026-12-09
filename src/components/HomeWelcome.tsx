@@ -1,3 +1,4 @@
+import { useId, useRef } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -18,6 +19,7 @@ import { WelcomeGraphPreview } from "./WelcomeGraphPreview";
 import { BROWSER_SUPPORT, folderAccessBlock } from "../utils/folder-access";
 
 const MAX_STARRED_HOMES = 4;
+const COMFORTABLE_STARS = 3;
 
 /** Introduction only. The illustration is not a project or a saved revision. */
 export function HomeWelcome({
@@ -42,7 +44,7 @@ export function HomeWelcome({
   onOpen: () => void;
   onReturn: () => void;
   onOpenHome?: (home: KnownHome) => void;
-  onToggleStar?: (row: HomeRow) => void;
+  onToggleStar?: (row: HomeRow) => void | Promise<void>;
   onShowHomes?: () => void;
   driveBackupAvailable?: boolean;
   signedIn?: boolean;
@@ -54,9 +56,18 @@ export function HomeWelcome({
     .filter((row) => row.entry.starredAt !== undefined)
     .sort((a, b) => (b.entry.starredAt ?? 0) - (a.entry.starredAt ?? 0));
   const visibleStarred = starredRows.slice(0, MAX_STARRED_HOMES);
-  const starCandidate = remembered
-    ? (homeRows.find((row) => row.entry.homeId === remembered.homeId) ?? homeRows[0])
-    : homeRows[0];
+  /** The last-used folder itself. Copies of a home share its ID and name, so only the folder identifies it. */
+  const starCandidate = homeRows.find((row) => row.lastUsed && row.entry.starredAt === undefined);
+  const hasHomes = homeRows.length > 0;
+  /** Fewer than three stars leave the Welcome card short, so the picture moves below both cards instead of leaving a gap. */
+  const compact = starredRows.length < COMFORTABLE_STARS;
+  const ids = useId();
+  const anchorRef = useRef<HTMLButtonElement>(null);
+  /** A star change removes the button that was focused, so focus goes to a control that stays. */
+  const toggleStar = async (row: HomeRow) => {
+    await onToggleStar?.(row);
+    anchorRef.current?.focus();
+  };
 
   return (
     <>
@@ -70,7 +81,10 @@ export function HomeWelcome({
           </div>
         </div>
       ) : null}
-      <section className="welcome-paths" aria-label="Choose your beginning">
+      <section
+        className={`welcome-paths${compact ? " is-compact" : ""}`}
+        aria-label="Choose your beginning"
+      >
         <article key="return" className="welcome-path welcome-return">
           <div className="welcome-path-heading">
             <span className="welcome-path-icon">
@@ -79,13 +93,14 @@ export function HomeWelcome({
             <p className="eyebrow">
               {remembered
                 ? "RIGHT WHERE YOU LEFT OFF"
-                : "ALREADY PART OF YOUR PROCESS?"}
+                : "ALREADY HAVE A HOME?"}
             </p>
           </div>
           <h2>Welcome home.</h2>
           <p>
-            Your projects. Your decisions. The versions that got you here.
-            Pick up where you left off.
+            {remembered || hasHomes
+              ? "Your projects. Your decisions. The versions that got you here. Pick up where you left off."
+              : "Already use cAdtree? Open your home folder to carry on. New here? Start your first home on the right."}
           </p>
           {remembered ? (
             <>
@@ -104,13 +119,14 @@ export function HomeWelcome({
                   className="button secondary welcome-secondary-action"
                   disabled={busy}
                   onClick={onOpen}
-                  title="Choose a Cadtree home folder"
+                  title="Choose a cAdtree home folder"
                 >
                   <FolderOpen size={15} aria-hidden="true" />
                   Add existing home
                 </button>
                 {onShowHomes ? (
                   <button
+                    ref={anchorRef}
                     type="button"
                     className="button secondary welcome-secondary-action"
                     disabled={busy}
@@ -134,12 +150,13 @@ export function HomeWelcome({
                 disabled={busy}
                 onClick={onOpen}
               >
-                Open my Cadtree home{" "}
+                Open my cAdtree home{" "}
                 <FolderOpen size={16} aria-hidden="true" />
               </button>
-              {onShowHomes ? (
+              {onShowHomes && hasHomes ? (
                 <div className="welcome-return-actions">
                   <button
+                    ref={anchorRef}
                     type="button"
                     className="button secondary welcome-secondary-action"
                     disabled={busy}
@@ -153,117 +170,113 @@ export function HomeWelcome({
             </>
           )}
 
-          <section className="welcome-starred-section" aria-label="Starred homes">
-            <div className="welcome-starred-header">
-              <span className="welcome-starred-title">
-                <Star size={14} aria-hidden="true" />
-                Starred homes
-              </span>
-              {visibleStarred.length > 0 ? (
-                <span className="welcome-starred-meta">
-                  {starredRows.length > MAX_STARRED_HOMES
-                    ? `${MAX_STARRED_HOMES} of ${starredRows.length} pinned`
-                    : `${starredRows.length} pinned`}
+          {hasHomes ? (
+            <section className="welcome-starred-section" aria-label="Starred homes">
+              <div className="welcome-starred-header">
+                <span className="welcome-starred-title">
+                  <Star size={14} aria-hidden="true" />
+                  Starred homes
                 </span>
-              ) : null}
-            </div>
-            {visibleStarred.length > 0 ? (
-              <>
-                <ul className="welcome-starred-list">
-                  {visibleStarred.map((row) => (
-                    <li
-                      key={row.entry.key}
-                      className={`welcome-starred-card${row.connected ? " is-open" : ""}`}
-                    >
-                      <button
-                        type="button"
-                        className="welcome-starred-open"
-                        disabled={busy}
-                        aria-label={`Open ${row.entry.name}`}
-                        onClick={() => (onOpenHome ?? (() => onReturn()))(row.entry)}
-                        title={row.address || row.entry.rootHandle.name}
-                      >
-                        <div className="welcome-starred-row-top">
-                          <span className="welcome-starred-name">{row.entry.name}</span>
-                          <span className={`home-state ${row.connected ? "open" : row.status}`}>
-                            {row.connected ? "Open now" : HOME_STATUS_WORDS[row.status]}
-                          </span>
-                        </div>
-                        <span className="welcome-starred-path">
-                          {row.address || `Folder "${row.entry.rootHandle.name}"`}
-                        </span>
-                      </button>
-                      {onToggleStar ? (
-                        <button
-                          type="button"
-                          className="icon-button home-star-button is-starred"
-                          disabled={busy}
-                          aria-pressed={true}
-                          aria-label={`Unstar ${row.entry.name}`}
-                          title="Unpin from Welcome page"
-                          onClick={() => onToggleStar(row)}
-                        >
-                          <Star size={15} fill="currentColor" aria-hidden="true" />
-                        </button>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-                {starredRows.length > MAX_STARRED_HOMES && onShowHomes ? (
-                  <button
-                    type="button"
-                    className="button secondary welcome-starred-more"
-                    disabled={busy}
-                    onClick={onShowHomes}
-                  >
-                    View all {starredRows.length} starred homes
-                    <ArrowRight size={14} aria-hidden="true" />
-                  </button>
+                {visibleStarred.length > 0 ? (
+                  <span className="welcome-starred-meta">
+                    {starredRows.length > MAX_STARRED_HOMES
+                      ? `${MAX_STARRED_HOMES} of ${starredRows.length} starred`
+                      : `${starredRows.length} starred`}
+                  </span>
                 ) : null}
-              </>
-            ) : (
-              <div className="welcome-starred-empty">
-                <div className="welcome-starred-empty-copy">
-                  <Star size={16} className="welcome-starred-empty-icon" aria-hidden="true" />
-                  <div>
-                    <strong>
-                      {remembered ? "No starred homes yet" : "Pin homes you return to"}
-                    </strong>
-                    <p>
-                      {remembered
-                        ? "Star a home to keep a one-click card right here. Stars stay local to this browser."
-                        : "After you create or open a Cadtree home, star it in All homes to pin a shortcut card here."}
-                    </p>
-                  </div>
-                </div>
-                {remembered && (starCandidate || onShowHomes) ? (
-                  <div className="welcome-starred-empty-actions">
-                    {starCandidate && onToggleStar ? (
+              </div>
+              {visibleStarred.length > 0 ? (
+                <>
+                  <ul className="welcome-starred-list">
+                    {visibleStarred.map((row, index) => {
+                      const where = `${ids}-${index}`;
+                      return (
+                        <li
+                          key={row.entry.key}
+                          className={`welcome-starred-card${row.connected ? " is-open" : ""}`}
+                        >
+                          <button
+                            type="button"
+                            className="welcome-starred-open"
+                            disabled={busy}
+                            aria-label={`Open ${row.entry.name}`}
+                            aria-describedby={`${where}-path ${where}-state`}
+                            onClick={() => (onOpenHome ?? (() => onReturn()))(row.entry)}
+                            title={row.address || row.entry.rootHandle.name}
+                          >
+                            <div className="welcome-starred-row-top">
+                              <span className="welcome-starred-name">{row.entry.name}</span>
+                              <span
+                                id={`${where}-state`}
+                                className={`home-state ${row.connected ? "open" : row.status}`}
+                              >
+                                {row.connected ? "Open now" : HOME_STATUS_WORDS[row.status]}
+                              </span>
+                            </div>
+                            <span id={`${where}-path`} className="welcome-starred-path">
+                              {row.address || `Folder "${row.entry.rootHandle.name}"`}
+                            </span>
+                          </button>
+                          {onToggleStar ? (
+                            <button
+                              type="button"
+                              className="icon-button home-star-button is-starred"
+                              disabled={busy}
+                              aria-pressed={true}
+                              aria-label={`Unstar ${row.entry.name}`}
+                              aria-describedby={`${where}-path`}
+                              title="Remove from Welcome page"
+                              onClick={() => void toggleStar(row)}
+                            >
+                              <Star size={15} fill="currentColor" aria-hidden="true" />
+                            </button>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {starredRows.length > MAX_STARRED_HOMES && onShowHomes ? (
+                    <button
+                      type="button"
+                      className="button secondary welcome-starred-more"
+                      disabled={busy}
+                      onClick={onShowHomes}
+                    >
+                      See all {starredRows.length} starred in All homes
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </button>
+                  ) : null}
+                </>
+              ) : (
+                <div className="welcome-starred-empty">
+                  <p>
+                    <strong>No starred homes yet.</strong>{" "}
+                    {starCandidate && onToggleStar
+                      ? "Star the home you use most to keep a one-click card here."
+                      : "Star a home in All homes to keep a one-click card here."}{" "}
+                    Stars stay in this browser.
+                  </p>
+                  {starCandidate && onToggleStar ? (
+                    <>
                       <button
                         type="button"
                         className="button secondary welcome-secondary-action"
                         disabled={busy}
-                        onClick={() => onToggleStar(starCandidate)}
+                        aria-describedby={`${ids}-candidate`}
+                        onClick={() => void toggleStar(starCandidate)}
                       >
                         <Star size={14} aria-hidden="true" />
                         Star {starCandidate.entry.name}
                       </button>
-                    ) : null}
-                    {onShowHomes ? (
-                      <button
-                        type="button"
-                        className="button secondary welcome-secondary-action"
-                        disabled={busy}
-                        onClick={onShowHomes}
-                      >
-                        Browse all homes
-                      </button>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            )}
-          </section>
+                      <span id={`${ids}-candidate`} className="sr-only">
+                        {starCandidate.address || `Folder "${starCandidate.entry.rootHandle.name}"`}
+                      </span>
+                    </>
+                  ) : null}
+                </div>
+              )}
+            </section>
+          ) : null}
         </article>
 
         <article key="new" className="welcome-path welcome-new">
@@ -278,15 +291,15 @@ export function HomeWelcome({
           <h2>Start something worth keeping.</h2>
           <p>
             {remembered
-              ? "Create another Cadtree home: a separate place for its own workspaces, projects and saved design history."
-              : "Create your Cadtree home: one place for your workspaces, projects and saved design history."}
+              ? "Create another cAdtree home: a separate place for its own workspaces, projects and saved design history."
+              : "Create your cAdtree home: one place for your workspaces, projects and saved design history."}
           </p>
           <button
             className="button primary welcome-action"
             disabled={busy}
             onClick={onStart}
           >
-            {remembered ? "Start another home" : "Start my Cadtree home"}{" "}
+            {remembered ? "Start another home" : "Start my cAdtree home"}{" "}
             <ArrowRight size={16} aria-hidden="true" />
           </button>
           <p className="welcome-path-hint">
@@ -324,7 +337,7 @@ export function HomeWelcome({
               <strong>Back up saved versions to your Google Drive</strong>
               <p className="small muted">
                 Sign in with a free cAdtree account to back up or restore a
-                Cadtree home. Your computer remains the primary copy.
+                cAdtree home. Your computer remains the primary copy.
               </p>
             </div>
             <button

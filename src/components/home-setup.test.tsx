@@ -82,7 +82,7 @@ test("native folder selection precedes required address; invalid, empty and canc
     ui.queryByRole("textbox", { name: "Cadtree home folder address" }),
     null,
   );
-  fireEvent.click(ui.getByRole("button", { name: "Start my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Start my cAdtree home" }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await waitFor(() =>
     assert.ok(ui.getByRole("dialog", { name: "Complete home setup" })),
@@ -129,7 +129,7 @@ test("native folder selection precedes required address; invalid, empty and canc
   fireEvent.click(ui.getByRole("button", { name: "Cancel" }));
   assert.equal((await second.listEntries()).length, 0);
   assert.equal(ui.queryByRole("button", { name: "Create workspace" }), null);
-  fireEvent.click(ui.getByRole("button", { name: "Start my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Start my cAdtree home" }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, '"d:\\工程 Designs\\Cadtree\\"');
   await ready(ui);
@@ -152,7 +152,7 @@ test("two homes retain isolated addresses; saved paths reconnect without a promp
     homeB = await createHome(b);
   const picked = picker(a, b, a);
   const ui = render(<App />);
-  fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Open my cAdtree home" }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, "D:\\Home A");
   await ready(ui);
@@ -206,7 +206,7 @@ test("two homes retain isolated addresses; saved paths reconnect without a promp
   await clearAllConvenienceMetadata();
   picked.add(a);
   const reopened = render(<App />);
-  fireEvent.click(reopened.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(reopened.getByRole("button", { name: "Open my cAdtree home" }));
   fireEvent.click(reopened.getByRole("button", { name: "Choose folder" }));
   await waitFor(() =>
     assert.ok(reopened.getByRole("dialog", { name: "Complete home setup" })),
@@ -237,7 +237,7 @@ test("configured homes provide one-click descendant copies and one canonical add
     },
   });
   const ui = render(<App />);
-  fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Open my cAdtree home" }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, "D:\\Cadtree");
   await ready(ui);
@@ -353,7 +353,7 @@ test("home-address preference failures remain truthful and the address survives 
   Object.assign(globalThis, { indexedDB: undefined });
   try {
     const ui = render(<App />);
-    fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+    fireEvent.click(ui.getByRole("button", { name: "Open my cAdtree home" }));
     fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
     await completeHomeAddress(ui, "D:\\Session Cadtree");
     await ready(ui);
@@ -388,7 +388,7 @@ test("home identity is rechecked after address entry before saving or completing
   const different = await createHome(replacement);
   picker(root);
   const ui = render(<App />);
-  fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Open my cAdtree home" }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await waitFor(() =>
     assert.ok(ui.getByRole("dialog", { name: "Complete home setup" })),
@@ -430,8 +430,8 @@ test("each way into the folder window first says how to copy the path, and picks
   });
   const ui = render(<App />);
   for (const [button, title] of [
-    ["Start my Cadtree home", "Choose your new home folder"],
-    ["Open my Cadtree home", "Open your Cadtree home"],
+    ["Start my cAdtree home", "Choose your new home folder"],
+    ["Open my cAdtree home", "Open your Cadtree home"],
   ]) {
     fireEvent.click(ui.getByRole("button", { name: button }));
     const prompt = ui.getByRole("dialog", { name: title });

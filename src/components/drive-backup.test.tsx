@@ -131,7 +131,7 @@ test("when Drive backup is unconfigured, the feature is completely hidden", asyn
   assert.equal(ui.queryByRole("region", { name: "Google Drive backup" }), null);
   assert.equal(ui.queryByRole("button", { name: /Restore a home from Google Drive/i }), null);
 
-  fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Open my cAdtree home" }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, "D:\\Studio Home");
   await waitFor(() => assert.ok(ui.getByRole("heading", { name: "My workspaces." })));
@@ -153,7 +153,7 @@ test("signed-out users see a concise sign-in callout and local work stays ungate
   assert.equal(driveAuth.getPreloadCalls(), 0);
 
   // Open home while signed out -> local home works without gating
-  fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Open my cAdtree home" }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, "D:\\Studio Home");
   await waitFor(() => assert.equal(appBusy(ui), false));
@@ -207,7 +207,7 @@ test("unsaved changes block backup with Save a version first, token expiry promp
   const drive = new InMemoryDriveAdapter({ onTokenExpired: () => driveAuth.adapter.invalidateToken() });
 
   const ui = render(<App auth={auth.adapter} driveAuth={driveAuth.adapter} driveAdapter={drive} />);
-  fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Open my cAdtree home" }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, "D:\\Studio Home");
   await waitFor(() => assert.equal(appBusy(ui), false));
@@ -348,7 +348,7 @@ test("signing out mid-backup aborts in-flight uploads, clears token, and leaves 
   };
 
   const ui = render(<App auth={auth.adapter} driveAuth={driveAuth.adapter} driveAdapter={drive} />);
-  fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Open my cAdtree home" }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, "D:\\Studio Home");
   await waitFor(() => assert.equal(appBusy(ui), false));

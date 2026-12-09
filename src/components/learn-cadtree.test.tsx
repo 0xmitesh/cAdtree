@@ -41,8 +41,8 @@ test("homepage Learn cards replace the footer link and only the available tutori
   fireEvent.click(dialog.getByRole("button", { name: "Close" }));
   assert.equal(ui.queryByRole("dialog"), null);
   assert.deepEqual([start, open, returns], [0, 0, 0], "tutorial does not invoke folder workflows");
-  fireEvent.click(ui.getByRole("button", { name: "Start my Cadtree home" }));
-  fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Start my cAdtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Open my cAdtree home" }));
   assert.deepEqual([start, open, returns], [1, 1, 0]);
 });
 

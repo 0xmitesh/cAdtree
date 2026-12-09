@@ -371,13 +371,14 @@ export default function App({
       projectId: saved?.projectId,
       activeBranchId: saved?.activeBranchId,
     };
-    setRememberedHome(binding);
     try {
       await rememberHome(binding);
     } catch {
       warning +=
         " Home access could not be remembered. Select the folder again after reopening.";
     }
+    // After the list is saved, so the list of homes reloads with this one in it.
+    setRememberedHome(binding);
     setBannerScope("workspace");
     setStatusBanner(warning ? { type: "info", message: warning } : null);
   };

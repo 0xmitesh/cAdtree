@@ -219,7 +219,7 @@ export function HomeWorkspacesView(props: {
           onOpen={() => chooseHome("open")}
           onReturn={() => void run(props.onReconnect)}
           onOpenHome={props.onOpenHome ? (saved) => void run(() => props.onOpenHome!(saved)) : undefined}
-          onToggleStar={props.onToggleStar ? (row) => void props.onToggleStar!(row) : undefined}
+          onToggleStar={props.onToggleStar}
           onShowHomes={props.onShowHomes}
           driveBackupAvailable={props.driveBackupAvailable}
           signedIn={props.signedIn}
