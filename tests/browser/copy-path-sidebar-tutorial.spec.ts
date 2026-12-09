@@ -64,7 +64,7 @@ test("sidebar tutorial entry, home copy-path, and Main working folder copy-path 
   await expect(helpDisclosure).toHaveAttribute("open", "");
   await expect(setupDialog.getByText(/Copy as path, or press Ctrl\+Shift\+C/)).toBeVisible();
 
-  await page.getByRole("textbox", { name: "Cadtree home folder address" }).fill("D:\\Cadtree");
+  await page.getByRole("textbox", { name: "cAdtree home folder address" }).fill("D:\\Cadtree");
   await page.getByRole("button", { name: "Complete setup", exact: true }).click();
 
   await expect(page.getByRole("heading", { name: "My workspaces.", exact: true })).toBeVisible();
@@ -271,7 +271,7 @@ test("short windows: home setup actions stay reachable and a new project's Main 
   await page.setViewportSize({ width: 1366, height: 560 });
   await expect(complete).toBeInViewport({ ratio: 1 });
 
-  await page.getByRole("textbox", { name: "Cadtree home folder address" }).fill("D:\\Cadtree");
+  await page.getByRole("textbox", { name: "cAdtree home folder address" }).fill("D:\\Cadtree");
   await complete.click();
   await page.getByRole("button", { name: "Create workspace", exact: true }).click();
   await page.getByRole("textbox", { name: "Workspace name" }).fill("Designs");

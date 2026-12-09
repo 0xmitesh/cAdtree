@@ -220,7 +220,7 @@ const inTurn = <T>(task: () => Promise<T>): Promise<T> => withProjectWriterLock(
 export async function rememberHome(binding: RememberedHome): Promise<void> {
   if (!isIndexedDbAvailable())
     throw new Error(
-      "Browser convenience storage is unavailable. Select the Cadtree home again after reopening.",
+      "Browser convenience storage is unavailable. Select the cAdtree home again after reopening.",
     );
   return inTurn(async () => {
     const known = await findRememberedHome(binding.rootHandle);

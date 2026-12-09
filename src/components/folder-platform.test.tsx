@@ -50,7 +50,7 @@ test('a relocated copy of the same home requires a new address instead of reusin
   fireEvent.click(ui.getByRole('button', { name: 'Open my cAdtree home' }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await waitFor(() => assert.ok(ui.getByRole('dialog', { name: 'Complete home setup' })));
-  assert.equal((ui.getByRole('textbox', { name: 'Cadtree home folder address' }) as HTMLInputElement).value, '');
+  assert.equal((ui.getByRole('textbox', { name: 'cAdtree home folder address' }) as HTMLInputElement).value, '');
   await completeHomeAddress(ui, '/home/you/Relocated');
   await ready(ui);
   assert.equal(await getWorkspacePath(home.identity.homeId, nativeDirectory(relocated)), '/home/you/Relocated');

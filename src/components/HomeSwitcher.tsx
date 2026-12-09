@@ -58,7 +58,7 @@ export function HomeSwitcher({
   };
   return (
     <>
-      <Modal title="Your Cadtree homes" busy={busy} onClose={onClose}>
+      <Modal title="Your cAdtree homes" busy={busy} onClose={onClose}>
         {message ? <Notice type={message.type}>{message.text}</Notice> : null}
         {rows === null ? (
           <p role="status">Looking for your homes...</p>

@@ -7,7 +7,7 @@
 <text x="64" y="85" font-size="19" letter-spacing="2">NEW WORK</text><text x="648" y="85" font-size="19" letter-spacing="2">EXISTING WORK</text>
 <text x="64" y="132" font-size="32" font-weight="700">Create</text><text x="648" y="132" font-size="32" font-weight="700">Import</text>
 <path d="M64 160H552M648 160H1136" stroke="#d7ded8"/>
-<text x="64" y="207" font-size="24" font-weight="700">Create workspace</text><text x="64" y="242" font-size="22">A new workspace in Cadtree Home</text>
+<text x="64" y="207" font-size="24" font-weight="700">Create workspace</text><text x="64" y="242" font-size="22">A new workspace in cAdtree home</text>
 <text x="64" y="302" font-size="24" font-weight="700">Create project</text><text x="64" y="337" font-size="22">A new, empty managed project</text>
 <text x="648" y="207" font-size="24" font-weight="700">Import existing workspace</text><text x="648" y="242" font-size="22">Copy a cAdtree workspace</text>
 <text x="648" y="302" font-size="24" font-weight="700">Import existing project</text><text x="648" y="337" font-size="22">Copy an existing project folder</text>

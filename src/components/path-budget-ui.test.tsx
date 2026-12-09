@@ -101,11 +101,11 @@ test("an engine block (counter makes the name longer) shows the full message and
   const lines = [...alert.querySelectorAll("span")].map((s) => s.textContent);
   assert.equal(
     lines[0],
-    "This location would need a 242-character path; the limit is 240. Shorten the workspace name by 2 characters, or move your Cadtree home closer to the drive (e.g. C:\\Cadtree).",
+    "This location would need a 242-character path; the limit is 240. Shorten the workspace name by 2 characters, or move your cAdtree home closer to the drive (e.g. C:\\Cadtree).",
   );
   assert.ok(lines[1]!.startsWith(`${address}\\${name.toUpperCase()} (2)\\projects\\`));
   assert.equal(lines[1]!.length, 242);
-  assert.equal(lines[2], "If your Cadtree home has moved, update its address in Home options.");
+  assert.equal(lines[2], "If your cAdtree home has moved, update its address in Home options.");
   assert.equal((await openHome(home)).workspaces.length, 1);
 });
 
@@ -167,7 +167,7 @@ test("home setup warns, without blocking, only when the address leaves less than
     <FolderAddressDialog home folderName="Cadtree" onSave={async (p) => void saved.push(p)} onCancel={() => {}} />,
   );
   assert.ok(body().includes("used for copying locations and to keep paths within Windows' limit"));
-  const input = ui.getByRole("textbox", { name: "Cadtree home folder address" });
+  const input = ui.getByRole("textbox", { name: "cAdtree home folder address" });
   const type = (value: string) => fireEvent.change(input, { target: { value } });
   type("D:\\Cadtree");
   assert.ok(!body().includes("This address is long"));
@@ -198,11 +198,11 @@ test("editing a home address shows the current address and the 'still where' not
   fireEvent.click(ui.getByRole("button", { name: "Edit home folder address" }));
   await waitFor(() =>
     assert.equal(
-      (ui.getByRole("textbox", { name: "Cadtree home folder address" }) as HTMLInputElement).value,
+      (ui.getByRole("textbox", { name: "cAdtree home folder address" }) as HTMLInputElement).value,
       "D:\\Cadtree",
     ),
   );
-  assert.ok(body().includes("Is this still where your Cadtree home is? Update it if you moved the folder."));
+  assert.ok(body().includes("Is this still where your cAdtree home is? Update it if you moved the folder."));
 });
 
 async function openSampleProject() {
@@ -248,16 +248,16 @@ test("a home with no saved address is asked once before creating a design case: 
     fireEvent.click(dialog.getByRole("button", { name: "Create design case" }));
   };
   await openCaseDialog();
-  let prompt = within(await ui.findByRole("dialog", { name: "Add your Cadtree home address" }));
+  let prompt = within(await ui.findByRole("dialog", { name: "Add your cAdtree home address" }));
   assert.ok(body().includes("cAdtree needs the full address to keep paths within Windows' limit"));
   fireEvent.click(prompt.getByRole("button", { name: "Cancel" }));
-  await waitFor(() => assert.ok(!ui.queryByRole("dialog", { name: "Add your Cadtree home address" })));
+  await waitFor(() => assert.ok(!ui.queryByRole("dialog", { name: "Add your cAdtree home address" })));
   await waitFor(() => assert.ok(body().includes("Nothing was created.")));
   assert.equal(await caseCount(sample), before);
 
   fireEvent.click(within(ui.getByRole("dialog", { name: "Create design case" })).getByRole("button", { name: "Create design case" }));
-  prompt = within(await ui.findByRole("dialog", { name: "Add your Cadtree home address" }));
-  fireEvent.change(prompt.getByRole("textbox", { name: "Cadtree home folder address" }), { target: { value: "D:\\Cadtree" } });
+  prompt = within(await ui.findByRole("dialog", { name: "Add your cAdtree home address" }));
+  fireEvent.change(prompt.getByRole("textbox", { name: "cAdtree home folder address" }), { target: { value: "D:\\Cadtree" } });
   fireEvent.click(prompt.getByRole("button", { name: "Complete setup" }));
   await waitFor(() => assert.ok(!ui.queryByRole("dialog")));
   await settle(ui);
@@ -315,7 +315,7 @@ test("project dialog: hint and disabled submit from the workspace address; with 
   const form = within(ui.getByRole("dialog", { name: "Create project" }));
   typeName(form, "Project name", "No address yet");
   fireEvent.click(submit(form, "Create project"));
-  const prompt = within(await ui.findByRole("dialog", { name: "Add your Cadtree home address" }));
+  const prompt = within(await ui.findByRole("dialog", { name: "Add your cAdtree home address" }));
   fireEvent.click(prompt.getByRole("button", { name: "Cancel" }));
   await waitFor(() => assert.ok(body().includes("Nothing was created.")));
   const root = (await openHome(sample.home)).workspaces[0].workspace!.root;
@@ -332,11 +332,11 @@ test("a second prompt replaces a pending one: the first action is cancelled, one
   fireEvent.change(dialog.getByRole("textbox", { name: "Why" }), { target: { value: "Overwrite" } });
   const create = dialog.getByRole("button", { name: "Create design case" });
   fireEvent.click(create);
-  await ui.findByRole("dialog", { name: "Add your Cadtree home address" });
+  await ui.findByRole("dialog", { name: "Add your cAdtree home address" });
   fireEvent.click(create);
   await waitFor(() => assert.ok(body().includes("Nothing was created.")));
-  assert.equal(ui.getAllByRole("dialog", { name: "Add your Cadtree home address" }).length, 1);
-  fireEvent.click(within(ui.getByRole("dialog", { name: "Add your Cadtree home address" })).getByRole("button", { name: "Cancel" }));
-  await waitFor(() => assert.ok(!ui.queryByRole("dialog", { name: "Add your Cadtree home address" })));
+  assert.equal(ui.getAllByRole("dialog", { name: "Add your cAdtree home address" }).length, 1);
+  fireEvent.click(within(ui.getByRole("dialog", { name: "Add your cAdtree home address" })).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => assert.ok(!ui.queryByRole("dialog", { name: "Add your cAdtree home address" })));
   assert.equal(await caseCount(sample), before);
 });

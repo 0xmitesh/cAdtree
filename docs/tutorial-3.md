@@ -6,9 +6,9 @@ The tutorial is read-only. Its controls only browse tutorial content.
 
 ## Steps
 
-1. **Create or import?** - Create starts new work. Import copies existing work into your Cadtree Home. (1 picture: drawn diagram)
+1. **Create or import?** - Create starts new work. Import copies existing work into your cAdtree home. (1 picture: drawn diagram)
 2. **Import an existing workspace** - In My workspaces, open Home options and choose Import existing workspace. (3 pictures: real app capture, drawn Windows picture)
-3. **What happens to the workspace?** - cAdtree makes a checked copy inside Cadtree Home. The original stays unchanged. (1 picture: drawn diagram)
+3. **What happens to the workspace?** - cAdtree makes a checked copy inside cAdtree home. The original stays unchanged. (1 picture: drawn diagram)
 4. **Import an existing project** - Inside a workspace, choose Import existing project. (3 pictures: real app capture, drawn Windows picture)
 5. **Your files and cAdtree's copy** - For an ordinary folder, cAdtree copies your files into the new project's Main folder (working/main). (1 picture: drawn diagram)
 6. **Copy the Main folder path now** - The imported project opens. Copy its Main folder path so you can find the files you will edit. (2 pictures: real app capture)

@@ -34,7 +34,7 @@ const pickNext = (page: Page, name: string) =>
 async function finishSetup(page: Page, address: string) {
   const setup = page.getByRole("dialog", { name: "Complete home setup" });
   await setup
-    .getByRole("textbox", { name: "Cadtree home folder address" })
+    .getByRole("textbox", { name: "cAdtree home folder address" })
     .fill(address);
   await setup
     .getByRole("button", { name: "Complete setup", exact: true })
@@ -78,7 +78,7 @@ async function twoHomes(page: Page) {
 }
 
 const switcher = (page: Page) =>
-  page.getByRole("dialog", { name: "Your Cadtree homes" });
+  page.getByRole("dialog", { name: "Your cAdtree homes" });
 const openSwitcher = async (page: Page) => {
   await page.getByRole("button", { name: "Switch home", exact: true }).click();
   await expect(switcher(page).getByRole("listitem").first()).toBeVisible();
@@ -143,7 +143,7 @@ for (const width of [1366, 390]) {
     // The folder instructions open over the list; Escape returns to it, with focus kept.
     for (const [button, title] of [
       ["Start a new home", "Choose your new home folder"],
-      ["Add existing home", "Open your Cadtree home"],
+      ["Add existing home", "Open your cAdtree home"],
     ]) {
       await openSwitcher(page);
       const from = switcher(page).getByRole("button", { name: button, exact: true });

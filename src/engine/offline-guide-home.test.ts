@@ -83,7 +83,7 @@ test('home Readme: header, every section, the checksum commands and the format r
   const headings = [
     '1. What cAdtree is',
     '2. If cAdtree is unavailable',
-    '3. Folder layout of a Cadtree home',
+    '3. Folder layout of a cAdtree home',
     '4. Get your latest files',
     '5. Get an older version, or single files back',
     '6. Notes and references',
@@ -98,7 +98,7 @@ test('home Readme: header, every section, the checksum commands and the format r
     assert.equal(lines[index + 1], '='.repeat(heading.length), `"${heading}" is underlined`);
     previous = index;
   }
-  assert.ok(lines.includes('This folder is the Cadtree home "Cadtree". It holds everything cAdtree knows about your projects.'));
+  assert.ok(lines.includes('This folder is the cAdtree home "Cadtree". It holds everything cAdtree knows about your projects.'));
   assert.ok(lines.includes('   Windows:  certutil -hashfile "<file>" SHA256'));
   assert.ok(lines.includes('   Mac:      shasum -a 256 "<file>"'));
   const flat = text.replace(/\s+/g, ' ');
@@ -457,7 +457,7 @@ test('createHome refuses a folder that holds only guide files, with its usual me
   await folder.writeFileText([INDEX], buildHomeIndex({ generatedAt: GENERATED, homeName: 'Cadtree', workspaces: [] }));
   await assert.rejects(
     createHome(folder),
-    /Choose an empty dedicated folder, suggested name Cadtree\. Use Open Cadtree home for a recognized existing home\./,
+    /Choose an empty dedicated folder, suggested name Cadtree\. Use Open cAdtree home for a recognized existing home\./,
   );
   assert.equal(await folder.hasFile(['.cadtree-home.json']), false, 'nothing was created');
 });

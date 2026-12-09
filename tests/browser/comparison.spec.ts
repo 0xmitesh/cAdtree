@@ -18,7 +18,7 @@ test("actual App: arbitrary saved comparisons, scoped history, Swap and read-onl
     .getByRole("button", { name: /Return to Synthetic comparison/ })
     .click();
   await page
-    .getByRole("textbox", { name: "Cadtree home folder address" })
+    .getByRole("textbox", { name: "cAdtree home folder address" })
     .fill("D:\\Synthetic comparisons");
   await page
     .getByRole("button", { name: "Complete setup", exact: true })

@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 
 // Real browser filesystem handles and IndexedDB, synthetic origin-private data only.
 // The directory picker is replaced; OS picker/permission qualification is separate.
-test("Cadtree home: create, import, capture, switch, reopen and rediscover in Chrome", async ({
+test("cAdtree home: create, import, capture, switch, reopen and rediscover in Chrome", async ({
   page,
 }) => {
   test.setTimeout(60_000);
@@ -43,7 +43,7 @@ test("Cadtree home: create, import, capture, switch, reopen and rediscover in Ch
   await page.getByRole("button", { name: "Start my cAdtree home" }).click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   await page
-    .getByRole("textbox", { name: "Cadtree home folder address" })
+    .getByRole("textbox", { name: "cAdtree home folder address" })
     .fill("D:\\Cadtree");
   await page
     .getByRole("button", { name: "Complete setup", exact: true })

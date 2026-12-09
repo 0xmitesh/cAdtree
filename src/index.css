@@ -451,7 +451,7 @@ h3 {
   padding-top: clamp(52px, 7svh, 88px);
   padding-bottom: 0;
 }
-.welcome-showcase { grid-column: 2; grid-row: 2; display: flex; height: 520px; width: 100%; justify-self: stretch; }
+.welcome-showcase { grid-column: 2; grid-row: 2; display: flex; min-height: 340px; max-height: 560px; width: 100%; justify-self: stretch; }
 .welcome-graph-preview { display: flex; flex-direction: column; width: 100%; box-shadow: 0 16px 45px #253e3510; }
 .welcome-preview-heading > span { display: flex; align-items: center; gap: 8px; color: #315c51; }
 .welcome-graph-preview .graph-viewport { position: relative; height: auto; min-height: 350px; max-height: none; flex: 1; overflow: hidden; }
@@ -482,7 +482,7 @@ h3 {
   clip-path: inset(0 -100vmax);
 }
 .welcome-footer .welcome-benefits { margin-top: 0; padding: 18px 3px 20px; border: 0; }
-.welcome-paths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto 1fr; align-items: stretch; gap: 24px 28px; margin-bottom: 24px; }
+.welcome-paths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto 1fr; align-items: start; gap: 24px 28px; margin-bottom: 24px; }
 .welcome-browser-note { margin: 0 0 20px; text-align: center; font-size: 12px; color: #4f625f; }
 .welcome-path { display: flex; flex-direction: column; align-items: flex-start; padding: 30px 32px; border: 1px solid var(--border); border-radius: 12px; background: #fff; }
 .welcome-return { grid-column: 1; grid-row: 1 / span 2; border: 1px solid #d5e0da; border-top: 3px solid #087f80; padding-top: 27px; box-shadow: 0 12px 32px #173e3e10; }
@@ -602,13 +602,6 @@ h3 {
   .welcome-learn { margin-top: 28px; padding-top: 24px; }
   .learn-card-row-primary, .learn-card-row-secondary { grid-template-columns: minmax(0, 1fr); }
   .learn-card-content { padding: 20px; }
-}
-@media (min-width: 901px) {
-  /* Few or no starred homes: both cards sit side by side and the picture runs underneath, so neither column is left empty. */
-  .welcome-paths.is-compact .welcome-return { grid-column: 1; grid-row: 1; }
-  .welcome-paths.is-compact .welcome-new { grid-column: 2; grid-row: 1; }
-  .welcome-paths.is-compact .welcome-showcase { grid-column: 1 / -1; grid-row: 2; height: 500px; }
-  .welcome-paths.is-compact .welcome-new .welcome-action { margin-top: 0; }
 }
 @media (max-width: 900px) {
   .home-welcome { padding-top: 36px; min-height: 0; }

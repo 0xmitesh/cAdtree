@@ -505,7 +505,7 @@ test("App keeps the workspace overview separate, copies explicit history-branch/
   assert.ok(ui.getByRole("heading", { name: "Engineering workspace." }));
 });
 
-test("CopyPathButton copies the Cadtree home path on creating or opening a home and falls back when clipboard is unavailable", async () => {
+test("CopyPathButton copies the cAdtree home path on creating or opening a home and falls back when clipboard is unavailable", async () => {
   const root = new InMemoryFileSystemAdapter("Cadtree");
   const copied: string[] = [];
   clipboard(async (value) => {

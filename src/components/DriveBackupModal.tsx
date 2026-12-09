@@ -118,7 +118,7 @@ export function DriveBackupModal({
             <p>
               {tokenExpired
                 ? "Your Google Drive authorization expired. Reconnect Google Drive to continue where you left off."
-                : "Connect your Google Drive to back up this Cadtree home or restore a backup into a new empty folder."}
+                : "Connect your Google Drive to back up this cAdtree home or restore a backup into a new empty folder."}
             </p>
             <div className="modal-actions">
               <button
@@ -210,7 +210,7 @@ export function DriveBackupModal({
               <div className="drive-backup-pane">
                 {!home ? (
                   <p className="muted">
-                    Open a Cadtree home first to back it up, or switch to
+                    Open a cAdtree home first to back it up, or switch to
                     Restore home.
                   </p>
                 ) : (
@@ -326,7 +326,7 @@ export function DriveBackupModal({
             ) : (
               <div className="drive-backup-pane">
                 <div className="drive-restore-header">
-                  <strong>Backed-up Cadtree homes</strong>
+                  <strong>Backed-up cAdtree homes</strong>
                   <button
                     type="button"
                     className="text-button"
@@ -343,7 +343,7 @@ export function DriveBackupModal({
                   </p>
                 ) : backups.length === 0 ? (
                   <p className="muted">
-                    No Cadtree home backups found in{" "}
+                    No cAdtree home backups found in{" "}
                     <code>cAdtree Backups</code> yet.
                   </p>
                 ) : (

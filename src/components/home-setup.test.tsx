@@ -79,7 +79,7 @@ test("native folder selection precedes required address; invalid, empty and canc
   const picked = picker(first, second, first);
   const ui = render(<App />);
   assert.equal(
-    ui.queryByRole("textbox", { name: "Cadtree home folder address" }),
+    ui.queryByRole("textbox", { name: "cAdtree home folder address" }),
     null,
   );
   fireEvent.click(ui.getByRole("button", { name: "Start my cAdtree home" }));
@@ -94,7 +94,7 @@ test("native folder selection precedes required address; invalid, empty and canc
   assert.equal(picked.calls(), 1);
   assert.equal((await first.listEntries()).length, 0);
   const field = ui.getByRole("textbox", {
-    name: "Cadtree home folder address",
+    name: "cAdtree home folder address",
   }) as HTMLInputElement;
   assert.equal(field.required, true);
   fireEvent.submit(field.closest("form")!);
@@ -121,7 +121,7 @@ test("native folder selection precedes required address; invalid, empty and canc
   assert.equal(
     (
       within(secondDialog).getByRole("textbox", {
-        name: "Cadtree home folder address",
+        name: "cAdtree home folder address",
       }) as HTMLInputElement
     ).value,
     "",
@@ -177,7 +177,7 @@ test("two homes retain isolated addresses; saved paths reconnect without a promp
     assert.equal(
       (
         ui.getByRole("textbox", {
-          name: "Cadtree home folder address",
+          name: "cAdtree home folder address",
         }) as HTMLInputElement
       ).value,
       "D:\\Home A",
@@ -336,7 +336,7 @@ test("unexpectedly missing home configuration uses the same required dialog and 
     true,
   );
   fireEvent.change(
-    ui.getByRole("textbox", { name: "Cadtree home folder address" }),
+    ui.getByRole("textbox", { name: "cAdtree home folder address" }),
     { target: { value: "D:\\Cadtree" } },
   );
   fireEvent.click(ui.getByRole("button", { name: "Save and copy" }));
@@ -369,7 +369,7 @@ test("home-address preference failures remain truthful and the address survives 
       assert.equal(
         (
           ui.getByRole("textbox", {
-            name: "Cadtree home folder address",
+            name: "cAdtree home folder address",
           }) as HTMLInputElement
         ).value,
         "D:\\Session Cadtree",
@@ -402,7 +402,7 @@ test("home identity is rechecked after address entry before saving or completing
     await replacement.readFileText([".cadtree-home.json"]),
   );
   fireEvent.change(
-    ui.getByRole("textbox", { name: "Cadtree home folder address" }),
+    ui.getByRole("textbox", { name: "cAdtree home folder address" }),
     { target: { value: "D:\\Cadtree" } },
   );
   fireEvent.click(ui.getByRole("button", { name: "Complete setup" }));
@@ -431,7 +431,7 @@ test("each way into the folder window first says how to copy the path, and picks
   const ui = render(<App />);
   for (const [button, title] of [
     ["Start my cAdtree home", "Choose your new home folder"],
-    ["Open my cAdtree home", "Open your Cadtree home"],
+    ["Open my cAdtree home", "Open your cAdtree home"],
   ]) {
     fireEvent.click(ui.getByRole("button", { name: button }));
     const prompt = ui.getByRole("dialog", { name: title });
@@ -444,14 +444,14 @@ test("each way into the folder window first says how to copy the path, and picks
   fireEvent.click(ui.getByRole("button", { name: "Switch home" }));
   for (const [button, title] of [
     ["Start a new home", "Choose your new home folder"],
-    ["Add existing home", "Open your Cadtree home"],
+    ["Add existing home", "Open your cAdtree home"],
   ]) {
     fireEvent.click(ui.getByRole("button", { name: button }));
     const prompt = ui.getByRole("dialog", { name: title });
     assert.match(prompt.textContent!, /Copy the folder's path.*Copy as path.*Ctrl\+Shift\+C.*Paste the path/);
     fireEvent.click(within(prompt).getByRole("button", { name: "Cancel" }));
     assert.equal(ui.queryByRole("dialog", { name: title }), null);
-    assert.ok(ui.getByRole("dialog", { name: "Your Cadtree homes" }));
+    assert.ok(ui.getByRole("dialog", { name: "Your cAdtree homes" }));
   }
   fireEvent.click(ui.getByRole("button", { name: "Close dialog" }));
   menu(ui);

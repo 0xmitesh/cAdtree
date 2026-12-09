@@ -26,7 +26,7 @@ async function setUp(page: Page, width: number, clean = false) {
   if (clean) await fixtureStep(page, fixture, "cleanFixtureMain");
   await page.reload();
   await page.getByRole("button", { name: /Return to Synthetic application preview/ }).click();
-  await page.getByRole("textbox", { name: "Cadtree home folder address" }).fill("D:\\Synthetic application");
+  await page.getByRole("textbox", { name: "cAdtree home folder address" }).fill("D:\\Synthetic application");
   await page.getByRole("button", { name: "Complete setup", exact: true }).click();
   const openProject = async () => {
     if (width === 390) await page.getByRole("button", { name: "Browse folders", exact: true }).click();

@@ -42,7 +42,7 @@ export async function completeHomeAddress(
     ui.getByRole("dialog", { name: "Complete home setup" }),
   );
   fireEvent.change(
-    dialog.getByRole("textbox", { name: "Cadtree home folder address" }),
+    dialog.getByRole("textbox", { name: "cAdtree home folder address" }),
     { target: { value: address } },
   );
   fireEvent.click(dialog.getByRole("button", { name: "Complete setup" }));

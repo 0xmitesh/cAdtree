@@ -163,7 +163,7 @@ for (const width of [1366, 390]) {
     await page.getByRole("button", { name: "Choose folder", exact: true }).click();
     await setup
       .getByRole("textbox", {
-        name: "Cadtree home folder address",
+        name: "cAdtree home folder address",
         exact: true,
       })
       .fill("D:\\Cadtree");

@@ -33,7 +33,7 @@ async function start(){const s=await compareApplyRecoverSample();const caseBytes
       await page.goto(pathToFileURL(html).href);
       await page.getByRole('button',{name:'Open my cAdtree home',exact:true}).click();
       await page.getByRole("button", { name: "Choose folder" }).click();
-      await page.getByRole('textbox',{name:'Cadtree home folder address'}).fill('D:\\Cadtree');
+      await page.getByRole('textbox',{name:'cAdtree home folder address'}).fill('D:\\Cadtree');
       await page.getByRole('button',{name:'Complete setup',exact:true}).click();
       await page.getByRole('button',{name:'Open workspace',exact:true}).click();
       await page.getByRole('button',{name:'Open project',exact:true}).click();

@@ -257,7 +257,7 @@ async function findProjectUnsavedWarnings(
 }
 
 /**
- * Inspects an open Cadtree home to determine what will be backed up and whether any ready
+ * Inspects an open cAdtree home to determine what will be backed up and whether any ready
  * project has unsaved changes (D105, D106). Read-only.
  */
 export async function inspectHomeForBackup(
@@ -806,7 +806,7 @@ function checkProjectDriveDivergence(
 }
 
 /**
- * Backs up a whole Cadtree home (saved versions only) incrementally to Google Drive.
+ * Backs up a whole cAdtree home (saved versions only) incrementally to Google Drive.
  * Takes `withProjectWriterLock` per project while re-opening, collecting, and uploading
  * so concurrent local saves cannot tear manifests vs vault objects (M1).
  */
@@ -1103,19 +1103,19 @@ function assertSafeRestorePaths(
 
 function validateHomeIdentityRecord(raw: unknown): HomeIdentity {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    throw new Error("Invalid Cadtree home record in backup.");
+    throw new Error("Invalid cAdtree home record in backup.");
   }
   const r = raw as Record<string, unknown>;
   if (r.schemaVersion !== 1 || r.payloadSha256 !== managementChecksum(r)) {
-    throw new Error("Cadtree home record checksum mismatch in backup.");
+    throw new Error("cAdtree home record checksum mismatch in backup.");
   }
   if (typeof r.homeId !== "string" || typeof r.name !== "string" || typeof r.createdAt !== "string") {
-    throw new Error("Invalid Cadtree home identity fields in backup.");
+    throw new Error("Invalid cAdtree home identity fields in backup.");
   }
   return r as unknown as HomeIdentity;
 }
 
-/** Lists backed-up Cadtree homes under `My Drive / cAdtree Backups`. */
+/** Lists backed-up cAdtree homes under `My Drive / cAdtree Backups`. */
 export async function listDriveHomeBackups(
   drive: DriveAdapter,
   options?: { signal?: AbortSignal },
@@ -1251,7 +1251,7 @@ function checkRestorePathBudget(
 }
 
 /**
- * Restores a backed-up Cadtree home from Google Drive into a new, empty local folder.
+ * Restores a backed-up cAdtree home from Google Drive into a new, empty local folder.
  * Downloads objects into vault staging, verifies every object with `verifyStoredObject`,
  * validates every project with `openExistingVault`, materializes each case's latest saved
  * version into its working folder, and marks the home ready only after all checks pass.
@@ -1280,7 +1280,7 @@ export async function restoreHomeFromDrive(params: {
     await validateDirectoryIsolation(
       params.existingOpenHomeRoot,
       destinationRoot,
-      "Open Cadtree home",
+      "Open cAdtree home",
       "Restore destination",
     );
   }

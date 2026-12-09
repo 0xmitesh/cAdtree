@@ -19,7 +19,6 @@ import { WelcomeGraphPreview } from "./WelcomeGraphPreview";
 import { BROWSER_SUPPORT, folderAccessBlock } from "../utils/folder-access";
 
 const MAX_STARRED_HOMES = 4;
-const COMFORTABLE_STARS = 3;
 
 /** Introduction only. The illustration is not a project or a saved revision. */
 export function HomeWelcome({
@@ -59,8 +58,6 @@ export function HomeWelcome({
   /** The last-used folder itself. Copies of a home share its ID and name, so only the folder identifies it. */
   const starCandidate = homeRows.find((row) => row.lastUsed && row.entry.starredAt === undefined);
   const hasHomes = homeRows.length > 0;
-  /** Fewer than three stars leave the Welcome card short, so the picture moves below both cards instead of leaving a gap. */
-  const compact = starredRows.length < COMFORTABLE_STARS;
   const ids = useId();
   const anchorRef = useRef<HTMLButtonElement>(null);
   /** A star change removes the button that was focused, so focus goes to a control that stays. */
@@ -82,7 +79,7 @@ export function HomeWelcome({
         </div>
       ) : null}
       <section
-        className={`welcome-paths${compact ? " is-compact" : ""}`}
+        className="welcome-paths"
         aria-label="Choose your beginning"
       >
         <article key="return" className="welcome-path welcome-return">
@@ -100,7 +97,7 @@ export function HomeWelcome({
           <p>
             {remembered || hasHomes
               ? "Your projects. Your decisions. The versions that got you here. Pick up where you left off."
-              : "Already use cAdtree? Open your home folder to carry on. New here? Start your first home on the right."}
+              : "Already use cAdtree? Open your home folder to carry on. New here? Choose Start my cAdtree home."}
           </p>
           {remembered ? (
             <>

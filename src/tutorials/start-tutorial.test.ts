@@ -7,7 +7,7 @@ import { normalizeFolderPath } from "../utils/folder-path";
 test("Tutorial 1 has six steps with distinct home creation and path-copy instructions", () => {
   const steps = START_TUTORIAL.steps;
   assert.equal(START_TUTORIAL.id, "start-with-cadtree");
-  assert.deepEqual(steps.map(s => s.title), ["Create or open your Cadtree Home", "Paste the home path", "Create a workspace", "Create a project", "Copy the Main folder path now", "Ready to work"]);
+  assert.deepEqual(steps.map(s => s.title), ["Create or open your cAdtree home", "Paste the home path", "Create a workspace", "Create a project", "Copy the Main folder path now", "Ready to work"]);
   assert.deepEqual(steps.map(s => s.visuals?.length ?? 0), [3, 1, 2, 2, 1, 0]);
   assert.deepEqual(steps[0].visuals?.map(v => v.kind), ["cadtree", "os", "os"]);
   assert.match(steps[0].requirement!, /only in desktop browsers like Chrome and Edge/);

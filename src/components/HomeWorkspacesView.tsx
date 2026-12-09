@@ -24,8 +24,8 @@ export const homeFolderPrompts = {
   },
   open: {
     create: false,
-    title: "Open your Cadtree home",
-    text: "Choose your existing Cadtree home folder.",
+    title: "Open your cAdtree home",
+    text: "Choose your existing cAdtree home folder.",
   },
 };
 
@@ -35,7 +35,7 @@ const statusWord = (entry: HomeWorkspaceEntry) =>
 
 export function HomeWorkspacesView(props: {
   home: HomeState | null;
-  /** Absolute address of the Cadtree home, when known (drives the name hint). */
+  /** Absolute address of the cAdtree home, when known (drives the name hint). */
   homeAddress?: string;
   intro?: boolean;
   remembered: RememberedHome | null;
@@ -196,7 +196,7 @@ export function HomeWorkspacesView(props: {
             <strong>Back up saved versions to your Google Drive</strong>
             <p className="small muted">
               Sign in with a free cAdtree account to back up or restore this
-              Cadtree home. Your computer remains the primary copy.
+              cAdtree home. Your computer remains the primary copy.
             </p>
           </div>
           <button

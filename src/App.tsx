@@ -398,18 +398,18 @@ export default function App({
             if (error instanceof DOMException && error.name === "AbortError")
               throw new Error(
                 create
-                  ? "Folder selection was cancelled. Choose an empty dedicated folder, suggested name Cadtree, to create your Cadtree home."
-                  : "Folder selection was cancelled. Choose your existing Cadtree home folder to continue.",
+                  ? "Folder selection was cancelled. Choose an empty dedicated folder, suggested name Cadtree, to create your cAdtree home."
+                  : "Folder selection was cancelled. Choose your existing cAdtree home folder to continue.",
               );
             throw error;
           }
         }
         if ((await root.requestPermission("readwrite")) !== "granted")
-          throw new FolderAccessError("Read/write folder access was denied. Allow local folder access in your browser site settings, then reconnect your Cadtree home.");
+          throw new FolderAccessError("Read/write folder access was denied. Allow local folder access in your browser site settings, then reconnect your cAdtree home.");
         if (create) {
           if (!isEffectivelyEmpty(await root.listEntries()))
             throw new Error(
-              "Choose an empty dedicated folder, suggested name Cadtree. Use Open Cadtree home for a recognized existing home.",
+              "Choose an empty dedicated folder, suggested name Cadtree. Use Open cAdtree home for a recognized existing home.",
             );
           if (context.current())
             setPendingHome({
@@ -499,7 +499,7 @@ export default function App({
           next.identity.homeId !== selected.next.identity.homeId
         )
           throw new Error(
-            "The Cadtree home changed during setup. Select the intended home again.",
+            "The cAdtree home changed during setup. Select the intended home again.",
           );
         // Retain the published identity for retries; no user files are removed on cancellation.
         if (context.current()) setPendingHome({ ...selected, next });
@@ -520,11 +520,11 @@ export default function App({
       "connect",
       async (context) => {
         if ((await home.root.requestPermission("readwrite")) !== "granted")
-          throw new FolderAccessError("Reconnect the Cadtree home to renew access.");
+          throw new FolderAccessError("Reconnect the cAdtree home to renew access.");
         const next = await openHome(home.root);
         if (next.identity.homeId !== home.identity.homeId)
           throw new Error(
-            "The Cadtree home changed. Open the intended home again.",
+            "The cAdtree home changed. Open the intended home again.",
           );
         const chosen = next.workspaces.find((e) => e.key === entry.key);
         if (context.current()) setHome(next);
@@ -544,7 +544,7 @@ export default function App({
     );
   };
   const addHomeWorkspace = async (name?: string) => {
-    if (!home) throw new Error("Choose a Cadtree home first.");
+    if (!home) throw new Error("Choose a cAdtree home first.");
     // Only await when the prompt is needed: the folder picker below must still start inside the click.
     if (!budgetHomeAddress()) await ensureHomeAddress("home");
     return await perform(
@@ -820,12 +820,12 @@ export default function App({
     await perform(
       "connect",
       async (context) => {
-        if (!home) throw new Error("Open a Cadtree home first.");
+        if (!home) throw new Error("Open a cAdtree home first.");
         if ((await home.root.requestPermission("readwrite")) !== "granted")
-          throw new FolderAccessError("Reconnect the Cadtree home to renew access.");
+          throw new FolderAccessError("Reconnect the cAdtree home to renew access.");
         const discovered = await openHome(home.root);
         if (discovered.identity.homeId !== home.identity.homeId)
-          throw new Error("The Cadtree home changed. Reopen it.");
+          throw new Error("The cAdtree home changed. Reopen it.");
         const chosen = discovered.workspaces.find(
           (item) => item.key === homeWorkspace.key,
         );
@@ -926,7 +926,7 @@ export default function App({
       setAddressPrompt(entry);
     });
     if (!saved)
-      throw new Error("Nothing was created. cAdtree needs your Cadtree home address to keep paths within Windows' limit.");
+      throw new Error("Nothing was created. cAdtree needs your cAdtree home address to keep paths within Windows' limit.");
   };
   const saveHomeAddressFromPrompt = async (path: string) => {
     if (!home || !addressPrompt) return;

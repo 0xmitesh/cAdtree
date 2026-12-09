@@ -98,7 +98,7 @@ test("cancelled home folder selection shows one red warning and leaves the welco
   const alert = ui.getByRole("alert");
   assert.equal(ui.getAllByRole("alert").length, 1);
   assert.ok(alert.classList.contains("error"));
-  assert.equal(alert.textContent, "Folder selection was cancelled. Choose an empty dedicated folder, suggested name Cadtree, to create your Cadtree home.");
+  assert.equal(alert.textContent, "Folder selection was cancelled. Choose an empty dedicated folder, suggested name Cadtree, to create your cAdtree home.");
   assert.ok(alert.closest(".app-status-feedback"));
   assert.equal(ui.queryByRole("dialog"), null);
   assert.equal((ui.getByRole("button", { name: "Start my cAdtree home" }) as HTMLButtonElement).disabled, false);
@@ -106,7 +106,7 @@ test("cancelled home folder selection shows one red warning and leaves the welco
   assert.equal(ui.queryByRole("alert"), null);
   fireEvent.click(ui.getByRole("button", { name: "Open my cAdtree home" }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
-  await waitFor(() => assert.match(ui.getByRole("alert").textContent!, /Choose your existing Cadtree home folder/));
+  await waitFor(() => assert.match(ui.getByRole("alert").textContent!, /Choose your existing cAdtree home folder/));
   assert.equal(ui.getAllByRole("alert").length, 1);
 });
 
@@ -122,7 +122,7 @@ test("rejecting a populated new-home folder shows one warning and retry clears i
   await waitFor(() => assert.equal(ui.getAllByRole("alert").length, 1));
   await idle(ui);
   assert.equal(ui.getAllByRole("alert").length, 1);
-  assert.equal(ui.getByRole("alert").textContent, "Choose an empty dedicated folder, suggested name Cadtree. Use Open Cadtree home for a recognized existing home.");
+  assert.equal(ui.getByRole("alert").textContent, "Choose an empty dedicated folder, suggested name Cadtree. Use Open cAdtree home for a recognized existing home.");
   assert.equal(ui.getAllByText(/Choose an empty dedicated folder/).length, 1);
   assert.equal(await occupied.readFileText(["Keep.SLDPRT"]), "unchanged CAD bytes");
   assert.equal((await occupied.listEntries()).length, 1);

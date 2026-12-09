@@ -59,7 +59,7 @@ test("signing in is optional: a signed-out visitor creates a home with no sign-i
   await expect(addressDialog).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Account" })).toHaveCount(0);
   await addressDialog
-    .getByLabel("Cadtree home folder address")
+    .getByLabel("cAdtree home folder address")
     .fill("D:\\EngineerA\\Cadtree");
   await addressDialog
     .getByRole("button", { name: "Complete setup" })

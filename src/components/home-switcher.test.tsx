@@ -21,7 +21,7 @@ let chosen: InMemoryFileSystemAdapter;
 Object.assign(window, { showDirectoryPicker: async () => nativeDirectory(chosen) });
 
 const idle = (ui: RenderResult) => waitFor(() => assert.equal(appBusy(ui), false));
-const switcher = (ui: RenderResult) => within(ui.getByRole("dialog", { name: "Your Cadtree homes" }));
+const switcher = (ui: RenderResult) => within(ui.getByRole("dialog", { name: "Your cAdtree homes" }));
 async function showHomes(ui: RenderResult) {
   fireEvent.click(ui.getByRole("button", { name: "Switch home" }));
   await waitFor(() => assert.ok(!switcher(ui).queryByRole("status")));

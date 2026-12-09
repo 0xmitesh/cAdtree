@@ -7,7 +7,7 @@
 <text x="60" y="80" font-size="19" letter-spacing="1">ORIGINAL FOLDER</text><text x="685" y="80" font-size="19" letter-spacing="1">MANAGED PROJECT</text>
 <text x="60" y="130" font-size="28" font-weight="700">Bracket Assembly</text>
 <text x="60" y="182" font-size="22">Bracket.SLDPRT</text><text x="60" y="219" font-size="22">Mount.SLDPRT</text><text x="60" y="256" font-size="22">BracketAssembly.SLDASM</text><text x="60" y="332" font-size="23" font-weight="700">Unchanged; no synchronization</text>
-<text x="685" y="126" font-size="23">Cadtree Home / Client A</text><text x="710" y="168" font-size="26" font-weight="700">Bracket Assembly</text>
+<text x="685" y="126" font-size="23">cAdtree home / Client A</text><text x="710" y="168" font-size="26" font-weight="700">Bracket Assembly</text>
 <path d="M699 186V322M699 225H721M699 311H721" fill="none" stroke="#9aada0" stroke-width="2"/>
 <rect x="729" y="192" width="410" height="75" rx="6" fill="#e8f0e8"/><text x="746" y="222" font-size="25" font-weight="700">working/main</text><text x="746" y="251" font-size="21">Your files: work here now</text>
 <text x="737" y="316" font-size="24" font-weight="700">vault</text><text x="737" y="350" font-size="21">Saved history: no versions yet</text>

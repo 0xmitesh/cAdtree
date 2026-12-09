@@ -387,7 +387,7 @@ export function useDriveBackup({
       }
       if (!isEffectivelyEmpty(await adapter.listEntries())) {
         throw new Error(
-          `Folder "${adapter.name}" is not empty. Choose a new empty folder for the restored Cadtree home.`,
+          `Folder "${adapter.name}" is not empty. Choose a new empty folder for the restored cAdtree home.`,
         );
       }
       setRestoreFolder(adapter);

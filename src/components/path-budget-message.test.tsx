@@ -16,7 +16,7 @@ const win = { requiredLength: 247, excess: 7, worstPath: "C:\\Cadtree\\Client\\p
 test("block sentence names the numbers, the name to shorten and a Windows example", () => {
   assert.equal(
     pathBudgetBlockSentence(win),
-    "This location would need a 247-character path; the limit is 240. Shorten the project name by 7 characters, or move your Cadtree home closer to the drive (e.g. C:\\Cadtree).",
+    "This location would need a 247-character path; the limit is 240. Shorten the project name by 7 characters, or move your cAdtree home closer to the drive (e.g. C:\\Cadtree).",
   );
   assert.match(pathBudgetBlockSentence({ ...win, shorten: "case" }), /Shorten the design case name by 7/);
   assert.match(pathBudgetBlockSentence({ ...win, shorten: "workspace" }), /Shorten the workspace name by 7/);
@@ -26,14 +26,14 @@ test("block message adds the measured path on its own line and the Home options 
   const lines = pathBudgetBlockMessage(win).split("\n");
   assert.equal(lines.length, 3);
   assert.equal(lines[1], win.worstPath);
-  assert.equal(lines[2], "If your Cadtree home has moved, update its address in Home options.");
+  assert.equal(lines[2], "If your cAdtree home has moved, update its address in Home options.");
 });
 
 test("a POSIX address gets a POSIX example and the Windows note", () => {
   const posix = { requiredLength: 250, excess: 10, worstPath: "/Users/me/Cadtree/W/projects/P/vault/x.crswap", shorten: "workspace" as const };
   assert.equal(
     pathBudgetBlockSentence(posix),
-    "This location would need a 250-character path; the limit is 240. Shorten the workspace name by 10 characters, or move your Cadtree home closer to the drive (e.g. /Users/<you>/Cadtree). Windows can't open longer paths.",
+    "This location would need a 250-character path; the limit is 240. Shorten the workspace name by 10 characters, or move your cAdtree home closer to the drive (e.g. /Users/<you>/Cadtree). Windows can't open longer paths.",
   );
   assert.ok(!pathBudgetBlockSentence(win).includes("Windows can't open longer paths."));
 });

@@ -41,9 +41,9 @@ export const START_TUTORIAL: TutorialDefinition = {
   steps: [
     {
       id: "create-connect-home",
-      title: "Create or open your Cadtree Home",
+      title: "Create or open your cAdtree home",
       requirement: `${BROWSER_SUPPORT} Safari and Firefox do not work.`,
-      summary: "Cadtree Home is one folder on your computer that holds your workspaces and projects. Read this before you click: you copy the folder's path in the window that opens, before you select the folder.",
+      summary: "cAdtree home is one folder on your computer that holds your workspaces and projects. Read this before you click: you copy the folder's path in the window that opens, before you select the folder.",
       points: [
         "Click Start my cAdtree home for a new home, or Open my cAdtree home for one you already have.",
         "cAdtree first says what to do in the folder window. Click Choose folder to open it.",
@@ -86,7 +86,7 @@ export const START_TUTORIAL: TutorialDefinition = {
       visuals: [
         {
           src: "/tutorials/start-with-cadtree/step-2-complete-home-setup.png",
-          alt: "Complete home setup dialog with C:\\Users\\you\\Documents\\Cadtree in Cadtree home folder address and Complete setup highlighted",
+          alt: "Complete home setup dialog with C:\\Users\\you\\Documents\\Cadtree in cAdtree home folder address and Complete setup highlighted",
           caption: "Paste the folder path and click Complete setup.",
           kind: "cadtree",
         },
@@ -97,7 +97,7 @@ export const START_TUTORIAL: TutorialDefinition = {
       title: "Create a workspace",
       summary: "A workspace groups related projects, for example by client, product or app.",
       points: [
-        "cAdtree creates the workspace folder inside Cadtree Home for you.",
+        "cAdtree creates the workspace folder inside cAdtree home for you.",
       ],
       visuals: [
         {
@@ -164,13 +164,13 @@ export const START_TUTORIAL: TutorialDefinition = {
       ],
       hierarchy: [
         {
-          label: "Cadtree Home",
+          label: "cAdtree home",
           detail: "C:\\Users\\you\\Documents\\Cadtree",
           depth: 0,
         },
         {
           label: "My Workspace",
-          detail: "Workspace folder inside Cadtree Home",
+          detail: "Workspace folder inside cAdtree home",
           depth: 1,
         },
         {

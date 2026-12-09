@@ -29,7 +29,7 @@ test("required home address and compact Home options support cancel, keyboard ac
   await page.getByRole("button", { name: "Choose folder" }).click();
   const setup = page.getByRole("dialog", { name: "Complete home setup" });
   const address = setup.getByRole("textbox", {
-    name: "Cadtree home folder address",
+    name: "cAdtree home folder address",
   });
   await expect(setup).toBeVisible();
   await expect(address).toBeFocused();

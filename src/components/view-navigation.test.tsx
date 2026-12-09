@@ -72,7 +72,7 @@ test("Logo is an intro button; main-view Back/Forward preserves current project,
   assert.equal(inventorySignature(await readVerifiedInventory(sample.home)),signature);assert.equal(picks,0);
 });
 
-test("Cadtree home is a hierarchy toggle, not a second workspace-list command", async()=>{
+test("cAdtree home is a hierarchy toggle, not a second workspace-list command", async()=>{
   const {ui,nav}=await openSample();
   const workspace=ui.getByRole('treeitem',{name:'Tutorial Workspace'});
   fireEvent.click(workspace);

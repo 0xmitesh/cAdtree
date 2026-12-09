@@ -7,7 +7,7 @@ export const BRING_EXISTING_WORK_TUTORIAL: TutorialDefinition = {
     {
       id: "create-or-import",
       title: "Create or import?",
-      summary: "Create starts new work. Import copies existing work into your Cadtree Home.",
+      summary: "Create starts new work. Import copies existing work into your cAdtree home.",
       points: [
         "Import existing workspace is for a workspace that cAdtree already made.",
         "For an ordinary folder of files, open a workspace and choose Import existing project.",
@@ -26,7 +26,7 @@ export const BRING_EXISTING_WORK_TUTORIAL: TutorialDefinition = {
       title: "Import an existing workspace",
       summary: "In My workspaces, open Home options and choose Import existing workspace.",
       points: [
-        "Select the workspace folder itself, not its parent or a Cadtree Home.",
+        "Select the workspace folder itself, not its parent or a cAdtree home.",
         "When the copy is ready, the workspace opens.",
       ],
       visuals: [
@@ -53,7 +53,7 @@ export const BRING_EXISTING_WORK_TUTORIAL: TutorialDefinition = {
     {
       id: "workspace-copy",
       title: "What happens to the workspace?",
-      summary: "cAdtree makes a checked copy inside Cadtree Home. The original stays unchanged.",
+      summary: "cAdtree makes a checked copy inside cAdtree home. The original stays unchanged.",
       points: [
         "The copy includes projects, saved versions and unsaved changes.",
         "Work only in the copy. The two are not kept in step.",
@@ -61,7 +61,7 @@ export const BRING_EXISTING_WORK_TUTORIAL: TutorialDefinition = {
       visuals: [
         {
           src: "/tutorials/bring-existing-work/step-3-workspace-copy.svg",
-          alt: "Existing Client A cAdtree workspace stays at Documents/Engineering/Client A. A verified independent copy is registered inside Cadtree Home, including projects, history and working edits.",
+          alt: "Existing Client A cAdtree workspace stays at Documents/Engineering/Client A. A verified independent copy is registered inside cAdtree home, including projects, history and working edits.",
           caption: "Import copies and checks the workspace; it does not move the original.",
           kind: "concept",
         },
@@ -108,7 +108,7 @@ export const BRING_EXISTING_WORK_TUTORIAL: TutorialDefinition = {
       visuals: [
         {
           src: "/tutorials/bring-existing-work/step-5-managed-files.svg",
-          alt: "The original Bracket Assembly folder stays unchanged. The new project inside Cadtree Home contains working/main for editing and a separate vault for saved versions.",
+          alt: "The original Bracket Assembly folder stays unchanged. The new project inside cAdtree home contains working/main for editing and a separate vault for saved versions.",
           caption: "Work in working/main. The original is a separate copy.",
           kind: "concept",
         },
