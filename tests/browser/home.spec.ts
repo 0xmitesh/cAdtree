@@ -225,6 +225,7 @@ test("Cadtree home: create, import, capture, switch, reopen and rediscover in Ch
   await page
     .getByRole("button", { name: "Add existing home", exact: true })
     .click();
+  await page.getByRole("button", { name: "Choose folder" }).click();
   await expect(
     page.getByRole("button", { name: "Open workspace", exact: true }),
   ).toHaveCount(3);

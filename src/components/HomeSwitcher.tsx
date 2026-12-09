@@ -1,7 +1,10 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { FolderOpen, Plus } from "lucide-react";
 import type { HomeRow, HomeStatus } from "../app/useHomes";
 import type { KnownHome } from "../engine/idb-store";
+import { folderAccessBlock } from "../utils/folder-access";
+import { ChooseFolderPrompt } from "./ChooseFolderPrompt";
+import { homeFolderPrompts } from "./HomeWorkspacesView";
 import { Modal, Notice } from "./ui";
 
 const words: Record<HomeStatus, string> = {
@@ -50,76 +53,94 @@ export function HomeSwitcher({
   onClose: () => void;
 }) {
   const id = useId();
+  const [adding, setAdding] = useState<keyof typeof homeFolderPrompts | null>(null);
+  // A browser that cannot open folders says so at once, without the instructions first.
+  const add = (kind: keyof typeof homeFolderPrompts) => {
+    if (folderAccessBlock()) onAdd(homeFolderPrompts[kind].create);
+    else setAdding(kind);
+  };
   return (
-    <Modal title="Your Cadtree homes" busy={busy} onClose={onClose}>
-      {message ? <Notice type={message.type}>{message.text}</Notice> : null}
-      {rows === null ? (
-        <p role="status">Looking for your homes...</p>
-      ) : !rows.length ? (
-        <p>No homes are remembered in this browser.</p>
-      ) : (
-        <ul className="home-list">
-          {rows.map((row, index) => {
-            const { entry, address, status, connected } = row;
-            const open = connected && atHome;
-            const where = `${id}-${index}`;
-            return (
-              <li key={entry.key} aria-current={open ? "true" : undefined}>
-                <div className="home-list-copy">
-                  <h3>
-                    <span>{entry.name}</span>
-                    <span className={`home-state ${connected ? "open" : status}`}>
-                      {connected ? "Open now" : words[status]}
-                    </span>
-                  </h3>
-                  <p className="home-list-address" id={where}>
-                    {address || `Folder "${entry.rootHandle.name}" (address not saved yet)`}
-                  </p>
-                  {!connected && help[status] ? <p>{help[status]}</p> : null}
-                </div>
-                {!open ? (
-                  <div className="home-list-actions">
-                    <button
-                      className="button secondary"
-                      disabled={busy}
-                      aria-label={`${connected ? "Open" : action[status]} ${entry.name}`}
-                      aria-describedby={where}
-                      onClick={() => onOpen(entry)}
-                    >
-                      <FolderOpen size={15} aria-hidden="true" />
-                      {connected ? "Open" : action[status]}
-                    </button>
-                    {!connected ? (
-                      <button
-                        className="text-button"
-                        disabled={busy}
-                        aria-label={`Forget ${entry.name}`}
-                        aria-describedby={where}
-                        onClick={() => onForget(row)}
-                      >
-                        Forget
-                      </button>
-                    ) : null}
+    <>
+      <Modal title="Your Cadtree homes" busy={busy} onClose={onClose}>
+        {message ? <Notice type={message.type}>{message.text}</Notice> : null}
+        {rows === null ? (
+          <p role="status">Looking for your homes...</p>
+        ) : !rows.length ? (
+          <p>No homes are remembered in this browser.</p>
+        ) : (
+          <ul className="home-list">
+            {rows.map((row, index) => {
+              const { entry, address, status, connected } = row;
+              const open = connected && atHome;
+              const where = `${id}-${index}`;
+              return (
+                <li key={entry.key} aria-current={open ? "true" : undefined}>
+                  <div className="home-list-copy">
+                    <h3>
+                      <span>{entry.name}</span>
+                      <span className={`home-state ${connected ? "open" : status}`}>
+                        {connected ? "Open now" : words[status]}
+                      </span>
+                    </h3>
+                    <p className="home-list-address" id={where}>
+                      {address || `Folder "${entry.rootHandle.name}" (address not saved yet)`}
+                    </p>
+                    {!connected && help[status] ? <p>{help[status]}</p> : null}
                   </div>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <p className="home-list-note">
-        Forget only removes a home from this list. Its folder and files stay on your computer.
-      </p>
-      <div className="modal-actions home-list-add">
-        <button className="button secondary" disabled={busy} onClick={() => onAdd(true)}>
-          <Plus size={15} aria-hidden="true" />
-          Start a new home
-        </button>
-        <button className="button primary" disabled={busy} onClick={() => onAdd(false)}>
-          <FolderOpen size={15} aria-hidden="true" />
-          Add existing home
-        </button>
-      </div>
-    </Modal>
+                  {!open ? (
+                    <div className="home-list-actions">
+                      <button
+                        className="button secondary"
+                        disabled={busy}
+                        aria-label={`${connected ? "Open" : action[status]} ${entry.name}`}
+                        aria-describedby={where}
+                        onClick={() => onOpen(entry)}
+                      >
+                        <FolderOpen size={15} aria-hidden="true" />
+                        {connected ? "Open" : action[status]}
+                      </button>
+                      {!connected ? (
+                        <button
+                          className="text-button"
+                          disabled={busy}
+                          aria-label={`Forget ${entry.name}`}
+                          aria-describedby={where}
+                          onClick={() => onForget(row)}
+                        >
+                          Forget
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <p className="home-list-note">
+          Forget only removes a home from this list. Its folder and files stay on your computer.
+        </p>
+        <div className="modal-actions home-list-add">
+          <button className="button secondary" disabled={busy} onClick={() => add("start")}>
+            <Plus size={15} aria-hidden="true" />
+            Start a new home
+          </button>
+          <button className="button primary" disabled={busy} onClick={() => add("open")}>
+            <FolderOpen size={15} aria-hidden="true" />
+            Add existing home
+          </button>
+        </div>
+      </Modal>
+      {/* Over the list, so Cancel returns to it and keeps the keyboard where it was. */}
+      {adding ? (
+        <ChooseFolderPrompt
+          title={homeFolderPrompts[adding].title}
+          onCancel={() => setAdding(null)}
+          onChoose={() => onAdd(homeFolderPrompts[adding].create)}
+        >
+          <p>{homeFolderPrompts[adding].text}</p>
+        </ChooseFolderPrompt>
+      ) : null}
+    </>
   );
 }

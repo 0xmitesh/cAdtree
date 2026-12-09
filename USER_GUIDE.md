@@ -128,7 +128,7 @@ Choose **Switch home** beside **Create workspace**, or **See all my homes** on t
 - **Cannot read:** the folder is there, but its home record is missing or damaged. cAdtree changes nothing. Restore the record, for example from a backup, then choose **Try again**.
 - **Different home:** the folder now holds another home. To use that one, choose **Add existing home** and select the folder; it replaces this entry.
 
-**Add existing home** adds a home you already have. **Start a new home** sets one up in an empty folder. Adding a folder that is already listed does not list it twice. A copy of a home is a different folder, so it is listed separately with its own address.
+**Add existing home** adds a home you already have. **Start a new home** sets one up in an empty folder. Both first say what to do in the folder window; choose **Choose folder** to open it, or **Cancel** to go back to the list. Copy the folder's path there (on Windows, right-click the folder and choose **Copy as path**, or press Ctrl+Shift+C) and paste it if cAdtree asks for the address. Adding a folder that is already listed does not list it twice. A copy of a home is a different folder, so it is listed separately with its own address.
 
 **Forget** only removes a home from this list. It never changes, moves or deletes anything in the folder, and you can add the home again at any time. You cannot forget the home you have open.
 

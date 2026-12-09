@@ -47,6 +47,7 @@ async function addAll(ui: RenderResult, disks: InMemoryFileSystemAdapter[]) {
     if (index) {
       await showHomes(ui);
       fireEvent.click(switcher(ui).getByRole("button", { name: "Add existing home" }));
+      fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
     } else {
       fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
       fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
@@ -74,6 +75,7 @@ test("added homes stay listed, switch without choosing a folder again, and a fol
   chosen = second;
   await showHomes(ui);
   fireEvent.click(switcher(ui).getByRole("button", { name: "Add existing home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await onHome(ui, "Second");
   await waitFor(() => assert.match(ui.container.textContent!, /already in your list of homes/));
   assert.equal((await listRememberedHomes()).length, 2);
@@ -199,6 +201,7 @@ test("switching away from a project keeps its typed note, and a copy of the home
   chosen = copy;
   await showHomes(ui);
   fireEvent.click(switcher(ui).getByRole("button", { name: "Add existing home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, "E:\\Copy");
   await idle(ui);
   await openProject();

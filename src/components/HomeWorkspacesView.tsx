@@ -14,7 +14,8 @@ import { HomeWelcome } from "./HomeWelcome";
 import { ChooseFolderPrompt } from "./ChooseFolderPrompt";
 import { folderAccessBlock } from "../utils/folder-access";
 
-const homeFolderPrompts = {
+/** What to say before the folder window opens, here and in the home list. */
+export const homeFolderPrompts = {
   start: {
     create: true,
     title: "Choose your new home folder",

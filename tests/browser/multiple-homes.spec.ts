@@ -72,6 +72,7 @@ async function twoHomes(page: Page) {
   await switcher(page)
     .getByRole("button", { name: "Start a new home", exact: true })
     .click();
+  await page.getByRole("button", { name: "Choose folder" }).click();
   await finishSetup(page, "E:\\Personal\\Making\\Hobby Designs");
   await createWorkspace(page, "Garden Robot");
 }
@@ -139,12 +140,33 @@ for (const width of [1366, 390]) {
     await expect(
       page.getByRole("button", { name: "Switch home", exact: true }),
     ).toBeFocused();
+    // The folder instructions open over the list; Escape returns to it, with focus kept.
+    for (const [button, title] of [
+      ["Start a new home", "Choose your new home folder"],
+      ["Add existing home", "Open your Cadtree home"],
+    ]) {
+      await openSwitcher(page);
+      const from = switcher(page).getByRole("button", { name: button, exact: true });
+      await from.click();
+      const prompt = page.getByRole("dialog", { name: title });
+      await expect(prompt).toContainText("Copy as path");
+      expect(await noSidewaysScroll(page)).toBe(true);
+      await page.screenshot({
+        path: `artifacts/screenshots/homes-prompt-${button.split(" ")[0].toLowerCase()}-${width}.png`,
+      });
+      await page.keyboard.press("Escape");
+      await expect(prompt).toHaveCount(0);
+      await expect(from).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(switcher(page)).toHaveCount(0);
+    }
     // Adding a folder that is already listed does not list it twice.
     await pickNext(page, "Hobby Designs");
     await openSwitcher(page);
     await switcher(page)
       .getByRole("button", { name: "Add existing home", exact: true })
       .click();
+    await page.getByRole("button", { name: "Choose folder" }).click();
     await expect(workspaceHeading(page, "Garden Robot")).toBeVisible();
     await expect(
       page.getByText("is already in your list of homes"),
@@ -304,6 +326,7 @@ test("every action in the desktop list shares the same edges", async ({
         .click();
     } else
       await page.getByRole("button", { name: "Start my Cadtree home" }).click();
+    await page.getByRole("button", { name: "Choose folder" }).click();
     await finishSetup(page, `D:\\${name}`);
   }
   await page.evaluate(async () => {

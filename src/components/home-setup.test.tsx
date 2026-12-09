@@ -59,6 +59,7 @@ const menu = (ui: ReturnType<typeof render>) =>
 const chooseHome = async (ui: ReturnType<typeof render>) => {
   fireEvent.click(ui.getByRole("button", { name: "Switch home" }));
   fireEvent.click(ui.getByRole("button", { name: "Add existing home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
 };
 const ready = (ui: ReturnType<typeof render>) =>
   waitFor(() =>
@@ -440,6 +441,19 @@ test("each way into the folder window first says how to copy the path, and picks
   }
   assert.equal(picks, 0);
   await openTestHome(ui, home);
+  fireEvent.click(ui.getByRole("button", { name: "Switch home" }));
+  for (const [button, title] of [
+    ["Start a new home", "Choose your new home folder"],
+    ["Add existing home", "Open your Cadtree home"],
+  ]) {
+    fireEvent.click(ui.getByRole("button", { name: button }));
+    const prompt = ui.getByRole("dialog", { name: title });
+    assert.match(prompt.textContent!, /Copy the folder's path.*Copy as path.*Ctrl\+Shift\+C.*Paste the path/);
+    fireEvent.click(within(prompt).getByRole("button", { name: "Cancel" }));
+    assert.equal(ui.queryByRole("dialog", { name: title }), null);
+    assert.ok(ui.getByRole("dialog", { name: "Your Cadtree homes" }));
+  }
+  fireEvent.click(ui.getByRole("button", { name: "Close dialog" }));
   menu(ui);
   fireEvent.click(ui.getByRole("button", { name: "Import existing workspace" }));
   assert.match(
