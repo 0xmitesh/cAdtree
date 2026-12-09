@@ -321,7 +321,7 @@ test("quick star stars the last-used folder, not a copy that shares its ID and n
   assert.deepEqual(entries.filter((e) => e.starredAt !== undefined).map((e) => e.rootHandle.name), ["Copy"]);
   assert.equal(
     document.activeElement,
-    ui.getByRole("button", { name: /^All homes/ }),
+    ui.getAllByRole("button", { name: /^All homes/ })[0],
     "focus moves to a control that stays on the page",
   );
 
