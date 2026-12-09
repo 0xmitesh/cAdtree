@@ -122,7 +122,7 @@ h3 {
   flex-shrink: 0;
   position: fixed;
   inset: 0 auto 0 0;
-  padding: 30px 18px 22px;
+  padding: 22px 18px 18px;
   display: flex;
   flex-direction: column;
   z-index: 10;
@@ -150,7 +150,7 @@ h3 {
 .rail-caption {
   font-size: 12px;
   letter-spacing: 1.25px;
-  margin: 12px 7px 38px;
+  margin: 10px 7px 18px;
   color: #99ada8;
 }
 .navigation-rail nav {
@@ -214,6 +214,7 @@ h3 {
 }
 .rail-account {
   margin-top: auto;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 13px;
@@ -222,7 +223,7 @@ h3 {
   text-align: left;
   border: 0;
   border-radius: 6px;
-  padding: 12px;
+  padding: 10px 12px;
   font-size: 13px;
   min-width: 0;
 }
@@ -2311,14 +2312,13 @@ input::placeholder {
 .navigation-rail {
   overflow: hidden;
 }
-.navigation-rail > nav,
 .navigation-rail > .wordmark,
 .navigation-rail > .rail-caption,
 .rail-bottom {
   flex-shrink: 0;
 }
 .navigation-rail > .rail-caption {
-  margin-bottom: 24px;
+  margin-bottom: 18px;
 }
 /*
  * In the rail, only the folder rows scroll: the heading, Show hidden cases and its
@@ -2328,7 +2328,7 @@ input::placeholder {
   min-height: 0;
   overflow: hidden;
   flex: 1;
-  margin-top: 22px;
+  margin-top: 14px;
   display: flex;
   flex-direction: column;
 }
@@ -2453,7 +2453,7 @@ input::placeholder {
   display: none;
 }
 .rail-bottom {
-  padding-top: 18px;
+  padding-top: 14px;
 }
 .mobile-workspace-tree {
   background: #202d31;
@@ -2486,6 +2486,9 @@ input::placeholder {
 .navigation-rail > .rail-navigation {
   flex: 1;
   min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #526465 transparent;
   gap: 0;
 }
 .rail-navigation > button {
@@ -2500,8 +2503,8 @@ input::placeholder {
   flex-direction: column;
   gap: 5px;
   flex: 0 0 auto;
-  margin-top: 16px;
-  padding-top: 14px;
+  margin-top: 10px;
+  padding-top: 12px;
   border-top: 1px solid transparent;
 }
 .project-navigation.has-project {
@@ -2512,7 +2515,6 @@ input::placeholder {
 }
 @media (max-width: 960px) {
   .navigation-rail > .rail-navigation {
-    flex: 0 0 auto;
     gap: 5px;
   }
   .project-navigation {
@@ -2528,6 +2530,25 @@ input::placeholder {
     margin-top: 16px;
     padding-top: 14px;
     border-top: 1px solid #38474a;
+  }
+}
+
+/* Short desktop windows: tighten the rail so Settings and a whole Explorer row stay visible. */
+@media (min-width: 961px) and (max-height: 640px) {
+  .navigation-rail > .wordmark {
+    margin-bottom: 14px;
+  }
+  .navigation-rail > .rail-caption {
+    display: none;
+  }
+  .navigation-rail nav > button,
+  .navigation-rail .project-navigation > button,
+  .rail-account {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .rail-bottom {
+    padding-top: 8px;
   }
 }
 

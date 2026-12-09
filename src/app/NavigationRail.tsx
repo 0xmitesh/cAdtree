@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import {
   FolderOpen,
   BookOpen,
@@ -63,6 +64,14 @@ export function NavigationRail({
   onBrowseFolders,
   onLearn,
 }: NavigationRailProps) {
+  const navRef = useRef<HTMLElement>(null);
+  const hasProject = vaultState !== null;
+  // On very short windows the rail scrolls: keep the current page's button in view.
+  useEffect(() => {
+    navRef.current
+      ?.querySelector<HTMLElement>('[aria-current="page"]')
+      ?.scrollIntoView?.({ block: "nearest" });
+  }, [activeTab, homeView, introView, hasProject]);
   return (
     <aside className="navigation-rail">
       <button
@@ -94,7 +103,7 @@ export function NavigationRail({
         </span>
       </button>
       <p className="rail-caption">CREATE. ADAPT. DEFINE.</p>
-      <nav aria-label="Primary navigation" className="rail-navigation">
+      <nav ref={navRef} aria-label="Primary navigation" className="rail-navigation">
         <button
           aria-label="My workspaces"
           disabled={busy}
