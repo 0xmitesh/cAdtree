@@ -79,7 +79,7 @@ export const START_TUTORIAL: TutorialDefinition = {
       points: [
         "Windows may add quotation marks around the path. Paste it as it is; cAdtree removes them.",
         "Example: C:\Users\you\Documents\Cadtree. Use the path of your own folder.",
-        "Did not copy it? Open How to copy and use a folder address in the same window.",
+        "Did not copy it? How to copy and use a folder address, in the same window, explains how.",
       ],
       note: "The browser can use the folder you select but cannot read or check its full path. cAdtree uses what you paste when its buttons copy a path, such as Copy home path.",
       visuals: [
