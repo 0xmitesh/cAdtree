@@ -137,6 +137,7 @@ let count = 0;
       },
       async openHome(label = 'Open my Cadtree home') {
         await ui.button(label).click();
+        await ui.button('Choose folder').click();
         await page.getByRole('textbox', { name: 'Cadtree home folder address' }).fill('C:\\Users\\you\\Documents\\Cadtree');
         await ui.button('Complete setup').click();
         await ui.idle();
@@ -189,6 +190,7 @@ let count = 0;
       await ui.mark(start);
       await ui.shot('start-with-cadtree/step-2-start-home', page.locator('main .panel, main section').filter({ has: start }).last());
       await start.click();
+      await ui.button('Choose folder').click();
       const setup = ui.dialog('Complete home setup');
       await setup.getByRole('textbox', { name: 'Cadtree home folder address' }).fill('C:\\Users\\you\\Documents\\Cadtree');
       await ui.mark(ui.button('Complete setup', setup));

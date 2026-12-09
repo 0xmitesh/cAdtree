@@ -46,6 +46,7 @@ export const START_TUTORIAL: TutorialDefinition = {
       summary: "Cadtree Home is one folder on your computer that holds your workspaces and projects. Read this before you click: you copy the folder's path in the window that opens, before you select the folder.",
       points: [
         "Click Start my Cadtree home for a new home, or Open my Cadtree home for one you already have.",
+        "cAdtree first says what to do in the folder window. Click Choose folder to open it.",
         "In the window that opens, create or select the folder. For a new home, make an empty folder named Cadtree in Documents.",
         "Right-click the folder and copy its path. Windows: Copy as path, or Ctrl+Shift+C.",
         "Then select the folder. Paste the address when cAdtree asks for it.",
@@ -78,14 +79,14 @@ export const START_TUTORIAL: TutorialDefinition = {
       summary: "When cAdtree asks you to complete home setup, paste the path you copied.",
       points: [
         "Windows may add quotation marks around the path. Paste it as it is; cAdtree removes them.",
-        "Example: C:\Users\you\Documents\Cadtree. Use the path of your own folder.",
+        "Example: C:\\Users\\you\\Documents\\Cadtree. Use the path of your own folder.",
         "Did not copy it? How to copy and use a folder address, in the same window, explains how.",
       ],
       note: "The browser can use the folder you select but cannot read or check its full path. cAdtree uses what you paste when its buttons copy a path, such as Copy home path.",
       visuals: [
         {
           src: "/tutorials/start-with-cadtree/step-2-complete-home-setup.png",
-          alt: "Complete home setup dialog with C:\Users\you\Documents\Cadtree in Cadtree home folder address and Complete setup highlighted",
+          alt: "Complete home setup dialog with C:\\Users\\you\\Documents\\Cadtree in Cadtree home folder address and Complete setup highlighted",
           caption: "Paste the folder path and click Complete setup.",
           kind: "cadtree",
         },
