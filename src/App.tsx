@@ -16,7 +16,10 @@ import {
   bindWorkspacePathToRoot,
 } from "./engine/idb-store";
 import type { AuthAdapter } from "./auth/firebase-auth";
+import type { DriveAdapter } from "./backup/drive-adapter";
+import type { DriveAuthAdapter } from "./backup/google-drive-auth";
 import { accountLabel } from "./components/AccountControls";
+import { DriveBackupModal } from "./components/DriveBackupModal";
 import {
   resolveWorkingFilePath,
   resolveWorkingFolderPath,
@@ -80,6 +83,7 @@ import { useOperation } from "./app/useOperation";
 import { useReferenceActions } from "./app/useReferenceActions";
 import { useReviewActions } from "./app/useReviewActions";
 import { useHomes } from "./app/useHomes";
+import { useDriveBackup } from "./app/useDriveBackup";
 import { HomeSwitcher } from "./components/HomeSwitcher";
 import type {
   ActiveTab,
@@ -95,7 +99,15 @@ import {
   renamedNotice,
 } from "./app/project-lookup";
 
-export default function App({ auth }: { auth?: AuthAdapter } = {}) {
+export default function App({
+  auth,
+  driveAuth,
+  driveAdapter,
+}: {
+  auth?: AuthAdapter;
+  driveAuth?: DriveAuthAdapter;
+  driveAdapter?: DriveAdapter;
+} = {}) {
   const sidebar = useSidebarWidth();
   const [home, setHome] = useState<HomeState | null>(null);
   const [rememberedHome, setRememberedHome] = useState<RememberedHome | null>(
@@ -1007,12 +1019,28 @@ export default function App({ auth }: { auth?: AuthAdapter } = {}) {
     setStatusBanner,
   });
   const homes = useHomes({ home, setRememberedHome });
+  const driveBackup = useDriveBackup({
+    authUser: authState.user,
+    signInAvailable,
+    home,
+    driveAuth,
+    driveAdapter,
+    onHomeRestored: async (restoredHome, root, address) => {
+      await installHome(
+        restoredHome,
+        root,
+        address,
+        undefined,
+        `Restored "${restoredHome.identity.name}" from Google Drive and verified all saved versions.`,
+      );
+    },
+  });
   // Quiet refresh of the page on screen: on focus, and after Apply or Bring back (see useAutoRefresh).
   const { checking: isChecking, request: requestAutoRefresh } = useAutoRefresh({
     backgroundRef,
     operationRef,
     contextVersion,
-    dialogOpen: Boolean(pendingHome || addressPrompt || learningOpen || explorerOpen || accountDialog || homes.homesOpen),
+    dialogOpen: Boolean(pendingHome || addressPrompt || learningOpen || explorerOpen || accountDialog || homes.homesOpen || driveBackup.modalOpen),
     run: async (context) => {
       // Reads only: access that is gone is left to the Reconnect path, never asked for here.
       if (homeView) {
@@ -1501,6 +1529,11 @@ export default function App({ auth }: { auth?: AuthAdapter } = {}) {
                 onBring={() => addHomeWorkspace()}
                 onOpen={openHomeEntry}
                 onCancel={handleCancelOperation}
+                driveBackupAvailable={driveBackup.driveBackupAvailable}
+                signedIn={authState.user !== null}
+                onOpenDriveBackup={() => driveBackup.openBackupModal("backup")}
+                onOpenRestoreFromDrive={() => driveBackup.openBackupModal("restore")}
+                onOpenAccount={signInAvailable ? openAccount : undefined}
               />
             ) : workspace && (activeTab === "connect" || !vaultState || !vaultDir) ? (
               <WorkspaceProjectsView
@@ -1591,7 +1624,59 @@ export default function App({ auth }: { auth?: AuthAdapter } = {}) {
                 homes.closeHomes();
                 void connectHome(create);
               }}
+              onRestoreFromDrive={
+                driveBackup.driveBackupAvailable && authState.user !== null
+                  ? () => {
+                      homes.closeHomes();
+                      driveBackup.openBackupModal("restore");
+                    }
+                  : undefined
+              }
               onClose={homes.closeHomes}
+            />
+          ) : null}
+          {driveBackup.modalOpen && driveBackup.driveBackupAvailable && authState.user ? (
+            <DriveBackupModal
+              home={home}
+              driveAuthState={driveBackup.driveAuthState}
+              activeTab={driveBackup.activeTab}
+              connecting={driveBackup.connecting}
+              busy={driveBackup.busy}
+              progress={driveBackup.progress}
+              error={driveBackup.error}
+              tokenExpired={driveBackup.tokenExpired}
+              plan={driveBackup.plan}
+              backupResult={driveBackup.backupResult}
+              backups={driveBackup.backups}
+              selectedBackupId={driveBackup.selectedBackupId}
+              onSelectBackup={driveBackup.setSelectedBackupId}
+              restoreFolder={driveBackup.restoreFolder}
+              restoreAddress={driveBackup.restoreAddress}
+              onRestoreAddressChange={driveBackup.setRestoreAddress}
+              onSwitchTab={driveBackup.switchTab}
+              onConnectDrive={() => {
+                void driveBackup.connectDrive();
+              }}
+              onDisconnectDrive={() => {
+                void driveBackup.disconnectDrive();
+              }}
+              onRefreshPlan={() => {
+                void driveBackup.refreshPlan();
+              }}
+              onStartBackup={() => {
+                void driveBackup.startBackup();
+              }}
+              onRefreshBackups={() => {
+                void driveBackup.loadBackups();
+              }}
+              onPickRestoreFolder={() => {
+                void driveBackup.pickRestoreFolder();
+              }}
+              onStartRestore={() => {
+                void driveBackup.startRestore();
+              }}
+              onCancelOperation={driveBackup.cancelOperation}
+              onClose={driveBackup.closeBackupModal}
             />
           ) : null}
           <AppDialogs
@@ -1616,6 +1701,7 @@ export default function App({ auth }: { auth?: AuthAdapter } = {}) {
             accountDialog={accountDialog}
             setAccountDialog={setAccountDialog}
             accountUser={authState.user}
+            driveBackupAvailable={driveBackup.driveBackupAvailable}
             signOutPending={signOutPending}
             onSignOut={handleRequestSignOut}
             handleContinueWithGoogle={handleContinueWithGoogle}

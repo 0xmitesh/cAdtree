@@ -67,6 +67,7 @@ export interface FileSystemDirectoryAdapter {
   hasFile(pathSegments: string[]): Promise<boolean>;
   statFile(pathSegments: string[]): Promise<FileStat>;
   readFileStream(pathSegments: string[]): Promise<ReadableStream<Uint8Array>>;
+  readFileBlob?(pathSegments: string[]): Promise<Blob>;
   readFileBytes(pathSegments: string[]): Promise<Uint8Array>;
   readFileText(pathSegments: string[]): Promise<string>;
   writeFileStream(
@@ -382,6 +383,12 @@ export class RealFileSystemAdapter implements FileSystemDirectoryAdapter {
     const fileHandle = await dir.getFileHandle(leafName, { create: false });
     const file = await fileHandle.getFile();
     return file.stream() as ReadableStream<Uint8Array>;
+  }
+
+  async readFileBlob(pathSegments: string[]): Promise<Blob> {
+    const { dir, leafName } = await this.resolveParentDir(pathSegments, false);
+    const fileHandle = await dir.getFileHandle(leafName, { create: false });
+    return fileHandle.getFile();
   }
 
   async readFileBytes(pathSegments: string[]): Promise<Uint8Array> {
@@ -875,6 +882,22 @@ export class InMemoryFileSystemAdapter implements FileSystemDirectoryAdapter {
         offset = end;
       },
     });
+  }
+
+  async readFileBlob(pathSegments: string[]): Promise<Blob> {
+    this.assertReadPermission();
+    const fullPath = this.getFullPath(pathSegments);
+    await this.hooks.onBeforeRead?.(fullPath);
+
+    const { dir, leafName } = this.resolveParentNode(pathSegments, false);
+    const child = dir.children.get(leafName);
+    if (!child || child.kind !== 'file') {
+      throw new Error(`File "${pathSegments.join('/')}" not found.`);
+    }
+    if (child.unreadableReason) {
+      throw new Error(child.unreadableReason);
+    }
+    return new Blob([new Uint8Array(child.data)]);
   }
 
   async readFileBytes(pathSegments: string[]): Promise<Uint8Array> {

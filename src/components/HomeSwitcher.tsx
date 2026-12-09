@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { FolderOpen, Plus } from "lucide-react";
+import { Cloud, FolderOpen, Plus } from "lucide-react";
 import type { HomeRow, HomeStatus } from "../app/useHomes";
 import type { KnownHome } from "../engine/idb-store";
 import { folderAccessBlock } from "../utils/folder-access";
@@ -40,6 +40,7 @@ export function HomeSwitcher({
   onOpen,
   onForget,
   onAdd,
+  onRestoreFromDrive,
   onClose,
 }: {
   rows: HomeRow[] | null;
@@ -50,6 +51,7 @@ export function HomeSwitcher({
   onOpen: (home: KnownHome) => void;
   onForget: (row: HomeRow) => void;
   onAdd: (create: boolean) => void;
+  onRestoreFromDrive?: () => void;
   onClose: () => void;
 }) {
   const id = useId();
@@ -129,6 +131,17 @@ export function HomeSwitcher({
             <FolderOpen size={15} aria-hidden="true" />
             Add existing home
           </button>
+          {onRestoreFromDrive ? (
+            <button
+              type="button"
+              className="button secondary"
+              disabled={busy}
+              onClick={onRestoreFromDrive}
+            >
+              <Cloud size={15} aria-hidden="true" />
+              Restore from Google Drive
+            </button>
+          ) : null}
         </div>
       </Modal>
       {/* Over the list, so Cancel returns to it and keeps the keyboard where it was. */}
