@@ -276,38 +276,40 @@ export function HomeWelcome({
           ) : null}
         </article>
 
-        <article key="new" className="welcome-path welcome-new">
-          <div className="welcome-path-heading">
-            <span className="welcome-path-icon">
-              <Plus size={21} aria-hidden="true" />
-            </span>
-            <p className="eyebrow">
-              {remembered ? "A NEW CHAPTER" : "YOUR FIRST CHAPTER"}
+        <div className="welcome-side">
+          <article key="new" className="welcome-path welcome-new">
+            <div className="welcome-path-heading">
+              <span className="welcome-path-icon">
+                <Plus size={21} aria-hidden="true" />
+              </span>
+              <p className="eyebrow">
+                {remembered ? "A NEW CHAPTER" : "YOUR FIRST CHAPTER"}
+              </p>
+            </div>
+            <h2>Start something worth keeping.</h2>
+            <p>
+              {remembered
+                ? "Create another cAdtree home: a separate place for its own workspaces, projects and saved design history."
+                : "Create your cAdtree home: one place for your workspaces, projects and saved design history."}
             </p>
-          </div>
-          <h2>Start something worth keeping.</h2>
-          <p>
-            {remembered
-              ? "Create another cAdtree home: a separate place for its own workspaces, projects and saved design history."
-              : "Create your cAdtree home: one place for your workspaces, projects and saved design history."}
-          </p>
-          <button
-            className="button primary welcome-action"
-            disabled={busy}
-            onClick={onStart}
-          >
-            {remembered ? "Start another home" : "Start my cAdtree home"}{" "}
-            <ArrowRight size={16} aria-hidden="true" />
-          </button>
-          <p className="welcome-path-hint">
-            {remembered
-              ? "Choose a dedicated empty folder. Your other homes stay listed."
-              : "Choose a dedicated empty folder. Your first workspace comes next."}
-          </p>
-        </article>
+            <button
+              className="button primary welcome-action"
+              disabled={busy}
+              onClick={onStart}
+            >
+              {remembered ? "Start another home" : "Start my cAdtree home"}{" "}
+              <ArrowRight size={16} aria-hidden="true" />
+            </button>
+            <p className="welcome-path-hint">
+              {remembered
+                ? "Choose a dedicated empty folder. Your other homes stay listed."
+                : "Choose a dedicated empty folder. Your first workspace comes next."}
+            </p>
+          </article>
 
-        <div className="welcome-showcase">
-          <WelcomeGraphPreview />
+          <div className="welcome-showcase">
+            <WelcomeGraphPreview />
+          </div>
         </div>
       </section>
       {blocked ? null : <p className="welcome-browser-note">{BROWSER_SUPPORT}</p>}
