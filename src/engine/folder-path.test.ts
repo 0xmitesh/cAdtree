@@ -16,6 +16,18 @@ test('absolute syntax comes from the address and preserves Windows drive and UNC
   }
 });
 
+test('a path pasted from Windows "Copy as path" loses its surrounding quotes', () => {
+  for (const [input, expected] of [
+    ['"C:\\"', 'C:\\'],
+    ['"C:\\Users\\you\\Documents\\Cadtree"', 'C:\\Users\\you\\Documents\\Cadtree'],
+    ['"C:\\Users\\you\\My Documents\\Cadtree home"', 'C:\\Users\\you\\My Documents\\Cadtree home'],
+    ['"\\\\server\\share\\Team Files\\Cadtree"', '\\\\server\\share\\Team Files\\Cadtree'],
+  ]) {
+    assert.deepEqual(parseAbsoluteFolderPath(input), { path: expected, syntax: 'windows' });
+    assert.equal(normalizeFolderPath(input), expected);
+  }
+});
+
 test('POSIX composition preserves case, Unicode and literal backslashes without Windows root restrictions', () => {
   for (const root of ['/Users/you/Documents/Cadtree', '/home/you/Documents/Cadtree', '/home/工程/Cafe\u0301', '/home/CON/aux:design?', '/home/Work\\Archive', '/home/$USER', '/home/Design folder ', '/home/工程\u00a0']) {
     assert.deepEqual(parseAbsoluteFolderPath(root + '/'), { path: root, syntax: 'posix' });
