@@ -82,6 +82,21 @@ for (const width of [1440, 390]) {
         const bandLast = band
           ? Math.max(...Array.from(band.children).map((child) => box(child).bottom))
           : 0;
+        const slots = (() => {
+          if (!band) return null;
+          const list = band.querySelector(".welcome-starred-list") ?? band.querySelector(".welcome-starred-empty");
+          if (!list) return null;
+          const listRect = box(list);
+          const style = getComputedStyle(list);
+          const innerRight = listRect.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth);
+          const kids = Array.from(list.children);
+          const rightmost = Math.max(...kids.map((child) => box(child).right));
+          return { emptyRight: innerRight - rightmost };
+        })();
+        const primary = ["return", "new"].map((name) => {
+          const button = document.querySelector(`.welcome-${name} .welcome-action`);
+          return button ? box(button).top : null;
+        });
         const showcase = document.querySelector(".welcome-showcase");
         const graph = showcase ? box(showcase) : null;
         const texts = Array.from(
@@ -92,6 +107,8 @@ for (const width of [1440, 390]) {
         });
         return {
           cards,
+          slots,
+          primary,
           band: bandRect && {
             top: bandRect.top,
             bottom: bandRect.bottom,
@@ -110,6 +127,11 @@ for (const width of [1440, 390]) {
       });
 
       expect(geometry.overflow).toBeLessThanOrEqual(1);
+      // No empty horizontal slot at the right of the starred row (hint tile or cards fill every column).
+      if (geometry.slots) expect(geometry.slots.emptyRight, "starred row right gap").toBeLessThanOrEqual(2);
+      // Primary buttons of the two cards share a top edge when the cards sit side by side.
+      if (width === 1440)
+        expect(Math.abs(geometry.primary[0]! - geometry.primary[1]!), "primary buttons align").toBeLessThanOrEqual(1);
       for (const card of geometry.cards) expect(card.emptyBelow, card.selector).toBeLessThanOrEqual(40);
       if (width === 1440) {
         const [welcome, start] = geometry.cards;

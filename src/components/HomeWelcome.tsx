@@ -1,4 +1,4 @@
-import { useId, useRef } from "react";
+import { useId, useRef, type CSSProperties } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -110,7 +110,7 @@ export function HomeWelcome({
                 Return to {remembered.name}
                 <ArrowRight size={16} aria-hidden="true" />
               </button>
-              <div className="welcome-return-actions">
+              <div className="welcome-path-foot welcome-return-actions">
                 <button
                   type="button"
                   className="button secondary welcome-secondary-action"
@@ -150,8 +150,9 @@ export function HomeWelcome({
                 Open my cAdtree home{" "}
                 <FolderOpen size={16} aria-hidden="true" />
               </button>
+              <div className="welcome-path-foot welcome-return-actions">
               {onShowHomes && hasHomes ? (
-                <div className="welcome-return-actions">
+                <>
                   <button
                     ref={anchorRef}
                     type="button"
@@ -162,8 +163,9 @@ export function HomeWelcome({
                     <LayoutGrid size={15} aria-hidden="true" />
                     All homes
                   </button>
-                </div>
+                </>
               ) : null}
+              </div>
             </>
           )}
 
@@ -192,11 +194,13 @@ export function HomeWelcome({
             {remembered ? "Start another home" : "Start my cAdtree home"}{" "}
             <ArrowRight size={16} aria-hidden="true" />
           </button>
-          <p className="welcome-path-hint">
-            {remembered
-              ? "Choose a dedicated empty folder. Your other homes stay listed."
-              : "Choose a dedicated empty folder. Your first workspace comes next."}
-          </p>
+          <div className="welcome-path-foot">
+            <p className="welcome-path-hint">
+              {remembered
+                ? "Choose a dedicated empty folder. Your other homes stay listed."
+                : "Choose a dedicated empty folder. Your first workspace comes next."}
+            </p>
+          </div>
         </article>
         {hasHomes ? (
           <section className="welcome-starred-section" aria-label="Starred homes">
@@ -262,6 +266,30 @@ export function HomeWelcome({
                       </li>
                     );
                   })}
+                  {visibleStarred.length < MAX_STARRED_HOMES ? (
+                    <li
+                      className="welcome-starred-hint"
+                      style={
+                        {
+                          "--hint-span": MAX_STARRED_HOMES - visibleStarred.length,
+                          "--hint-span-2": visibleStarred.length % 2 === 0 ? 2 : 1,
+                        } as CSSProperties
+                      }
+                    >
+                      <p>Star the homes you use most to pin them here.</p>
+                      {onShowHomes ? (
+                        <button
+                          type="button"
+                          className="button secondary welcome-secondary-action"
+                          disabled={busy}
+                          onClick={onShowHomes}
+                        >
+                          <LayoutGrid size={14} aria-hidden="true" />
+                          All homes
+                        </button>
+                      ) : null}
+                    </li>
+                  ) : null}
                 </ul>
                 {starredRows.length > MAX_STARRED_HOMES && onShowHomes ? (
                   <button
