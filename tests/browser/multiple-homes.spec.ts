@@ -150,6 +150,9 @@ for (const width of [1366, 390]) {
       await from.click();
       const prompt = page.getByRole("dialog", { name: title });
       await expect(prompt).toContainText("Copy as path");
+      await expect(
+        prompt.getByRole("button", { name: "Choose folder" }),
+      ).toBeFocused();
       expect(await noSidewaysScroll(page)).toBe(true);
       await page.screenshot({
         path: `artifacts/screenshots/homes-prompt-${button.split(" ")[0].toLowerCase()}-${width}.png`,
