@@ -4,7 +4,7 @@ Your designs. Your versions. Your storage.
 
 ## Run locally
 
-Use a current standalone desktop Microsoft Edge or Google Chrome tab on Windows, macOS or Linux. Folder access is checked by browser capability, not by operating-system name. Use HTTPS or localhost; an embedded preview, Safari or Firefox cannot provide this folder workflow. If access is denied or revoked, allow local folder access in the browser site settings and explicitly reconnect the home. Cancelling a picker makes no connection or version. From the source folder:
+cAdtree works only in desktop browsers like Chrome and Edge. The home page says so, and shows a notice at the top when this browser cannot open folders. Use a current standalone desktop Microsoft Edge or Google Chrome tab on Windows, macOS or Linux. Folder access is checked by browser capability, not by operating-system name. Use HTTPS or localhost; an embedded preview, Safari or Firefox cannot provide this folder workflow. If access is denied or revoked, allow local folder access in the browser site settings and explicitly reconnect the home. Cancelling a picker makes no connection or version. From the source folder:
 
 ```powershell
 npm ci

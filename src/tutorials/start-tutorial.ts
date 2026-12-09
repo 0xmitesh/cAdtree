@@ -1,3 +1,5 @@
+import { BROWSER_SUPPORT } from "../utils/folder-access";
+
 export interface TutorialHierarchyNode {
   label: string;
   detail: string;
@@ -17,6 +19,8 @@ export interface TutorialVisualAsset {
 export interface TutorialStep {
   id: string;
   title: string;
+  /** Shown before the summary: something the reader must have before they start. */
+  requirement?: string;
   summary: string;
   points: string[];
   note?: string;
@@ -36,92 +40,69 @@ export const START_TUTORIAL: TutorialDefinition = {
   title: "Start with cAdtree",
   steps: [
     {
-      id: "cadtree-home",
-      title: "Cadtree Home",
-      summary:
-        "Cadtree Home is one dedicated folder on your computer that holds all of your cAdtree workspaces and projects.",
-      points: [
-        "Inside Cadtree Home, work is organized into three levels: Cadtree Home, Workspace, and Project.",
-        "cAdtree manages the folder structure inside Cadtree Home on your local drive.",
-      ],
-      hierarchy: [
-        {
-          label: "Cadtree Home",
-          detail: "Dedicated root folder on your computer",
-          depth: 0,
-          highlight: true,
-        },
-        {
-          label: "Workspace",
-          detail: "Groups related projects by client, team, or CAD tool",
-          depth: 1,
-        },
-        {
-          label: "Project",
-          detail: "Holds one engineering design and its working folder",
-          depth: 2,
-        },
-      ],
-    },
-    {
       id: "create-connect-home",
-      title: "Create Cadtree Home",
-      summary:
-        "Click Start my Cadtree home and select an empty dedicated folder, or click Open my Cadtree home for an existing one.",
-      points: [],
+      title: "Create or open your Cadtree Home",
+      requirement: `${BROWSER_SUPPORT} Safari and Firefox do not work.`,
+      summary: "Cadtree Home is one folder on your computer that holds your workspaces and projects. Read this before you click: you copy the folder's path in the window that opens, before you select the folder.",
+      points: [
+        "Click Start my Cadtree home for a new home, or Open my Cadtree home for one you already have.",
+        "cAdtree first says what to do in the folder window. Click Choose folder to open it.",
+        "In the window that opens, create or select the folder. For a new home, make an empty folder named Cadtree in Documents.",
+        "Right-click the folder and copy its path. Windows: Copy as path, or Ctrl+Shift+C.",
+        "Then select the folder. Paste the address when cAdtree asks for it.",
+        "Coming back on this computer: click Return to Cadtree (the button shows your home's name). You paste the path again only if cAdtree asks.",
+      ],
       visuals: [
         {
           src: "/tutorials/start-with-cadtree/step-2-start-home.png",
-          alt: "cAdtree Welcome screen card showing Start my Cadtree home button",
-          caption: "1. Click Start my Cadtree home.",
+          alt: "cAdtree welcome screen with the Start my Cadtree home button highlighted",
+          caption: "1. Click Start my Cadtree home, or Open my Cadtree home.",
           kind: "cadtree",
+        },
+        {
+          src: "/tutorials/start-with-cadtree/step-1-windows-picker-copy-as-path.svg",
+          alt: "Synthetic Windows Select Folder dialog with the Cadtree folder right-clicked and the cursor on Copy as path, Ctrl+Shift+C",
+          caption: "2. In that window, right-click the folder and choose Copy as path.",
+          kind: "os",
         },
         {
           src: "/tutorials/start-with-cadtree/step-2-windows-select-folder.svg",
           alt: "Synthetic Windows Select Folder dialog showing Documents and the empty Cadtree folder selected with a mouse cursor on Select Folder",
-          caption: "2. Select a dedicated empty folder for Cadtree Home.",
+          caption: "3. Select that folder.",
           kind: "os",
         },
       ],
     },
     {
       id: "copy-home-address",
-      title: "Copy the Cadtree Home address",
-      summary:
-        "Copy the absolute path of the Cadtree Home folder you selected, then paste it into cAdtree.",
+      title: "Paste the home path",
+      summary: "When cAdtree asks you to complete home setup, paste the path you copied.",
       points: [
-        "Windows may copy the path in quotation marks. Paste it directly; cAdtree removes matching surrounding quotes automatically.",
-        "Use the address of your own selected folder. D:\\Cadtree is only an example.",
+        "Windows may add quotation marks around the path. Paste it as it is; cAdtree removes them.",
+        "Example: C:\\Users\\you\\Documents\\Cadtree. Use the path of your own folder.",
+        "Did not copy it? How to copy and use a folder address, in the same window, explains how.",
       ],
+      note: "The browser can use the folder you select but cannot read or check its full path. cAdtree uses what you paste when its buttons copy a path, such as Copy home path.",
       visuals: [
         {
-          src: "/tutorials/start-with-cadtree/step-3-windows-copy-as-path.png",
-          alt: "Synthetic Windows 11 File Explorer in Documents with the generic Cadtree folder selected and the cursor pointing to Copy as path in its context menu",
-          caption: "1. In File Explorer, right-click Cadtree Home and choose Copy as path.",
-          kind: "os",
-        },
-        {
           src: "/tutorials/start-with-cadtree/step-2-complete-home-setup.png",
-          alt: "Real cAdtree Complete home setup dialog with D:\\Cadtree in Cadtree home folder address and Complete setup highlighted",
-          caption: "2. Paste the folder address into cAdtree and click Complete setup.",
+          alt: "Complete home setup dialog with C:\\Users\\you\\Documents\\Cadtree in Cadtree home folder address and Complete setup highlighted",
+          caption: "Paste the folder path and click Complete setup.",
           kind: "cadtree",
         },
       ],
-      note:
-        "The browser can access the selected folder but cannot provide or verify its full local filesystem address. cAdtree uses the address you enter for Copy path shortcuts.",
     },
     {
       id: "workspace",
-      title: "Workspace",
-      summary:
-        "A workspace groups related projects inside your Cadtree Home—for example by client, product line, or CAD application.",
+      title: "Create a workspace",
+      summary: "A workspace groups related projects, for example by client, product or app.",
       points: [
-        "cAdtree creates the workspace folder inside Cadtree Home automatically without opening another folder picker.",
+        "cAdtree creates the workspace folder inside Cadtree Home for you.",
       ],
       visuals: [
         {
           src: "/tutorials/start-with-cadtree/step-3-my-workspaces.png",
-          alt: "My workspaces screen showing the Create workspace button",
+          alt: "My workspaces page with the Create workspace button highlighted",
           caption: "1. Click Create workspace.",
           kind: "cadtree",
         },
@@ -135,16 +116,15 @@ export const START_TUTORIAL: TutorialDefinition = {
     },
     {
       id: "project",
-      title: "Project",
-      summary:
-        "A project holds the CAD files and version history for one engineering design or assembly.",
+      title: "Create a project",
+      summary: "A project holds the files and saved versions of one design.",
       points: [
-        "cAdtree creates the project and its Main working folder (working/main) inside the workspace automatically.",
+        "cAdtree creates the project folder and its Main folder (working/main), then opens the project.",
       ],
       visuals: [
         {
           src: "/tutorials/start-with-cadtree/step-4-workspace-projects.png",
-          alt: "My Workspace screen showing the Create project button",
+          alt: "Workspace page with the Create project button highlighted",
           caption: "1. Click Create project.",
           kind: "cadtree",
         },
@@ -157,18 +137,35 @@ export const START_TUTORIAL: TutorialDefinition = {
       ],
     },
     {
+      id: "main-folder-path",
+      title: "Copy the Main folder path now",
+      summary: "Right after you create a project, copy the path of its Main folder so you can find it and put your files there.",
+      points: [
+        "Click Copy Main folder path in the message that appears after you create the project.",
+        "To find it again, use Copy working folder path at the top of Changes, or Settings: Working folder, then Copy path.",
+        "In File Explorer press Ctrl+L, paste the path and press Enter. In Finder use Go, then Go to Folder.",
+        "Put your files in this folder. These are the files you will edit.",
+      ],
+      visuals: [
+        {
+          src: "/tutorials/start-with-cadtree/step-5-main-folder-path.png",
+          alt: "New project with Copy Main folder path highlighted in the message that appears after creating it",
+          caption: "Click Copy Main folder path, then open the folder on your computer.",
+          kind: "cadtree",
+        },
+      ],
+    },
+    {
       id: "ready-to-work",
       title: "Ready to work",
-      summary:
-        "Your project is created and ready for CAD work and version tracking.",
+      summary: "Your project is ready. Edit files in the Main folder with the app you use.",
       points: [
-        "Place and edit your CAD files inside the project's Main working folder (working/main).",
-        "Use Copy path to copy the working folder location, then paste it into your system file manager (such as File Explorer or Finder) when you need to reach your CAD files.",
+        "cAdtree checks the folder for changes when you return to it.",
       ],
       hierarchy: [
         {
           label: "Cadtree Home",
-          detail: "D:\\Cadtree",
+          detail: "C:\\Users\\you\\Documents\\Cadtree",
           depth: 0,
         },
         {
@@ -184,12 +181,12 @@ export const START_TUTORIAL: TutorialDefinition = {
         },
         {
           label: "working/main",
-          detail: "Main working folder — place your live CAD files here",
+          detail: "Main folder: your files go here",
           depth: 3,
           highlight: true,
         },
       ],
-      nextHint: "Next: save your first revision.",
+      nextHint: "Next: save your first version.",
     },
   ],
 };

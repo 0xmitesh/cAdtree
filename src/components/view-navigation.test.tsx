@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import App from "../App";
 import { compareApplyRecoverSample } from "../../tests/compare-apply-recover-sample";
-import { appBusy, currentBranchId, openHomeWorkspace, selectBranch, waitForScan, holdOperation } from "../../tests/app-controls";
+import { appBusy, currentBranchId, openHomeWorkspace, selectBranch, waitForScan, holdOperation, traverse } from "../../tests/app-controls";
 import { createTestAuthController, SECOND_TEST_USER } from "../../tests/test-auth";
 import { clearAllConvenienceMetadata } from "../engine/idb-store";
 import { inventorySignature, readVerifiedInventory } from "../engine/copy-service";
@@ -15,10 +15,6 @@ import { autoRefreshTiming } from "../app/useAutoRefresh";
 
 Object.assign(globalThis, { indexedDB });
 afterEach(async () => { cleanup(); await clearAllConvenienceMetadata(); Reflect.deleteProperty(window, "showDirectoryPicker"); });
-// jsdom performs same-document history traversal asynchronously, as browsers do.
-async function traverse(direction: "back" | "forward") {
-  await act(async () => { window.history[direction](); await new Promise(resolve => setTimeout(resolve, 30)); });
-}
 async function openSample(auth = createTestAuthController(), secondProject = false) {
   const sample = await compareApplyRecoverSample();
   if (secondProject) await createProject(sample.workspace.root, 'Z alternate fixture');

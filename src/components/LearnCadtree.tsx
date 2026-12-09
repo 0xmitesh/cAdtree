@@ -31,8 +31,8 @@ const TUTORIAL_CARDS: TutorialCard[] = [
   },
   {
     id: "first-revision",
-    title: "Save your first version",
-    description: "Save a meaningful design state and find your CAD files again.",
+    title: SAVE_FIRST_REVISION_TUTORIAL.title,
+    description: "Find your files, save a version and keep reference files with it.",
     preview: "revision",
     category: "primary",
     status: "available",
@@ -40,8 +40,8 @@ const TUTORIAL_CARDS: TutorialCard[] = [
   },
   {
     id: "existing-work",
-    title: "Bring existing work into cAdtree",
-    description: "Connect an existing workspace or CAD project.",
+    title: BRING_EXISTING_WORK_TUTORIAL.title,
+    description: "Copy an existing workspace or project into cAdtree.",
     preview: "existing",
     category: "secondary",
     status: "available",
@@ -49,7 +49,7 @@ const TUTORIAL_CARDS: TutorialCard[] = [
   },
   {
     id: "design-alternatives",
-    title: "Explore design alternatives",
+    title: EXPLORE_DESIGN_ALTERNATIVES_TUTORIAL.title,
     description: "Create a separate design direction from a saved version.",
     preview: "alternatives",
     category: "secondary",
@@ -59,7 +59,7 @@ const TUTORIAL_CARDS: TutorialCard[] = [
   {
     id: "compare-recover",
     title: COMPARE_APPLY_RECOVER_TUTORIAL.title,
-    description: "Compare saved designs, review changes and return to earlier work.",
+    description: "Compare versions, copy from a case and bring back earlier work.",
     preview: "compare",
     category: "secondary",
     status: "available",
@@ -72,7 +72,7 @@ function TutorialPreview({ kind }: { kind: Preview }) {
   if (kind === "home" || kind === "existing") {
     const nodes = kind === "home"
       ? ["Cadtree Home", "Workspace", "Project"]
-      : ["Existing workspace", "CAD project"];
+      : ["Existing workspace", "Project folder"];
     return (
       <div className="learn-folder-preview">
         {nodes.map((label, index) => (

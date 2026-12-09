@@ -16,7 +16,7 @@ test("homepage Learn cards replace the footer link and only the available tutori
   const cards = within(learn).getAllByRole("article");
   assert.deepEqual(cards.map((card) => within(card).getByRole("heading").textContent), [
     "Start with cAdtree", "Save your first version", "Bring existing work into cAdtree",
-    "Explore design alternatives", "Compare, apply & recover",
+    "Explore design alternatives", "Compare, copy and bring back",
   ]);
   assert.equal(within(learn).queryAllByText("Coming soon").length, 0);
   assert.equal(within(learn).getAllByRole("button").length, 5);
@@ -37,7 +37,7 @@ test("homepage Learn cards replace the footer link and only the available tutori
   fireEvent.click(within(cards[0]).getByRole("button", { name: "Start tutorial" }));
   const dialog = within(ui.getByRole("dialog", { name: "Start with cAdtree" }));
   assert.ok(dialog.getByText("Step 1 of 6"));
-  assert.ok(dialog.getByRole("heading", { name: "Cadtree Home" }));
+  assert.ok(dialog.getByRole("heading", { name: "Create or open your Cadtree Home" }));
   fireEvent.click(dialog.getByRole("button", { name: "Close" }));
   assert.equal(ui.queryByRole("dialog"), null);
   assert.deepEqual([start, open, returns], [0, 0, 0], "tutorial does not invoke folder workflows");

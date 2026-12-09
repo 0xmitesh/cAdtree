@@ -1,4 +1,5 @@
 import {
+  AlertCircle,
   ArrowRight,
   FolderOpen,
   FolderTree,
@@ -10,6 +11,7 @@ import {
 import type { RememberedHome } from "../engine/idb-store";
 import { LearnCadtree } from "./LearnCadtree";
 import { WelcomeGraphPreview } from "./WelcomeGraphPreview";
+import { BROWSER_SUPPORT, folderAccessBlock } from "../utils/folder-access";
 
 /** Introduction only. The illustration is not a project or a saved revision. */
 export function HomeWelcome({
@@ -25,9 +27,19 @@ export function HomeWelcome({
   onOpen: () => void;
   onReturn: () => void;
 }) {
+  const blocked = folderAccessBlock();
   return (
     <>
       <h1 id="welcome-title" className="sr-only">Welcome to cAdtree</h1>
+      {blocked ? (
+        <div className="notice error" role="note" aria-label="Browser support">
+          <AlertCircle size={17} aria-hidden="true" />
+          <div>
+            <strong>Folders can't be opened here</strong>
+            <p>{blocked}</p>
+          </div>
+        </div>
+      ) : null}
       <section className="welcome-paths" aria-label="Choose your beginning">
         {["new", "return"].map((path) =>
           path === "new" ? (
@@ -112,6 +124,7 @@ export function HomeWelcome({
           ),
         )}
       </section>
+      {blocked ? null : <p className="welcome-browser-note">{BROWSER_SUPPORT}</p>}
 
       <section className="welcome-hero" aria-labelledby="welcome-title">
         <div className="welcome-introduction">

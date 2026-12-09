@@ -11,8 +11,6 @@ import { createManagedBranch, resolveManagedProject } from "../engine/workspace-
 import { inventorySignature, readVerifiedInventory } from "../engine/copy-service";
 import { clearAllConvenienceMetadata } from "../engine/idb-store";
 import { appBusy, currentBranchId, openHomeWorkspace, selectBranch } from "../../tests/app-controls";
-// The Learn card says "version"; its tutorial pane keeps its own title until the tutorial rework.
-const paneTitle = (card: string) => (card === "Save your first version" ? "Save your first revision" : card);
 
 Object.assign(globalThis, { indexedDB });
 afterEach(async () => {
@@ -85,7 +83,7 @@ test("Tutorial 4's full gated walkthrough leaves an active case, uncaptured edit
   assert.equal(after.vaultState.branches.length, 2);
   assert.equal(after.vaultState.revisions.length, 3);
   assert.equal(after.vaultState.caseLifecycles?.[branchId]?.status ?? "active", "active");
-  assert.ok(within(ui.getByRole("article", { name: "Compare, apply & recover" })).getByRole("button", { name: "Start tutorial" }));
+  assert.ok(within(ui.getByRole("article", { name: "Compare, copy and bring back" })).getByRole("button", { name: "Start tutorial" }));
   fireEvent.click(ui.getByRole("button", { name: "My workspaces" }));
   fireEvent.click(ui.getByRole("button", { name: "Open workspace" }));
   await waitFor(() => assert.equal(appBusy(ui), false));
@@ -98,8 +96,8 @@ test("Tutorial 4 supports keyboard carousel controls, Close and a fresh replay; 
   const ui = render(<App />);
   for (const title of ["Start with cAdtree", "Save your first version", "Bring existing work into cAdtree"]) {
     fireEvent.click(within(ui.getByRole("article", { name: title })).getByRole("button", { name: "Start tutorial" }));
-    const previous = within(ui.getByRole("dialog", { name: paneTitle(title) }));
-    assert.ok(previous.getByText("Step 1 of 6"));
+    const previous = within(ui.getByRole("dialog", { name: title }));
+    assert.ok(previous.getByText(title === "Save your first version" ? "Step 1 of 7" : "Step 1 of 6"));
     fireEvent.click(previous.getByRole("button", { name: "Close" }));
   }
   const trigger = within(ui.getByRole("article", { name: tutorial.title })).getByRole("button", { name: "Start tutorial" });

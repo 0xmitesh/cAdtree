@@ -14,8 +14,6 @@ import { prepareApplyPreview, buildApplyPreview } from "../engine/apply-preview"
 import { applicationReview } from "../engine/application-service";
 import { applyReviewed } from '../engine/fixtures';
 import { appBusy, currentBranchId, openHomeWorkspace, selectBranch } from "../../tests/app-controls";
-// The Learn card says "version"; its tutorial pane keeps its own title until the tutorial rework.
-const paneTitle = (card: string) => (card === "Save your first version" ? "Save your first revision" : card);
 
 Object.assign(globalThis, { indexedDB });
 afterEach(async () => {
@@ -60,13 +58,14 @@ test("The final tutorial never compares, applies, recovers, switches or archives
       assert.equal(forward().disabled, true);
       fireEvent.click(forward()); assert.ok(dialog.getByText(label));
       assert.equal((dialog.getByRole("button", { name: "Previous visual" }) as HTMLButtonElement).disabled, true);
-      if (index === 1) {
+      // The first three-image step: viewing only part of it keeps Next disabled.
+      if (index === 3) {
         fireEvent.click(dialog.getByRole("button", { name: "Next visual" }));
         fireEvent.click(dialog.getByRole("button", { name: "Previous visual" }));
         assert.equal(dialog.getByRole("img").getAttribute("src"), visuals[0].src);
         fireEvent.click(dialog.getByRole("button", { name: "Back" }));
         fireEvent.click(dialog.getByRole("button", { name: "Next" }));
-        assert.ok(dialog.getByLabelText("Visual 1 of 4"));
+        assert.ok(dialog.getByLabelText("Visual 1 of 3"));
         assert.equal(forward().disabled, true, "partially reviewed step stays gated");
       }
     }
@@ -83,7 +82,7 @@ test("The final tutorial never compares, applies, recovers, switches or archives
     if (index === 1) {
       fireEvent.click(dialog.getByRole("button", { name: "Back" }));
       fireEvent.click(dialog.getByRole("button", { name: "Next" }));
-      assert.ok(dialog.getByLabelText("Visual 1 of 4"));
+      assert.ok(dialog.getByLabelText("Visual 1 of 2"));
       assert.equal(forward().disabled, false, "completed visual review lasts until Close");
     }
     assert.equal(forward().disabled, false); fireEvent.click(forward());
@@ -109,8 +108,8 @@ test("The final tutorial supports keyboard controls, Close and fresh replay; Tut
   const ui = render(<App />);
   for (const title of ["Start with cAdtree", "Save your first version", "Bring existing work into cAdtree", "Explore design alternatives"]) {
     fireEvent.click(within(ui.getByRole("article", { name: title })).getByRole("button", { name: "Start tutorial" }));
-    const previous = within(ui.getByRole("dialog", { name: paneTitle(title) }));
-    assert.ok(previous.getByText("Step 1 of 6"));
+    const previous = within(ui.getByRole("dialog", { name: title }));
+    assert.ok(previous.getByText(title === "Save your first version" ? "Step 1 of 7" : "Step 1 of 6"));
     fireEvent.click(previous.getByRole("button", { name: "Close" }));
   }
   const trigger = within(ui.getByRole("article", { name: tutorial.title })).getByRole("button", { name: "Start tutorial" });
@@ -119,13 +118,13 @@ test("The final tutorial supports keyboard controls, Close and fresh replay; Tut
   let dialog = within(ui.getByRole("dialog", { name: tutorial.title }));
   fireEvent.click(dialog.getByRole("button", { name: "Next" }));
   dialog.getByRole("button", { name: "Next visual" }).focus(); await user.keyboard("{Enter}");
-  assert.ok(dialog.getByLabelText("Visual 2 of 4"));
+  assert.ok(dialog.getByLabelText("Visual 2 of 2"));
   fireEvent.click(dialog.getByRole("button", { name: "Close" }));
   assert.equal(ui.queryByRole("dialog"), null); assert.equal(document.activeElement, trigger);
   await user.keyboard("{Enter}");
   dialog = within(ui.getByRole("dialog", { name: tutorial.title }));
   assert.ok(dialog.getByText("Step 1 of 7"));
   fireEvent.click(dialog.getByRole("button", { name: "Next" }));
-  assert.ok(dialog.getByLabelText("Visual 1 of 4"));
+  assert.ok(dialog.getByLabelText("Visual 1 of 2"));
   assert.equal((dialog.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled, true);
 });

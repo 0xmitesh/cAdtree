@@ -1,27 +1,8 @@
-import { JSDOM } from "jsdom";
-const dom = new JSDOM("<!doctype html><html><body></body></html>", {
-  url: "http://localhost",
-});
-Object.assign(globalThis, {
-  window: dom.window,
-  document: dom.window.document,
-  HTMLElement: dom.window.HTMLElement,
-  HTMLDialogElement: dom.window.HTMLDialogElement,
-  IS_REACT_ACT_ENVIRONMENT: true,
-});
-Object.defineProperty(globalThis, "navigator", {
-  value: dom.window.navigator,
-  configurable: true,
-});
-dom.window.HTMLElement.prototype.scrollIntoView = function () {};
-dom.window.HTMLElement.prototype.scrollTo = function () {};
-// jsdom has no native top-layer implementation. Tests verify dialog content and callbacks.
-dom.window.HTMLDialogElement.prototype.showModal = function () {
-  this.setAttribute("open", "");
-};
-dom.window.HTMLDialogElement.prototype.close = function () {
-  this.removeAttribute("open");
-};
+// Order matters: Testing Library reads the DOM globals when it is first imported.
+import "./dom-globals";
+import { configure } from "@testing-library/react";
+// A loaded machine can take several seconds to render; the 1s default makes waits flaky.
+configure({ asyncUtilTimeout: 5000 });
 import { installGlobalTestAuth } from "./test-auth";
 installGlobalTestAuth();
 // The quiet background refresh waits seconds in the app; tests shorten it (see useAutoRefresh).

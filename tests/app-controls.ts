@@ -121,3 +121,18 @@ export async function holdOperation(ui: RenderResult, home: InMemoryFileSystemAd
     },
   };
 }
+
+/** jsdom traverses history asynchronously, so wait for popstate instead of a fixed delay. */
+export async function traverse(direction: "back" | "forward") {
+  await act(async () => {
+    let fallback: ReturnType<typeof setTimeout> | undefined;
+    const popped = new Promise((resolve) => {
+      window.addEventListener("popstate", resolve, { once: true });
+      fallback = setTimeout(resolve, 5000); // only for a traversal that goes nowhere
+    });
+    window.history[direction]();
+    await popped;
+    clearTimeout(fallback);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  });
+}

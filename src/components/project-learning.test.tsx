@@ -11,8 +11,6 @@ import { InMemoryFileSystemAdapter } from "../engine/fs-adapter";
 import { nativeDirectory } from "../../tests/native-fs";
 import { clearAllConvenienceMetadata } from "../engine/idb-store";
 import { inventorySignature, readVerifiedInventory } from "../engine/copy-service";
-// The Learn card says "version"; its tutorial pane keeps its own title until the tutorial rework.
-const paneTitle = (card: string) => (card === "Save your first version" ? "Save your first revision" : card);
 
 Object.assign(globalThis, { indexedDB });
 afterEach(async () => {
@@ -52,11 +50,11 @@ test("Project Learn preserves the working case, inspected version, scan and all 
   const chooser = within(ui.getByRole("dialog", { name: "Learn cAdtree" }));
   assert.equal(chooser.getAllByRole("article").length, 5);
   assert.equal(ui.container.querySelector(".revision-detail"), details);
-  for (const title of ["Start with cAdtree", "Save your first version", "Bring existing work into cAdtree", "Explore design alternatives", "Compare, apply & recover"]) {
+  for (const title of ["Start with cAdtree", "Save your first version", "Bring existing work into cAdtree", "Explore design alternatives", "Compare, copy and bring back"]) {
     const start = within(chooser.getByRole("article", { name: title })).getByRole("button", { name: "Start tutorial" });
     start.focus(); await user.keyboard("{Enter}");
-    const viewer = within(ui.getByRole("dialog", { name: paneTitle(title) }));
-    if (title === "Compare, apply & recover") {
+    const viewer = within(ui.getByRole("dialog", { name: title }));
+    if (title === "Compare, copy and bring back") {
       for (let step = 1; step <= 7; step++) {
         while (viewer.queryByRole("button", { name: "Next visual" }) && !(viewer.getByRole("button", { name: "Next visual" }) as HTMLButtonElement).disabled) {
           fireEvent.click(viewer.getByRole("button", { name: "Next visual" }));
@@ -64,7 +62,7 @@ test("Project Learn preserves the working case, inspected version, scan and all 
         fireEvent.click(viewer.getByRole("button", { name: step === 7 ? "Finish" : "Next" }));
       }
     } else fireEvent.click(viewer.getByRole("button", { name: "Close" }));
-    assert.equal(ui.queryByRole("dialog", { name: paneTitle(title) }), null);
+    assert.equal(ui.queryByRole("dialog", { name: title }), null);
     assert.equal(document.activeElement, start);
     assert.equal(details.textContent, inspected);
   }

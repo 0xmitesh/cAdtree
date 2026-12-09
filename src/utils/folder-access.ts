@@ -1,3 +1,6 @@
+/** The one sentence the home page and the first tutorial pane show about supported browsers. */
+export const BROWSER_SUPPORT = 'cAdtree works only in desktop browsers like Chrome and Edge.';
+
 export function folderAccessBlock(): string | undefined {
   if (typeof window === 'undefined') return 'Local folder access requires a supported desktop browser.';
   if (window.isSecureContext === false) return 'Local folder access requires HTTPS or localhost. Open cAdtree at a secure address in a desktop browser.';

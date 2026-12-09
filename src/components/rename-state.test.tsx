@@ -5,7 +5,7 @@ import { indexedDB } from "fake-indexeddb";
 import { act, render, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import App from "../App";
 import { compareApplyRecoverSample } from "../../tests/compare-apply-recover-sample";
-import { appBusy, currentBranchId, openHomeWorkspace, selectBranch, waitForScan } from "../../tests/app-controls";
+import { appBusy, currentBranchId, openHomeWorkspace, selectBranch, waitForScan, traverse } from "../../tests/app-controls";
 import type { FileSystemDirectoryAdapter } from "../engine/fs-adapter";
 import { copyVerifiedTree } from "../engine/copy-service";
 import { createProject } from "../engine/workspace-service";
@@ -19,11 +19,6 @@ afterEach(async () => {
 
 const OLD = "projects/Bracket Assembly";
 const NEW = "projects/Bracket Assembly (renamed in Explorer)";
-const traverse = async (direction: "back" | "forward") =>
-  act(async () => {
-    window.history[direction]();
-    await new Promise((resolve) => setTimeout(resolve, 30));
-  });
 const idle = (ui: ReturnType<typeof render>) => waitFor(() => assert.equal(appBusy(ui), false));
 const projectOpen = (ui: ReturnType<typeof render>) =>
   Boolean(ui.container.querySelector(".project-context-header"));

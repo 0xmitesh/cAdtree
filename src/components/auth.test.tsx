@@ -35,8 +35,6 @@ import {
   getWorkspacePath,
   saveWorkspacePath,
 } from "../engine/idb-store";
-// The Learn card says "version"; its tutorial pane keeps its own title until the tutorial rework.
-const paneTitle = (card: string) => (card === "Save your first version" ? "Save your first revision" : card);
 
 Object.assign(globalThis, { indexedDB });
 
@@ -100,13 +98,13 @@ test("all five current tutorials stay available to signed-out visitors without o
   let picks = 0;
   Object.assign(window, { showDirectoryPicker: async () => { picks++; throw Error("Unexpected picker"); } });
   const ui = render(<App auth={auth.adapter} />);
-  const titles = ["Start with cAdtree", "Save your first version", "Bring existing work into cAdtree", "Explore design alternatives", "Compare, apply & recover"];
+  const titles = ["Start with cAdtree", "Save your first version", "Bring existing work into cAdtree", "Explore design alternatives", "Compare, copy and bring back"];
   assert.equal(ui.queryAllByText("Coming soon").length, 0);
   for (const title of titles) {
     const trigger = within(ui.getByRole("article", { name: title })).getByRole("button", { name: "Start tutorial" });
     fireEvent.click(trigger);
-    const dialog = within(ui.getByRole("dialog", { name: paneTitle(title) }));
-    assert.ok(dialog.getByText(title === titles[4] ? "Step 1 of 7" : "Step 1 of 6"));
+    const dialog = within(ui.getByRole("dialog", { name: title }));
+    assert.ok(dialog.getByText(title === titles[1] || title === titles[4] ? "Step 1 of 7" : "Step 1 of 6"));
     fireEvent.click(dialog.getByRole("button", { name: /^Close$/ }));
   }
   assert.equal(picks, 0);
@@ -126,12 +124,10 @@ test("signed-out visitor can browse the homepage and complete a tutorial without
       ui.getByRole("dialog", { name: "Start with cAdtree" }),
     ),
   );
-  assert.ok(dialog.getByText("Step 1 of 6"));
-
-  fireEvent.click(dialog.getByRole("button", { name: "Next" }));
-  for (let step = 2; step <= 5; step++) {
+  for (let step = 1; step <= 5; step++) {
     assert.ok(dialog.getByText(`Step ${step} of 6`));
-    fireEvent.click(dialog.getByRole("button", { name: "Next visual" }));
+    let visual: HTMLElement | null;
+    while ((visual = dialog.queryByRole("button", { name: "Next visual" })) && !(visual as HTMLButtonElement).disabled) fireEvent.click(visual);
     fireEvent.click(dialog.getByRole("button", { name: "Next" }));
   }
   assert.ok(dialog.getByText("Step 6 of 6"));
