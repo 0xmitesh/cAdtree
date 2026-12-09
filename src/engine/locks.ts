@@ -22,6 +22,22 @@ export type ProjectWriterLock = HeldProjectWriterLock;
 
 const heldLocks = new WeakSet<HeldProjectWriterLock>();
 
+/** The label the lock's current in-process holder gave, so a waiter can say what it waits for. */
+const activeHolderLabels = new Map<string, string>();
+
+/** Holder label the Drive backup uses, so a waiting Save can say it waits for the backup. */
+export const DRIVE_BACKUP_LOCK_HOLDER = 'drive-backup';
+
+export type ProjectWriterLockOptions = {
+  /** Names this holder (for example `drive-backup`) so a waiting caller can tell the user why it waits. */
+  holder?: string;
+  /**
+   * Called once, before queueing, when the lock is already held or queued in this tab.
+   * `holder` is the label the current holder gave, if any. Display only: never changes locking.
+   */
+  onWait?: (holder: string | undefined) => void;
+};
+
 /** Throws unless `lock` is a currently held writer lock for `projectId`. */
 export function assertHoldsProjectWriterLock(lock: ProjectWriterLock, projectId: string): void {
   if (!(lock instanceof HeldProjectWriterLock) || !heldLocks.has(lock) || lock.projectId !== projectId) {
@@ -52,20 +68,72 @@ async function acquireInProcessLock<T>(lockName: string, fn: () => Promise<T>): 
 
 export async function withProjectWriterLock<T>(
   projectId: string,
-  fn: (lock: ProjectWriterLock) => Promise<T>
+  fn: (lock: ProjectWriterLock) => Promise<T>,
+  options?: ProjectWriterLockOptions
 ): Promise<T> {
   if (!projectId || typeof projectId !== 'string') {
     throw new Error('Valid projectId is required to acquire writer lock.');
   }
   const lockName = `cadtree-writer-lock:${projectId}`;
 
+  const webLocks =
+    typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function'
+      ? navigator.locks
+      : null;
+  const markerPrefix = 'cadtree-lock-holder:';
+  const markerName = options?.holder ? `${markerPrefix}${options.holder}:${projectId}` : null;
+  let acquired = false;
+  const notifyWait = (holder: string | undefined) => {
+    if (acquired || !options?.onWait) return;
+    try {
+      options.onWait(holder);
+    } catch {
+      // Display hook only: it must never affect locking.
+    }
+  };
+  if (options?.onWait) {
+    if (inProcessQueues.has(lockName)) {
+      notifyWait(activeHolderLabels.get(lockName));
+    } else if (webLocks && typeof webLocks.query === 'function') {
+      // Another tab may hold it: look (display only, never delays the request below).
+      void webLocks
+        .query()
+        .then((snapshot) => {
+          if (!(snapshot.held ?? []).some((held) => held.name === lockName)) return;
+          const marker = (snapshot.held ?? []).find(
+            (held) => held.name?.startsWith(markerPrefix) && held.name.endsWith(`:${projectId}`)
+          );
+          notifyWait(marker?.name?.slice(markerPrefix.length, -(projectId.length + 1)));
+        })
+        .catch(() => undefined);
+    }
+  }
+
   const holding = async (): Promise<T> => {
+    acquired = true;
     const lock = new HeldProjectWriterLock(projectId);
     heldLocks.add(lock);
+    if (options?.holder) activeHolderLabels.set(lockName, options.holder);
+    // Cross-tab marker so a waiting tab can tell who holds the writer lock. Nobody else requests it.
+    let releaseMarker: (() => void) | null = null;
+    if (markerName && webLocks) {
+      await new Promise<void>((resolve) => {
+        void webLocks
+          .request(markerName, { mode: 'exclusive' }, () => {
+            resolve();
+            return new Promise<void>((release) => {
+              releaseMarker = release;
+            });
+          })
+          .catch(() => resolve());
+      });
+    }
     try {
       return await fn(lock);
     } finally {
       heldLocks.delete(lock);
+      if (options?.holder) activeHolderLabels.delete(lockName);
+      (releaseMarker as (() => void) | null)?.();
     }
   };
 

@@ -778,6 +778,8 @@ export interface InMemoryDriveFaultHooks {
   /** Fails once after committing this many resumable chunks across uploads (then clears). */
   failNextResumableAfterChunks?: { count: number; error: "offline" | "expired" };
   /** Forces Drive's returned upload metadata to carry a wrong checksum or size for matching file names. */
+  /** Test seam: awaited at the start of every upload, so a test can hold a running backup open. */
+  beforeUpload?: () => Promise<void>;
   corruptReturnedMetadataFor?: (name: string) => { size?: number; sha256Checksum?: string } | undefined;
 }
 
@@ -932,6 +934,7 @@ export class InMemoryDriveAdapter implements DriveAdapter {
 
   async uploadFile(request: DriveUploadRequest): Promise<DriveItem> {
     this.checkAccess(request.signal);
+    await this.hooks.beforeUpload?.();
     const threshold = request.resumableThresholdBytes ?? DEFAULT_RESUMABLE_THRESHOLD_BYTES;
     const sessionKey =
       request.resumableSessionKey ??
