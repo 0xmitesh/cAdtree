@@ -42,18 +42,44 @@ export function nativeDirectory(
       return {
         kind: "file",
         name,
-        getFile: async () => ({
-          ...(await dir.statFile([name])),
-          stream: () =>
-            new ReadableStream({
-              async start(controller) {
-                controller.enqueue(await dir.readFileBytes([name]));
-                controller.close();
+        getFile: async () => {
+          const stat = await dir.statFile([name]);
+          const readBytes = () => dir.readFileBytes([name]);
+          const makeSlice = (start = 0, end = stat.size): Blob => {
+            const clampedStart = Math.max(0, Math.min(stat.size, start));
+            const clampedEnd = Math.max(clampedStart, Math.min(stat.size, end));
+            return {
+              size: clampedEnd - clampedStart,
+              type: "",
+              slice: (s = 0, e = clampedEnd - clampedStart) =>
+                makeSlice(clampedStart + s, clampedStart + e),
+              stream: () =>
+                new ReadableStream({
+                  async start(controller) {
+                    const bytes = await readBytes();
+                    controller.enqueue(bytes.subarray(clampedStart, clampedEnd));
+                    controller.close();
+                  },
+                }),
+              arrayBuffer: async () => {
+                const bytes = await readBytes();
+                const sub = bytes.subarray(clampedStart, clampedEnd);
+                return sub.buffer.slice(sub.byteOffset, sub.byteOffset + sub.byteLength);
               },
-            }),
-          arrayBuffer: async () => (await dir.readFileBytes([name])).buffer,
-          text: () => dir.readFileText([name]),
-        }),
+              bytes: async () => (await readBytes()).subarray(clampedStart, clampedEnd),
+              text: async () =>
+                new TextDecoder().decode((await readBytes()).subarray(clampedStart, clampedEnd)),
+            } as unknown as Blob;
+          };
+          return {
+            ...stat,
+            type: "",
+            slice: makeSlice,
+            stream: () => makeSlice(0, stat.size).stream(),
+            arrayBuffer: () => makeSlice(0, stat.size).arrayBuffer(),
+            text: () => dir.readFileText([name]),
+          };
+        },
         createWritable: async () => {
           const chunks: Uint8Array[] = [];
           return {

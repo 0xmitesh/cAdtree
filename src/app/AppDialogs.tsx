@@ -35,6 +35,7 @@ export interface AppDialogsProps {
   accountDialog: AccountDialog | null;
   setAccountDialog: Dispatch<SetStateAction<AccountDialog | null>>;
   accountUser: AccountUser | null;
+  driveBackupAvailable?: boolean;
   signOutPending: boolean;
   onSignOut: () => void;
   handleContinueWithGoogle: () => Promise<void>;
@@ -69,6 +70,7 @@ export function AppDialogs({
   accountDialog,
   setAccountDialog,
   accountUser,
+  driveBackupAvailable = false,
   signOutPending,
   onSignOut,
   handleContinueWithGoogle,
@@ -137,6 +139,7 @@ export function AppDialogs({
       {accountDialog ? (
         <AccountModal
           user={accountUser}
+          driveBackupAvailable={driveBackupAvailable}
           signOutPending={signOutPending}
           onSignOut={onSignOut}
           signingIn={accountDialog.signingIn}

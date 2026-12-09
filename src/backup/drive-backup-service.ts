@@ -1,0 +1,1809 @@
+/**
+ * Whole-home Google Drive backup and restore service.
+ *
+ * Covers (D105, D106):
+ * - Home metadata: `.cadtree-home.json`, `.cadtree-home/workspaces/`
+ * - Each workspace's `.cadtree-workspace.json`
+ * - Every ready project's `.cadtree/`, immutable `vault/` records, `_MAP cAdtree.txt`,
+ *   and `_RESTORE cAdtree.html`
+ * - Excludes `vault/staging/`, `vault/cache/`, `vault/quarantine/`, `working/`, `Discarded/`,
+ *   and untracked OS clutter / temporary files.
+ * - Refuses backup when a ready project has unsaved changes (tells the user to save a version first).
+ * - Never overwrites a revision record or immutable vault file whose checksum differs on Drive.
+ * - Restores only into a new empty local folder, respects path-budget limits, downloads into staging,
+ *   verifies every object with `verifyStoredObject`, and validates each project with `openExistingVault`.
+ */
+
+import { getBranchBaseline } from "../engine/branch-state";
+import { componentWriteBlock } from "../engine/component-identity";
+import { folderNameFor } from "../engine/folder-names";
+import {
+  FileConflictError,
+  type FileSystemDirectoryAdapter,
+  splitAndValidatePath,
+  validateDirectoryIsolation,
+} from "../engine/fs-adapter";
+import { hashStream, hashString } from "../engine/hash";
+import {
+  homeIndexPath,
+  homeReadmePath,
+  projectMapPath,
+  restorePagePath,
+} from "../engine/offline-guide-paths";
+import {
+  BLOCK_PATH_CHARS,
+  CASE_ALLOWANCE,
+  CRSWAP_CHARS,
+  PathBudgetError,
+  checkWorstPath,
+  joinAddress,
+  longestOf,
+  projectWorstPath,
+  workspaceWorstPath,
+} from "../engine/path-budget";
+import {
+  getObjectPathSegments,
+  removeEmptyStagingSession,
+  verifyStoredObject,
+  writeAndVerifyObject,
+} from "../engine/object-store";
+import { referenceWriteBlock, verifyReferenceLibraryContent } from "../engine/references";
+import {
+  isEffectivelyEmpty,
+  isSystemClutterName,
+  isTemporaryFileName,
+  scanBranchChanges,
+} from "../engine/scanner";
+import { type VaultState } from "../engine/types";
+import { openExistingVault } from "../engine/vault-service";
+import {
+  type HomeIdentity,
+  type HomeState,
+  type HomeWorkspaceEntry,
+  openHome,
+} from "../engine/home-service";
+import {
+  type ManagedProject,
+  managementChecksum,
+  openWorkspace,
+  resolveManagedProject,
+} from "../engine/workspace-service";
+import { applicationCaptureBlock } from "../engine/application-records";
+import { withProjectWriterLock } from "../engine/locks";
+import {
+  DRIVE_FOLDER_MIME,
+  type DriveAdapter,
+  type DriveItem,
+  DriveChecksumError,
+  DriveConflictError,
+  verifyDriveItemIntegrity,
+} from "./drive-adapter";
+import { md5Blob } from "./md5";
+
+export const CADTREE_BACKUPS_FOLDER_NAME = "cAdtree Backups";
+
+export interface BackupProgress {
+  phase: "scanning" | "checking_drive" | "uploading" | "downloading" | "verifying" | "restoring";
+  currentFile?: string;
+  processedFiles: number;
+  totalFiles: number;
+  processedBytes: number;
+  totalBytes: number;
+  message: string;
+}
+
+export interface UnsavedProjectWarning {
+  workspaceName: string;
+  projectName: string;
+  branchName: string;
+  reason: string;
+}
+
+export interface SkippedBackupEntry {
+  kind: "workspace" | "project";
+  name: string;
+  workspaceName?: string;
+  status: string;
+  reason: string;
+}
+
+export interface HomeBackupPlan {
+  home: HomeState;
+  driveFolderName: string;
+  workspacesToBackup: {
+    entry: HomeWorkspaceEntry;
+    directory: string;
+    registrationFiles: string[];
+  }[];
+  projectsToBackup: {
+    workspaceDirectory: string;
+    workspaceName: string;
+    containerPath: string;
+    project: ManagedProject;
+  }[];
+  unsavedProjects: UnsavedProjectWarning[];
+  skippedEntries: SkippedBackupEntry[];
+}
+
+export interface HomeBackupResult {
+  driveFolderId: string;
+  driveFolderName: string;
+  uploadedFiles: number;
+  skippedFiles: number;
+  uploadedBytes: number;
+  skippedBytes: number;
+  workspacesBackedUp: number;
+  projectsBackedUp: number;
+  completedAt: string;
+}
+
+export interface DriveBackupSummary {
+  folderId: string;
+  folderName: string;
+  homeId: string;
+  homeName: string;
+  createdAt?: string;
+  modifiedTime?: string;
+  workspaceCount: number;
+  projectCount: number;
+}
+
+export interface HomeRestoreResult {
+  homeState: HomeState;
+  workspacesRestored: number;
+  projectsRestored: number;
+  filesRestored: number;
+  bytesRestored: number;
+}
+
+export class UnsavedChangesBackupError extends Error {
+  constructor(readonly unsaved: UnsavedProjectWarning[]) {
+    const details = unsaved
+      .map((u) => `${u.projectName} (${u.branchName}): ${u.reason}`)
+      .join("; ");
+    super(`Save a version first before backing up. Unsaved changes found in: ${details}`);
+    this.name = "UnsavedChangesBackupError";
+  }
+}
+
+export function driveHomeFolderName(homeName: string, homeId: string): string {
+  const shortId = homeId.replace(/^home-/, "").slice(0, 8) || homeId.slice(0, 8);
+  const safeName = folderNameFor(homeName, "Cadtree Home");
+  return `${safeName} (${shortId})`;
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new DOMException("Operation cancelled.", "AbortError");
+  }
+}
+
+function isClutterOrTempEntry(name: string, siblingNames: ReadonlySet<string>): boolean {
+  if (isSystemClutterName(name) || isTemporaryFileName(name)) return true;
+  if (name.startsWith("._") && name.length > 2 && siblingNames.has(name.slice(2))) return true;
+  return false;
+}
+
+async function readBlobFromAdapter(
+  dir: FileSystemDirectoryAdapter,
+  segments: string[],
+): Promise<Blob> {
+  if (dir.readFileBlob) {
+    return dir.readFileBlob(segments);
+  }
+  const bytes = await dir.readFileBytes(segments);
+  return new Blob([new Uint8Array(bytes)]);
+}
+
+async function hashLocalFile(
+  dir: FileSystemDirectoryAdapter,
+  segments: string[],
+  signal?: AbortSignal,
+): Promise<{ sha256: string; size: number }> {
+  const stream = await dir.readFileStream(segments);
+  return hashStream(stream, { signal });
+}
+
+async function findProjectUnsavedWarnings(
+  workspaceName: string,
+  projectName: string,
+  project: ManagedProject,
+  signal?: AbortSignal,
+): Promise<UnsavedProjectWarning[]> {
+  const warnings: UnsavedProjectWarning[] = [];
+  for (const branch of project.vaultState.branches) {
+    throwIfAborted(signal);
+    const appBlock = applicationCaptureBlock(project.vaultState, branch.branchId);
+    if (appBlock) {
+      warnings.push({
+        workspaceName,
+        projectName,
+        branchName: branch.name,
+        reason: appBlock,
+      });
+      continue;
+    }
+    const workingDir = project.workingFolders[branch.branchId];
+    if (!workingDir) {
+      warnings.push({
+        workspaceName,
+        projectName,
+        branchName: branch.name,
+        reason: "Working folder is not connected.",
+      });
+      continue;
+    }
+    const baseline = getBranchBaseline(project.vaultState, branch.branchId);
+    const scan = await scanBranchChanges(workingDir, branch.branchId, baseline, {
+      signal,
+    });
+    if (scan.errors.length > 0) {
+      warnings.push({
+        workspaceName,
+        projectName,
+        branchName: branch.name,
+        reason: `Could not read ${scan.errors[0].path}: ${scan.errors[0].error}`,
+      });
+    } else if (scan.hasChanges) {
+      warnings.push({
+        workspaceName,
+        projectName,
+        branchName: branch.name,
+        reason: "Has unsaved working changes.",
+      });
+    }
+  }
+  return warnings;
+}
+
+/**
+ * Inspects an open Cadtree home to determine what will be backed up and whether any ready
+ * project has unsaved changes (D105, D106). Read-only.
+ */
+export async function inspectHomeForBackup(
+  homeRoot: FileSystemDirectoryAdapter,
+  options?: { signal?: AbortSignal; onProgress?: (p: BackupProgress) => void },
+): Promise<HomeBackupPlan> {
+  throwIfAborted(options?.signal);
+  options?.onProgress?.({
+    phase: "scanning",
+    processedFiles: 0,
+    totalFiles: 0,
+    processedBytes: 0,
+    totalBytes: 0,
+    message: "Checking workspaces and projects for unsaved changes…",
+  });
+
+  const home = await openHome(homeRoot);
+  const workspacesToBackup: HomeBackupPlan["workspacesToBackup"] = [];
+  const projectsToBackup: HomeBackupPlan["projectsToBackup"] = [];
+  const unsavedProjects: UnsavedProjectWarning[] = [];
+  const skippedEntries: SkippedBackupEntry[] = [];
+
+  for (const entry of home.workspaces) {
+    throwIfAborted(options?.signal);
+    if (
+      !entry.workspace ||
+      !entry.directory ||
+      entry.status === "incomplete" ||
+      entry.status === "duplicate"
+    ) {
+      skippedEntries.push({
+        kind: "workspace",
+        name: entry.name,
+        status: entry.status,
+        reason: entry.issues.join(" ") || `Workspace is ${entry.status}.`,
+      });
+      continue;
+    }
+
+    const registrationFiles: string[] = [];
+    if (entry.key.endsWith(".json") && !entry.key.startsWith("unregistered:")) {
+      const readyKey = entry.key.replace(/\.json$/, ".ready.json");
+      registrationFiles.push(entry.key, readyKey);
+    }
+
+    workspacesToBackup.push({
+      entry,
+      directory: entry.directory,
+      registrationFiles,
+    });
+
+    for (const projEntry of entry.workspace.projects) {
+      throwIfAborted(options?.signal);
+      if (projEntry.status !== "ready" || !projEntry.project) {
+        skippedEntries.push({
+          kind: "project",
+          name: projEntry.name,
+          workspaceName: entry.name,
+          status: projEntry.status,
+          reason: projEntry.issues.join(" ") || `Project is ${projEntry.status}.`,
+        });
+        continue;
+      }
+
+      const project = projEntry.project;
+      projectsToBackup.push({
+        workspaceDirectory: entry.directory,
+        workspaceName: entry.name,
+        containerPath: projEntry.containerPath,
+        project,
+      });
+      unsavedProjects.push(
+        ...(await findProjectUnsavedWarnings(
+          entry.name,
+          projEntry.name,
+          project,
+          options?.signal,
+        )),
+      );
+    }
+  }
+
+  return {
+    home,
+    driveFolderName: driveHomeFolderName(home.identity.name, home.identity.homeId),
+    workspacesToBackup,
+    projectsToBackup,
+    unsavedProjects,
+    skippedEntries,
+  };
+}
+
+interface PlannedUploadFile {
+  driveRelativePath: string;
+  kind: "immutable" | "mutable_guide";
+  order: number;
+  dir: FileSystemDirectoryAdapter;
+  segments: string[];
+  /** Present when collection already verified sha256 + size (e.g. vault objects, M4). */
+  verifiedSha256?: string;
+  verifiedSize?: number;
+}
+
+const EXCLUDED_VAULT_SUBDIRS = new Set(["staging", "cache", "quarantine"]);
+
+interface CollectedProjectData {
+  files: PlannedUploadFile[];
+  emptyDirs: string[];
+}
+
+async function collectDirectoryEntries(
+  rootDir: FileSystemDirectoryAdapter,
+  currentSegments: string[],
+  drivePrefix: string[],
+  kind: "immutable" | "mutable_guide",
+  order: number,
+  outFiles: PlannedUploadFile[],
+  outEmptyDirs: string[],
+  signal?: AbortSignal,
+  excludeTopNames?: ReadonlySet<string>,
+): Promise<void> {
+  throwIfAborted(signal);
+  const target = currentSegments.length
+    ? await rootDir.getDirectory(currentSegments, { create: false })
+    : rootDir;
+  const entries = await target.listEntries();
+  const siblingNames = new Set(entries.map((e) => e.name));
+  let hasKeptEntry = false;
+  for (const entry of entries) {
+    throwIfAborted(signal);
+    if (excludeTopNames?.has(entry.name)) continue;
+    if (entry.kind === "directory") {
+      hasKeptEntry = true;
+      await collectDirectoryEntries(
+        rootDir,
+        [...currentSegments, entry.name],
+        [...drivePrefix, entry.name],
+        kind,
+        order,
+        outFiles,
+        outEmptyDirs,
+        signal,
+      );
+    } else if (!isClutterOrTempEntry(entry.name, siblingNames)) {
+      hasKeptEntry = true;
+      const segments = [...currentSegments, entry.name];
+      const rel = [...drivePrefix, entry.name].join("/");
+      const fileOrder =
+        rel.endsWith("/.cadtree/ready.json")
+          ? 6
+          : rel.includes("/vault/revisions/")
+            ? 3
+            : rel.includes("/vault/completed/")
+              ? 4
+              : order;
+      outFiles.push({
+        driveRelativePath: rel,
+        kind,
+        order: fileOrder,
+        dir: rootDir,
+        segments,
+      });
+    }
+  }
+  if (!hasKeptEntry && currentSegments.length > 0) {
+    outEmptyDirs.push(drivePrefix.join("/"));
+  }
+}
+
+function collectReferencedObjects(state: VaultState): Map<string, number> {
+  const referenced = new Map<string, number>();
+  for (const rev of state.revisions) {
+    for (const f of rev.manifest.files) {
+      const existing = referenced.get(f.sha256);
+      if (existing !== undefined && existing !== f.size) {
+        throw new Error(`Inconsistent object size in revision ${rev.manifest.revisionId} for ${f.path}.`);
+      }
+      referenced.set(f.sha256, f.size);
+    }
+  }
+  if (state.references) {
+    for (const ref of state.references.library) {
+      for (const v of ref.versions) {
+        referenced.set(v.sha256, v.size);
+      }
+    }
+    for (const catalog of Object.values(state.references.catalogs)) {
+      for (const ref of catalog.record.references) {
+        for (const v of ref.versions) {
+          referenced.set(v.sha256, v.size);
+        }
+      }
+    }
+  }
+  return referenced;
+}
+
+async function collectHomeAndWorkspaceMetadata(
+  plan: HomeBackupPlan,
+  signal?: AbortSignal,
+): Promise<CollectedProjectData> {
+  const files: PlannedUploadFile[] = [];
+  const emptyDirs: string[] = [];
+  const homeRoot = plan.home.root;
+
+  files.push({
+    driveRelativePath: ".cadtree-home.json",
+    kind: "immutable",
+    order: 9,
+    dir: homeRoot,
+    segments: [".cadtree-home.json"],
+  });
+
+  for (const guidePath of [homeReadmePath(), homeIndexPath()]) {
+    throwIfAborted(signal);
+    if (await homeRoot.hasFile(guidePath)) {
+      files.push({
+        driveRelativePath: guidePath.join("/"),
+        kind: "mutable_guide",
+        order: 9,
+        dir: homeRoot,
+        segments: guidePath,
+      });
+    }
+  }
+
+  for (const ws of plan.workspacesToBackup) {
+    throwIfAborted(signal);
+    for (const regFile of ws.registrationFiles) {
+      const segments = [".cadtree-home", "workspaces", regFile];
+      if (await homeRoot.hasFile(segments)) {
+        files.push({
+          driveRelativePath: segments.join("/"),
+          kind: "immutable",
+          order: regFile.endsWith(".ready.json") ? 9 : 8,
+          dir: homeRoot,
+          segments,
+        });
+      }
+    }
+    const wsRoot = ws.entry.workspace!.root;
+    files.push({
+      driveRelativePath: `${ws.directory}/.cadtree-workspace.json`,
+      kind: "immutable",
+      order: 7,
+      dir: wsRoot,
+      segments: [".cadtree-workspace.json"],
+    });
+  }
+
+  return { files, emptyDirs };
+}
+
+async function collectSingleProjectUploadFiles(
+  wsRoot: FileSystemDirectoryAdapter,
+  workspaceDirectory: string,
+  containerPath: string,
+  project: ManagedProject,
+  signal?: AbortSignal,
+): Promise<CollectedProjectData> {
+  const files: PlannedUploadFile[] = [];
+  const emptyDirs: string[] = [];
+  const containerSegments = splitAndValidatePath(containerPath);
+  const containerDir = await wsRoot.getDirectory(containerSegments, { create: false });
+  const driveProjPrefix = [workspaceDirectory, ...containerSegments];
+
+  // .cadtree/
+  await collectDirectoryEntries(
+    containerDir,
+    [".cadtree"],
+    [...driveProjPrefix, ".cadtree"],
+    "immutable",
+    5,
+    files,
+    emptyDirs,
+    signal,
+  );
+
+  // Offline guide files per project
+  for (const guidePath of [projectMapPath(), restorePagePath()]) {
+    if (await containerDir.hasFile(guidePath)) {
+      files.push({
+        driveRelativePath: [...driveProjPrefix, ...guidePath].join("/"),
+        kind: "mutable_guide",
+        order: 6,
+        dir: containerDir,
+        segments: guidePath,
+      });
+    }
+  }
+
+  // Referenced objects verified once during collection; reuse sha256 + size directly (M4)
+  const vaultDir = project.vaultDir;
+  const referencedObjects = collectReferencedObjects(project.vaultState);
+  for (const [sha256, expectedSize] of referencedObjects) {
+    throwIfAborted(signal);
+    const verification = await verifyStoredObject(vaultDir, sha256, expectedSize, signal);
+    if (!verification.valid) {
+      throw new Error(
+        `Cannot back up project "${project.record.name}": ${verification.reason ?? `corrupt object ${sha256}`}`,
+      );
+    }
+    const objSegments = getObjectPathSegments(sha256);
+    files.push({
+      driveRelativePath: [...driveProjPrefix, "vault", ...objSegments].join("/"),
+      kind: "immutable",
+      order: 1,
+      dir: vaultDir,
+      segments: objSegments,
+      verifiedSha256: sha256,
+      verifiedSize: expectedSize,
+    });
+  }
+
+  // Immutable vault/ records (excluding objects/ handled above and staging/cache/quarantine)
+  const vaultExcludes = new Set([...EXCLUDED_VAULT_SUBDIRS, "objects"]);
+  await collectDirectoryEntries(
+    vaultDir,
+    [],
+    [...driveProjPrefix, "vault"],
+    "immutable",
+    2,
+    files,
+    emptyDirs,
+    signal,
+    vaultExcludes,
+  );
+
+  return { files, emptyDirs };
+}
+
+const LIST_TREE_CONCURRENCY = 4;
+
+function assertSafeDriveSegment(name: string): void {
+  if (!name || name === "." || name === ".." || name.includes("/") || name.includes("\\")) {
+    throw new Error(`Backup contains unsafe path segment "${name}".`);
+  }
+}
+
+async function listDriveTree(
+  drive: DriveAdapter,
+  rootFolderId: string,
+  signal?: AbortSignal,
+): Promise<{
+  foldersByPath: Map<string, DriveItem>;
+  filesByPath: Map<string, DriveItem>;
+}> {
+  const foldersByPath = new Map<string, DriveItem>();
+  const filesByPath = new Map<string, DriveItem>();
+  const frontier: { id: string; prefix: string }[] = [{ id: rootFolderId, prefix: "" }];
+
+  while (frontier.length > 0) {
+    throwIfAborted(signal);
+    const batch = frontier.splice(0, LIST_TREE_CONCURRENCY);
+    const batchResults = await Promise.all(
+      batch.map(async (node) => ({
+        prefix: node.prefix,
+        children: await drive.listChildren(node.id, { signal }),
+      })),
+    );
+    for (const { prefix, children } of batchResults) {
+      for (const child of children) {
+        assertSafeDriveSegment(child.name);
+        const rel = prefix ? `${prefix}/${child.name}` : child.name;
+        if (child.mimeType === DRIVE_FOLDER_MIME) {
+          if (!foldersByPath.has(rel)) {
+            foldersByPath.set(rel, child);
+          }
+          frontier.push({ id: child.id, prefix: rel });
+        } else if (!filesByPath.has(rel)) {
+          filesByPath.set(rel, child);
+        }
+      }
+    }
+  }
+
+  return { foldersByPath, filesByPath };
+}
+
+async function findBackupsRootFolder(
+  drive: DriveAdapter,
+  createIfMissing: boolean,
+  signal?: AbortSignal,
+): Promise<DriveItem | null> {
+  const rootChildren = await drive.listChildren("root", { signal });
+  const matches = rootChildren.filter(
+    (item) =>
+      item.mimeType === DRIVE_FOLDER_MIME && item.name === CADTREE_BACKUPS_FOLDER_NAME,
+  );
+  const tagged = matches.find((item) => item.appProperties?.cadtreeBackupRoot === "1");
+  if (tagged) return tagged;
+  if (matches.length > 0) return matches[0];
+  if (!createIfMissing) return null;
+  return drive.createFolder("root", CADTREE_BACKUPS_FOLDER_NAME, {
+    appProperties: { cadtreeBackupRoot: "1" },
+    signal,
+  });
+}
+
+async function findOrCreateHomeFolder(
+  drive: DriveAdapter,
+  backupsRootId: string,
+  home: HomeState,
+  signal?: AbortSignal,
+): Promise<{ folder: DriveItem; existed: boolean }> {
+  const folderName = driveHomeFolderName(home.identity.name, home.identity.homeId);
+  const children = await drive.listChildren(backupsRootId, { signal });
+  const byId = children.find(
+    (item) =>
+      item.mimeType === DRIVE_FOLDER_MIME &&
+      item.appProperties?.cadtreeHomeId === home.identity.homeId,
+  );
+  if (byId) return { folder: byId, existed: true };
+  const byName = children.find(
+    (item) => item.mimeType === DRIVE_FOLDER_MIME && item.name === folderName,
+  );
+  if (byName) return { folder: byName, existed: true };
+  const created = await drive.createFolder(backupsRootId, folderName, {
+    appProperties: {
+      cadtreeHomeId: home.identity.homeId,
+      cadtreeHomeName: home.identity.name,
+    },
+    signal,
+  });
+  return { folder: created, existed: false };
+}
+
+async function ensureDriveFolderPath(
+  drive: DriveAdapter,
+  homeFolderId: string,
+  folderSegments: string[],
+  foldersByPath: Map<string, DriveItem>,
+  signal?: AbortSignal,
+): Promise<string> {
+  let parentId = homeFolderId;
+  const built: string[] = [];
+  for (const segment of folderSegments) {
+    built.push(segment);
+    const key = built.join("/");
+    let folder = foldersByPath.get(key);
+    if (!folder) {
+      folder = await drive.createFolder(parentId, segment, { signal });
+      foldersByPath.set(key, folder);
+    }
+    parentId = folder.id;
+  }
+  return parentId;
+}
+
+type ResolvedBackupAction = PlannedUploadFile & {
+  sha256: string;
+  size: number;
+  action: "skip" | "create" | "update";
+  existingFileId?: string;
+};
+
+async function resolveFilesAgainstDrive(
+  plannedFiles: PlannedUploadFile[],
+  filesByPath: Map<string, DriveItem>,
+  signal?: AbortSignal,
+): Promise<{
+  toUpload: ResolvedBackupAction[];
+  skipped: ResolvedBackupAction[];
+  uploadBytes: number;
+  skippedBytes: number;
+}> {
+  const resolved: ResolvedBackupAction[] = [];
+  let uploadBytes = 0;
+
+  for (const file of plannedFiles) {
+    throwIfAborted(signal);
+    const digest =
+      file.verifiedSha256 !== undefined && file.verifiedSize !== undefined
+        ? { sha256: file.verifiedSha256, size: file.verifiedSize }
+        : await hashLocalFile(file.dir, file.segments, signal);
+
+    const existing = filesByPath.get(file.driveRelativePath);
+    if (existing) {
+      let matchesExisting = existing.size === digest.size;
+      if (matchesExisting) {
+        if (existing.sha256Checksum !== undefined) {
+          matchesExisting =
+            existing.sha256Checksum.toLowerCase() === digest.sha256.toLowerCase();
+        } else if (existing.md5Checksum !== undefined) {
+          const localMd5 = await md5Blob(
+            await readBlobFromAdapter(file.dir, file.segments),
+            signal,
+          );
+          matchesExisting = existing.md5Checksum.toLowerCase() === localMd5.toLowerCase();
+        } else {
+          matchesExisting = digest.size === 0;
+        }
+      }
+      if (matchesExisting) {
+        resolved.push({ ...file, ...digest, action: "skip" });
+        continue;
+      }
+      if (file.kind === "mutable_guide") {
+        resolved.push({
+          ...file,
+          ...digest,
+          action: "update",
+          existingFileId: existing.id,
+        });
+        uploadBytes += digest.size;
+        continue;
+      }
+      throw new DriveConflictError(
+        `Backup stopped: "${file.driveRelativePath}" on Google Drive has a different checksum than your local file. cAdtree never overwrites existing backup records.`,
+      );
+    }
+
+    resolved.push({ ...file, ...digest, action: "create" });
+    uploadBytes += digest.size;
+  }
+
+  const toUpload = resolved
+    .filter((r) => r.action !== "skip")
+    .sort((a, b) => a.order - b.order || a.driveRelativePath.localeCompare(b.driveRelativePath));
+  const skipped = resolved.filter((r) => r.action === "skip");
+  const skippedBytes = skipped.reduce((sum, s) => sum + s.size, 0);
+  return { toUpload, skipped, uploadBytes, skippedBytes };
+}
+
+function checkProjectDriveDivergence(
+  projectName: string,
+  workspaceDirectory: string,
+  containerPath: string,
+  plannedFiles: PlannedUploadFile[],
+  filesByPath: Map<string, DriveItem>,
+): void {
+  const localPaths = new Set(plannedFiles.map((f) => f.driveRelativePath));
+  const revPrefix = `${workspaceDirectory}/${containerPath}/vault/revisions/`;
+  const donePrefix = `${workspaceDirectory}/${containerPath}/vault/completed/`;
+  for (const drivePath of filesByPath.keys()) {
+    if (
+      ((drivePath.startsWith(revPrefix) && drivePath.endsWith(".manifest.json")) ||
+        (drivePath.startsWith(donePrefix) && drivePath.endsWith(".done.json"))) &&
+      !localPaths.has(drivePath)
+    ) {
+      throw new DriveConflictError(
+        `Backup stopped: Google Drive already contains a saved version record for "${projectName}" that is not in this local folder (${drivePath}). Back up elsewhere or restore first instead of overwriting.`,
+      );
+    }
+  }
+}
+
+/**
+ * Backs up a whole Cadtree home (saved versions only) incrementally to Google Drive.
+ * Takes `withProjectWriterLock` per project while re-opening, collecting, and uploading
+ * so concurrent local saves cannot tear manifests vs vault objects (M1).
+ */
+export async function backupHomeToDrive(params: {
+  homeRoot: FileSystemDirectoryAdapter;
+  drive: DriveAdapter;
+  plan?: HomeBackupPlan;
+  chunkBytes?: number;
+  resumableThresholdBytes?: number;
+  onProgress?: (progress: BackupProgress) => void;
+  signal?: AbortSignal;
+}): Promise<HomeBackupResult> {
+  const { homeRoot, drive, signal, onProgress } = params;
+  throwIfAborted(signal);
+
+  const plan = params.plan ?? (await inspectHomeForBackup(homeRoot, { signal, onProgress }));
+  if (plan.unsavedProjects.length > 0) {
+    throw new UnsavedChangesBackupError(plan.unsavedProjects);
+  }
+
+  onProgress?.({
+    phase: "checking_drive",
+    processedFiles: 0,
+    totalFiles: 0,
+    processedBytes: 0,
+    totalBytes: 0,
+    message: "Checking existing Google Drive backup…",
+  });
+
+  const backupsRoot = (await findBackupsRootFolder(drive, true, signal))!;
+  const { folder: homeFolder, existed } = await findOrCreateHomeFolder(
+    drive,
+    backupsRoot.id,
+    plan.home,
+    signal,
+  );
+
+  const { foldersByPath, filesByPath } = existed
+    ? await listDriveTree(drive, homeFolder.id, signal)
+    : { foldersByPath: new Map<string, DriveItem>(), filesByPath: new Map<string, DriveItem>() };
+
+  let totalUploadedFiles = 0;
+  let totalSkippedFiles = 0;
+  let totalUploadedBytes = 0;
+  let totalSkippedBytes = 0;
+  let totalQueuedFiles = 0;
+  let totalQueuedBytes = 0;
+
+  const uploadBatch = async (
+    items: ResolvedBackupAction[],
+    emptyDirs: string[],
+    batchBytes: number,
+  ) => {
+    totalQueuedFiles += items.length;
+    totalQueuedBytes += batchBytes;
+
+    for (const item of items) {
+      throwIfAborted(signal);
+      const parts = item.driveRelativePath.split("/");
+      const fileName = parts[parts.length - 1];
+      const parentSegments = parts.slice(0, -1);
+
+      onProgress?.({
+        phase: "uploading",
+        currentFile: item.driveRelativePath,
+        processedFiles: totalUploadedFiles,
+        totalFiles: totalQueuedFiles,
+        processedBytes: totalUploadedBytes,
+        totalBytes: totalQueuedBytes,
+        message: `Uploading ${item.driveRelativePath}…`,
+      });
+
+      const parentId = await ensureDriveFolderPath(
+        drive,
+        homeFolder.id,
+        parentSegments,
+        foldersByPath,
+        signal,
+      );
+      const blob = await readBlobFromAdapter(item.dir, item.segments);
+      const uploaded = await drive.uploadFile({
+        parentId,
+        name: fileName,
+        existingFileId: item.existingFileId,
+        blob,
+        size: item.size,
+        sha256: item.sha256,
+        resumableSessionKey: `${plan.home.identity.homeId}/${item.driveRelativePath}:${item.size}:${item.sha256}`,
+        chunkBytes: params.chunkBytes,
+        resumableThresholdBytes: params.resumableThresholdBytes,
+        onChunkProgress: (chunkUploaded) => {
+          onProgress?.({
+            phase: "uploading",
+            currentFile: item.driveRelativePath,
+            processedFiles: totalUploadedFiles,
+            totalFiles: totalQueuedFiles,
+            processedBytes: totalUploadedBytes + chunkUploaded,
+            totalBytes: totalQueuedBytes,
+            message: `Uploading ${item.driveRelativePath}…`,
+          });
+        },
+        signal,
+      });
+      const expectedMd5 =
+        !uploaded.sha256Checksum && uploaded.md5Checksum !== undefined
+          ? await md5Blob(blob, signal)
+          : undefined;
+      verifyDriveItemIntegrity(uploaded, item.size, item.sha256, item.driveRelativePath, expectedMd5);
+      filesByPath.set(item.driveRelativePath, uploaded);
+      totalUploadedFiles++;
+      totalUploadedBytes += item.size;
+    }
+
+    for (const emptyDir of emptyDirs) {
+      throwIfAborted(signal);
+      await ensureDriveFolderPath(
+        drive,
+        homeFolder.id,
+        emptyDir.split("/"),
+        foldersByPath,
+        signal,
+      );
+    }
+  };
+
+  // Back up each ready project under its project writer lock (M1)
+  for (const proj of plan.projectsToBackup) {
+    throwIfAborted(signal);
+    const wsRoot = plan.home.workspaces.find((w) => w.directory === proj.workspaceDirectory)!
+      .workspace!.root;
+
+    await withProjectWriterLock(proj.project.record.projectId, async () => {
+      throwIfAborted(signal);
+      const freshProject = await resolveManagedProject(wsRoot, proj.containerPath);
+      if (!freshProject.ready || freshProject.issues.length > 0) {
+        throw new Error(
+          freshProject.issues.join(" ") ||
+            `Project "${proj.project.record.name}" is no longer ready for backup.`,
+        );
+      }
+      const freshUnsaved = await findProjectUnsavedWarnings(
+        proj.workspaceName,
+        freshProject.record.name,
+        freshProject,
+        signal,
+      );
+      if (freshUnsaved.length > 0) {
+        throw new UnsavedChangesBackupError(freshUnsaved);
+      }
+
+      const collected = await collectSingleProjectUploadFiles(
+        wsRoot,
+        proj.workspaceDirectory,
+        proj.containerPath,
+        freshProject,
+        signal,
+      );
+      checkProjectDriveDivergence(
+        freshProject.record.name,
+        proj.workspaceDirectory,
+        proj.containerPath,
+        collected.files,
+        filesByPath,
+      );
+      const resolved = await resolveFilesAgainstDrive(
+        collected.files,
+        filesByPath,
+        signal,
+      );
+      totalSkippedFiles += resolved.skipped.length;
+      totalSkippedBytes += resolved.skippedBytes;
+      await uploadBatch(resolved.toUpload, collected.emptyDirs, resolved.uploadBytes);
+    });
+  }
+
+  // Back up home & workspace metadata and guides after all projects succeed
+  const homeMeta = await collectHomeAndWorkspaceMetadata(plan, signal);
+  const resolvedMeta = await resolveFilesAgainstDrive(homeMeta.files, filesByPath, signal);
+  totalSkippedFiles += resolvedMeta.skipped.length;
+  totalSkippedBytes += resolvedMeta.skippedBytes;
+  await uploadBatch(resolvedMeta.toUpload, homeMeta.emptyDirs, resolvedMeta.uploadBytes);
+
+  onProgress?.({
+    phase: "uploading",
+    processedFiles: totalUploadedFiles,
+    totalFiles: totalQueuedFiles,
+    processedBytes: totalUploadedBytes,
+    totalBytes: totalQueuedBytes,
+    message: "Backup complete.",
+  });
+
+  return {
+    driveFolderId: homeFolder.id,
+    driveFolderName: homeFolder.name,
+    uploadedFiles: totalUploadedFiles,
+    skippedFiles: totalSkippedFiles,
+    uploadedBytes: totalUploadedBytes,
+    skippedBytes: totalSkippedBytes,
+    workspacesBackedUp: plan.workspacesToBackup.length,
+    projectsBackedUp: plan.projectsToBackup.length,
+    completedAt: new Date().toISOString(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Listing & Restore
+// ---------------------------------------------------------------------------
+
+async function downloadVerifiedBytes(
+  drive: DriveAdapter,
+  item: DriveItem,
+  label: string,
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
+  const stream = await drive.downloadFileStream(item.id, { signal });
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      throwIfAborted(signal);
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.byteLength > 0) {
+        chunks.push(value);
+        total += value.byteLength;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let pos = 0;
+  for (const c of chunks) {
+    bytes.set(c, pos);
+    pos += c.byteLength;
+  }
+  const sha = await hashStream(
+    new ReadableStream({
+      start(c) {
+        if (bytes.byteLength > 0) c.enqueue(bytes);
+        c.close();
+      },
+    }),
+    { signal },
+  );
+  if (item.size !== undefined && sha.size !== item.size) {
+    throw new DriveChecksumError(
+      `Downloaded size mismatch for ${label}: expected ${item.size}, got ${sha.size}.`,
+    );
+  }
+  if (item.sha256Checksum) {
+    if (sha.sha256 !== item.sha256Checksum.toLowerCase()) {
+      throw new DriveChecksumError(
+        `Downloaded checksum mismatch for ${label}: expected ${item.sha256Checksum}, got ${sha.sha256}.`,
+      );
+    }
+  } else if (item.md5Checksum) {
+    const actualMd5 = await md5Blob(new Blob([bytes]), signal);
+    if (actualMd5 !== item.md5Checksum.toLowerCase()) {
+      throw new DriveChecksumError(
+        `Downloaded MD5 checksum mismatch for ${label}: expected ${item.md5Checksum}, got ${actualMd5}.`,
+      );
+    }
+  }
+  return bytes;
+}
+
+function assertSafeRestorePaths(
+  filesByPath: Map<string, DriveItem>,
+  foldersByPath: Map<string, DriveItem>,
+): void {
+  const check = (relPath: string) => {
+    const segs = splitAndValidatePath(relPath);
+    for (let i = 0; i < segs.length; i++) {
+      if (segs[i] === "projects" && i + 2 < segs.length) {
+        const sub = segs[i + 2];
+        if (sub === "working" || sub === "Discarded") {
+          throw new Error(
+            `Restore rejected: backup contains excluded path "${relPath}".`,
+          );
+        }
+        if (sub === "vault" && i + 3 < segs.length && EXCLUDED_VAULT_SUBDIRS.has(segs[i + 3])) {
+          throw new Error(
+            `Restore rejected: backup contains excluded vault directory "${relPath}".`,
+          );
+        }
+      }
+    }
+  };
+  for (const relPath of foldersByPath.keys()) check(relPath);
+  for (const relPath of filesByPath.keys()) check(relPath);
+}
+
+function validateHomeIdentityRecord(raw: unknown): HomeIdentity {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("Invalid Cadtree home record in backup.");
+  }
+  const r = raw as Record<string, unknown>;
+  if (r.schemaVersion !== 1 || r.payloadSha256 !== managementChecksum(r)) {
+    throw new Error("Cadtree home record checksum mismatch in backup.");
+  }
+  if (typeof r.homeId !== "string" || typeof r.name !== "string" || typeof r.createdAt !== "string") {
+    throw new Error("Invalid Cadtree home identity fields in backup.");
+  }
+  return r as unknown as HomeIdentity;
+}
+
+/** Lists backed-up Cadtree homes under `My Drive / cAdtree Backups`. */
+export async function listDriveHomeBackups(
+  drive: DriveAdapter,
+  options?: { signal?: AbortSignal },
+): Promise<DriveBackupSummary[]> {
+  throwIfAborted(options?.signal);
+  const root = await findBackupsRootFolder(drive, false, options?.signal);
+  if (!root) return [];
+  const children = await drive.listChildren(root.id, { signal: options?.signal });
+  const folders = children.filter((item) => item.mimeType === DRIVE_FOLDER_MIME);
+  const summaries: DriveBackupSummary[] = [];
+
+  for (const folder of folders) {
+    throwIfAborted(options?.signal);
+    const inside = await drive.listChildren(folder.id, { signal: options?.signal });
+    const homeFile = inside.find(
+      (f) => f.mimeType !== DRIVE_FOLDER_MIME && f.name === ".cadtree-home.json",
+    );
+    if (!homeFile) continue;
+
+    try {
+      const bytes = await downloadVerifiedBytes(
+        drive,
+        homeFile,
+        `${folder.name}/.cadtree-home.json`,
+        options?.signal,
+      );
+      const identity = validateHomeIdentityRecord(JSON.parse(new TextDecoder().decode(bytes)));
+
+      // Count backed-up workspaces & projects
+      const wsRegFolder = inside.find(
+        (f) => f.mimeType === DRIVE_FOLDER_MIME && f.name === ".cadtree-home",
+      );
+      let workspaceCount = 0;
+      let projectCount = 0;
+      const wsFolders = inside.filter(
+        (f) => f.mimeType === DRIVE_FOLDER_MIME && !f.name.startsWith("."),
+      );
+      if (wsRegFolder) {
+        const regChildren = await drive.listChildren(wsRegFolder.id, { signal: options?.signal });
+        const workspacesDir = regChildren.find(
+          (f) => f.mimeType === DRIVE_FOLDER_MIME && f.name === "workspaces",
+        );
+        if (workspacesDir) {
+          const regs = await drive.listChildren(workspacesDir.id, { signal: options?.signal });
+          workspaceCount = regs.filter((r) => r.name.endsWith(".ready.json")).length;
+        }
+      } else {
+        workspaceCount = wsFolders.length;
+      }
+      for (const wsFolder of wsFolders) {
+        const wsInside = await drive.listChildren(wsFolder.id, { signal: options?.signal });
+        const projectsDir = wsInside.find(
+          (f) => f.mimeType === DRIVE_FOLDER_MIME && f.name === "projects",
+        );
+        if (projectsDir) {
+          const projItems = await drive.listChildren(projectsDir.id, { signal: options?.signal });
+          projectCount += projItems.filter((p) => p.mimeType === DRIVE_FOLDER_MIME).length;
+        }
+      }
+
+      summaries.push({
+        folderId: folder.id,
+        folderName: folder.name,
+        homeId: identity.homeId,
+        homeName: identity.name,
+        createdAt: identity.createdAt,
+        modifiedTime: folder.modifiedTime,
+        workspaceCount,
+        projectCount,
+      });
+    } catch {
+      // Skip incomplete or unreadable backup folders.
+    }
+  }
+
+  return summaries.sort((a, b) => a.homeName.localeCompare(b.homeName));
+}
+
+function checkRestorePathBudget(
+  destinationAddress: string,
+  filesByPath: Map<string, DriveItem>,
+  workspaceDirs: string[],
+  projectInfos: {
+    wsDir: string;
+    containerPath: string;
+    projLeaf: string;
+    longestUserFile: string;
+    longestUserDir: string;
+    caseAllowance: number;
+    workingPathsToWrite: { path: string; isFile: boolean }[];
+  }[],
+): void {
+  for (const wsDir of workspaceDirs) {
+    checkWorstPath(
+      workspaceWorstPath(joinAddress(destinationAddress, wsDir)),
+      "workspace",
+      wsDir,
+    );
+  }
+  for (const info of projectInfos) {
+    const projAddress = joinAddress(destinationAddress, info.wsDir, "projects", info.projLeaf);
+    checkWorstPath(
+      projectWorstPath({
+        projectAddress: projAddress,
+        longestUserFile: info.longestUserFile,
+        longestUserDir: info.longestUserDir,
+        caseAllowance: info.caseAllowance,
+      }),
+      "project",
+      info.projLeaf,
+    );
+    for (const workingItem of info.workingPathsToWrite) {
+      const full =
+        joinAddress(projAddress, ...workingItem.path.split("/")) +
+        (workingItem.isFile ? ".crswap" : "");
+      if (full.length > BLOCK_PATH_CHARS) {
+        throw new PathBudgetError(full.length, full, "project", info.projLeaf);
+      }
+    }
+  }
+  for (const relPath of filesByPath.keys()) {
+    const full = joinAddress(destinationAddress, ...relPath.split("/")) + ".crswap";
+    if (full.length > BLOCK_PATH_CHARS) {
+      const segments = relPath.split("/");
+      const shorten =
+        segments.length >= 4 && segments[1] === "projects"
+          ? ("project" as const)
+          : ("workspace" as const);
+      const checkedName = shorten === "project" ? segments[2] : segments[0];
+      throw new PathBudgetError(full.length, full, shorten, checkedName);
+    }
+  }
+}
+
+/**
+ * Restores a backed-up Cadtree home from Google Drive into a new, empty local folder.
+ * Downloads objects into vault staging, verifies every object with `verifyStoredObject`,
+ * validates every project with `openExistingVault`, materializes each case's latest saved
+ * version into its working folder, and marks the home ready only after all checks pass.
+ */
+export async function restoreHomeFromDrive(params: {
+  drive: DriveAdapter;
+  backup: DriveBackupSummary;
+  destinationRoot: FileSystemDirectoryAdapter;
+  destinationAddress?: string;
+  existingOpenHomeRoot?: FileSystemDirectoryAdapter | null;
+  onProgress?: (progress: BackupProgress) => void;
+  signal?: AbortSignal;
+}): Promise<HomeRestoreResult> {
+  const { drive, backup, destinationRoot, destinationAddress, onProgress, signal } = params;
+  throwIfAborted(signal);
+
+  if ((await destinationRoot.queryPermission("readwrite")) !== "granted") {
+    throw new Error("Grant read/write access to the destination folder before restoring.");
+  }
+  if (!isEffectivelyEmpty(await destinationRoot.listEntries())) {
+    throw new Error(
+      `Destination "${destinationRoot.name}" is not empty. Choose a new empty folder to restore from Google Drive.`,
+    );
+  }
+  if (params.existingOpenHomeRoot) {
+    await validateDirectoryIsolation(
+      params.existingOpenHomeRoot,
+      destinationRoot,
+      "Open Cadtree home",
+      "Restore destination",
+    );
+  }
+
+  onProgress?.({
+    phase: "checking_drive",
+    processedFiles: 0,
+    totalFiles: 0,
+    processedBytes: 0,
+    totalBytes: 0,
+    message: `Reading "${backup.homeName}" backup from Google Drive…`,
+  });
+
+  const { foldersByPath, filesByPath } = await listDriveTree(drive, backup.folderId, signal);
+  assertSafeRestorePaths(filesByPath, foldersByPath);
+  const homeIdentityItem = filesByPath.get(".cadtree-home.json");
+  if (!homeIdentityItem) {
+    throw new Error("Backup is missing .cadtree-home.json and cannot be restored.");
+  }
+  const homeIdentityBytes = await downloadVerifiedBytes(
+    drive,
+    homeIdentityItem,
+    ".cadtree-home.json",
+    signal,
+  );
+  const homeIdentity = validateHomeIdentityRecord(
+    JSON.parse(new TextDecoder().decode(homeIdentityBytes)),
+  );
+  if (homeIdentity.homeId !== backup.homeId) {
+    throw new Error("Backup home identity does not match the selected backup.");
+  }
+
+  // Discover workspaces & projects from the Drive tree
+  const regEntries = [...filesByPath.entries()]
+    .filter(
+      ([path]) =>
+        path.startsWith(".cadtree-home/workspaces/") &&
+        path.endsWith(".json") &&
+        !path.endsWith(".ready.json"),
+    )
+    .sort(([a], [b]) => a.localeCompare(b));
+
+  interface WorkspaceRestoreSpec {
+    wsDir: string;
+    regFile: string;
+    readyRegFile: string;
+    regBytes: Uint8Array;
+    readyRegBytes: Uint8Array;
+    wsMetaBytes: Uint8Array;
+    projects: {
+      containerPath: string;
+      projLeaf: string;
+      drivePrefix: string;
+    }[];
+  }
+
+  const workspaces: WorkspaceRestoreSpec[] = [];
+  for (const [regPath, regItem] of regEntries) {
+    throwIfAborted(signal);
+    const regFile = regPath.slice(".cadtree-home/workspaces/".length);
+    const readyRegFile = regFile.replace(/\.json$/, ".ready.json");
+    const readyItem = filesByPath.get(`.cadtree-home/workspaces/${readyRegFile}`);
+    if (!readyItem) {
+      throw new Error(`Backup workspace registration ${regFile} is incomplete (missing ready marker).`);
+    }
+    const regBytes = await downloadVerifiedBytes(drive, regItem, regPath, signal);
+    const readyRegBytes = await downloadVerifiedBytes(
+      drive,
+      readyItem,
+      `.cadtree-home/workspaces/${readyRegFile}`,
+      signal,
+    );
+    const regParsed = JSON.parse(new TextDecoder().decode(regBytes)) as { directory?: unknown };
+    const wsDir = typeof regParsed.directory === "string" ? regParsed.directory : "";
+    if (!wsDir) throw new Error(`Invalid workspace directory in ${regFile}.`);
+
+    const wsMetaItem = filesByPath.get(`${wsDir}/.cadtree-workspace.json`);
+    if (!wsMetaItem) {
+      throw new Error(`Backup is missing ${wsDir}/.cadtree-workspace.json.`);
+    }
+    const wsMetaBytes = await downloadVerifiedBytes(
+      drive,
+      wsMetaItem,
+      `${wsDir}/.cadtree-workspace.json`,
+      signal,
+    );
+
+    // Find all projects under <wsDir>/projects/<projLeaf>/
+    const projLeaves = new Set<string>();
+    const projPrefix = `${wsDir}/projects/`;
+    for (const p of filesByPath.keys()) {
+      if (p.startsWith(projPrefix)) {
+        const rest = p.slice(projPrefix.length);
+        const leaf = rest.split("/")[0];
+        if (leaf) projLeaves.add(leaf);
+      }
+    }
+
+    const projects = [...projLeaves].sort().map((projLeaf) => ({
+      containerPath: `projects/${projLeaf}`,
+      projLeaf,
+      drivePrefix: `${wsDir}/projects/${projLeaf}`,
+    }));
+    workspaces.push({
+      wsDir,
+      regFile,
+      readyRegFile,
+      regBytes,
+      readyRegBytes,
+      wsMetaBytes,
+      projects,
+    });
+  }
+
+  // Pre-parse manifests / case locations for path-budget checks before writing any local files
+  if (destinationAddress) {
+    const budgetInfos: Parameters<typeof checkRestorePathBudget>[3] = [];
+    for (const ws of workspaces) {
+      for (const proj of ws.projects) {
+        let longestUserFile = "";
+        let longestUserDir = "";
+        let caseAllowance = CASE_ALLOWANCE;
+        const workingPathsToWrite: { path: string; isFile: boolean }[] = [];
+
+        const branchLocationPrefix = `${proj.drivePrefix}/.cadtree/branches/`;
+        for (const [p, item] of filesByPath.entries()) {
+          if (p.startsWith(branchLocationPrefix) && p.endsWith(".json")) {
+            const locBytes = await downloadVerifiedBytes(drive, item, p, signal);
+            const loc = JSON.parse(new TextDecoder().decode(locBytes)) as { workingPath?: string };
+            const leaf = typeof loc.workingPath === "string" ? loc.workingPath.split("/").pop() ?? "" : "";
+            if (leaf.length > caseAllowance) caseAllowance = leaf.length;
+          }
+        }
+        const manifestPrefix = `${proj.drivePrefix}/vault/revisions/`;
+        for (const [p, item] of filesByPath.entries()) {
+          if (p.startsWith(manifestPrefix) && p.endsWith(".manifest.json")) {
+            const mBytes = await downloadVerifiedBytes(drive, item, p, signal);
+            const m = JSON.parse(new TextDecoder().decode(mBytes)) as {
+              files?: { path: string }[];
+              directories?: string[];
+            };
+            longestUserFile = longestOf([
+              longestUserFile,
+              ...(m.files?.map((f) => f.path) ?? []),
+            ]);
+            longestUserDir = longestOf([longestUserDir, ...(m.directories ?? [])]);
+            for (const f of m.files ?? []) {
+              workingPathsToWrite.push({
+                path: `working/${"x".repeat(caseAllowance)}/${f.path}`,
+                isFile: true,
+              });
+            }
+            for (const d of m.directories ?? []) {
+              workingPathsToWrite.push({
+                path: `working/${"x".repeat(caseAllowance)}/${d}`,
+                isFile: false,
+              });
+            }
+          }
+        }
+        budgetInfos.push({
+          wsDir: ws.wsDir,
+          containerPath: proj.containerPath,
+          projLeaf: proj.projLeaf,
+          longestUserFile,
+          longestUserDir,
+          caseAllowance,
+          workingPathsToWrite,
+        });
+      }
+    }
+    checkRestorePathBudget(
+      destinationAddress,
+      filesByPath,
+      workspaces.map((w) => w.wsDir),
+      budgetInfos,
+    );
+  }
+
+  return withProjectWriterLock(`home-restore:${homeIdentity.homeId}`, async () => {
+    if (!isEffectivelyEmpty(await destinationRoot.listEntries())) {
+      throw new Error(
+        `Destination "${destinationRoot.name}" is no longer empty. Choose a fresh empty folder.`,
+      );
+    }
+
+    const totalFiles = filesByPath.size;
+    const totalBytes = [...filesByPath.values()].reduce((sum, f) => sum + (f.size ?? 0), 0);
+    let processedFiles = 0;
+    let processedBytes = 0;
+
+    const advanceProgress = (
+      phase: BackupProgress["phase"],
+      currentFile: string,
+      bytesDelta: number,
+    ) => {
+      processedFiles++;
+      processedBytes += bytesDelta;
+      onProgress?.({
+        phase,
+        currentFile,
+        processedFiles: Math.min(processedFiles, totalFiles),
+        totalFiles,
+        processedBytes: Math.min(processedBytes, totalBytes),
+        totalBytes,
+        message: `Restoring ${currentFile}…`,
+      });
+    };
+
+    await destinationRoot.getDirectory([".cadtree-home", "workspaces"], {
+      create: true,
+      exclusiveCreate: true,
+    });
+
+    let projectsRestored = 0;
+
+    for (const ws of workspaces) {
+      throwIfAborted(signal);
+      const wsRoot = await destinationRoot.getDirectory([ws.wsDir], {
+        create: true,
+        exclusiveCreate: true,
+      });
+      await wsRoot.getDirectory(["projects"], { create: true, exclusiveCreate: true });
+
+      for (const proj of ws.projects) {
+        throwIfAborted(signal);
+        const container = await wsRoot.getDirectory(["projects", proj.projLeaf], {
+          create: true,
+          exclusiveCreate: true,
+        });
+        const vaultDir = await container.getDirectory(["vault"], {
+          create: true,
+          exclusiveCreate: true,
+        });
+        await vaultDir.getDirectory(["branches"], { create: true });
+        await vaultDir.getDirectory(["revisions"], { create: true });
+        await vaultDir.getDirectory(["completed"], { create: true });
+        await vaultDir.getDirectory(["objects"], { create: true });
+        await vaultDir.getDirectory(["staging"], { create: true });
+        await vaultDir.getDirectory(["cache"], { create: true });
+
+        const objectPrefix = `${proj.drivePrefix}/vault/objects/`;
+        const vaultPrefix = `${proj.drivePrefix}/vault/`;
+        const cadtreePrefix = `${proj.drivePrefix}/.cadtree/`;
+
+        // 1. Download all objects into staging -> verify -> commit -> verifyStoredObject
+        const objectEntries = [...filesByPath.entries()]
+          .filter(([p]) => p.startsWith(objectPrefix))
+          .sort(([a], [b]) => a.localeCompare(b));
+        const sessionId = `restore-${crypto.randomUUID()}`;
+        for (const [drivePath, driveItem] of objectEntries) {
+          throwIfAborted(signal);
+          const relObj = drivePath.slice(objectPrefix.length);
+          const match = /^[0-9a-f]{2}\/([0-9a-f]{64})\.bin$/.exec(relObj);
+          if (!match) {
+            throw new Error(`Invalid object path in backup: ${drivePath}`);
+          }
+          const expectedSha = match[1];
+          if (
+            driveItem.sha256Checksum &&
+            driveItem.sha256Checksum.toLowerCase() !== expectedSha
+          ) {
+            throw new DriveChecksumError(
+              `Drive object ${drivePath} checksum ${driveItem.sha256Checksum} does not match its object ID ${expectedSha}.`,
+            );
+          }
+          if (driveItem.size === undefined) {
+            throw new Error(`Drive object ${drivePath} is missing byte size.`);
+          }
+          await writeAndVerifyObject(
+            vaultDir,
+            sessionId,
+            expectedSha,
+            driveItem.size,
+            () => drive.downloadFileStream(driveItem.id, { signal }),
+            signal,
+          );
+          const verified = await verifyStoredObject(vaultDir, expectedSha, driveItem.size, signal);
+          if (!verified.valid) {
+            throw new Error(verified.reason ?? `Failed to verify restored object ${expectedSha}.`);
+          }
+          advanceProgress("downloading", drivePath, driveItem.size);
+        }
+        await removeEmptyStagingSession(vaultDir, sessionId);
+
+        // 2. Download all remaining vault metadata records
+        const vaultMetaEntries = [...filesByPath.entries()]
+          .filter(([p]) => p.startsWith(vaultPrefix) && !p.startsWith(objectPrefix))
+          .sort(([a], [b]) => a.localeCompare(b));
+        for (const [drivePath, driveItem] of vaultMetaEntries) {
+          throwIfAborted(signal);
+          const relVault = drivePath.slice(vaultPrefix.length);
+          const segs = splitAndValidatePath(relVault);
+          const bytes = await downloadVerifiedBytes(drive, driveItem, drivePath, signal);
+          await vaultDir.writeFileBytes(segs, bytes, { exclusive: true });
+          advanceProgress("downloading", drivePath, bytes.byteLength);
+        }
+
+        // 2b. Recreate empty publication marker folders under vault/ (e.g. references/*.done, knowledge/*.done)
+        for (const driveFolderPath of [...foldersByPath.keys()].sort()) {
+          if (!driveFolderPath.startsWith(vaultPrefix)) continue;
+          const relVaultDir = driveFolderPath.slice(vaultPrefix.length);
+          if (!relVaultDir) continue;
+          const segs = splitAndValidatePath(relVaultDir);
+          if (EXCLUDED_VAULT_SUBDIRS.has(segs[0])) continue;
+          if (!(await vaultDir.hasDirectory(segs))) {
+            await vaultDir.getDirectory(segs, { create: true });
+          }
+        }
+
+        // 3. Validate vault with openExistingVault + verifyStoredObject for every revision file
+        onProgress?.({
+          phase: "verifying",
+          processedFiles,
+          totalFiles,
+          processedBytes,
+          totalBytes,
+          message: `Verifying restored vault for ${proj.projLeaf}…`,
+        });
+        const vaultState = await openExistingVault(vaultDir);
+        if (
+          vaultState.corruptedRecords.length > 0 ||
+          vaultState.revisions.some((r) => r.integrityStatus === "corrupted") ||
+          Object.keys(vaultState.damagedBranchHeads).length > 0 ||
+          Object.values(vaultState.competingHeads).some((h) => h.length > 0) ||
+          Boolean(componentWriteBlock(vaultState)) ||
+          Boolean(referenceWriteBlock(vaultState))
+        ) {
+          throw new Error(
+            `Restored project "${proj.projLeaf}" failed vault integrity validation.`,
+          );
+        }
+        for (const rev of vaultState.revisions) {
+          for (const f of rev.manifest.files) {
+            const check = await verifyStoredObject(vaultDir, f.sha256, f.size, signal);
+            if (!check.valid) {
+              throw new Error(
+                `Restored project "${proj.projLeaf}" is missing or corrupt object for ${f.path}: ${check.reason}`,
+              );
+            }
+          }
+        }
+        await verifyReferenceLibraryContent(vaultDir, vaultState, signal);
+
+        // 4. Write .cadtree/ records (holding ready.json until working folders are materialized)
+        await container.getDirectory([".cadtree", "branches"], { create: true });
+        let readyItem: { path: string; item: DriveItem } | null = null;
+        const cadtreeEntries = [...filesByPath.entries()]
+          .filter(([p]) => p.startsWith(cadtreePrefix))
+          .sort(([a], [b]) => a.localeCompare(b));
+        for (const [drivePath, driveItem] of cadtreeEntries) {
+          throwIfAborted(signal);
+          const rel = drivePath.slice(cadtreePrefix.length);
+          if (rel === "ready.json") {
+            readyItem = { path: drivePath, item: driveItem };
+            continue;
+          }
+          const segs = splitAndValidatePath(rel);
+          const bytes = await downloadVerifiedBytes(drive, driveItem, drivePath, signal);
+          await (await container.getDirectory([".cadtree"])).writeFileBytes(segs, bytes, {
+            exclusive: true,
+          });
+          advanceProgress("downloading", drivePath, bytes.byteLength);
+        }
+
+        // Write optional offline guide files for the project
+        for (const guidePath of [projectMapPath(), restorePagePath()]) {
+          const drivePath = `${proj.drivePrefix}/${guidePath.join("/")}`;
+          const item = filesByPath.get(drivePath);
+          if (item) {
+            const bytes = await downloadVerifiedBytes(drive, item, drivePath, signal);
+            await container.writeFileBytes(guidePath, bytes, { exclusive: true });
+            advanceProgress("downloading", drivePath, bytes.byteLength);
+          }
+        }
+
+        // 5. Materialize working/<leaf> from each branch's latest saved version
+        const workingRoot = await container.getDirectory(["working"], {
+          create: true,
+          exclusiveCreate: true,
+        });
+        for (const branch of vaultState.branches) {
+          throwIfAborted(signal);
+          const branchLocRaw = JSON.parse(
+            await container.readFileText([".cadtree", "branches", `${branch.branchId}.json`]),
+          ) as { workingPath?: string };
+          const leaf =
+            typeof branchLocRaw.workingPath === "string"
+              ? branchLocRaw.workingPath.split("/").pop() || (branch.isMain ? "main" : branch.branchId)
+              : branch.isMain
+                ? "main"
+                : branch.branchId;
+          const branchWorkingDir = await workingRoot.getDirectory([leaf], {
+            create: true,
+            exclusiveCreate: true,
+          });
+          const baseline = getBranchBaseline(vaultState, branch.branchId);
+          if (baseline) {
+            for (const dirRel of baseline.directories) {
+              const dirSegs = splitAndValidatePath(dirRel);
+              if (await branchWorkingDir.hasFile(dirSegs)) {
+                throw new FileConflictError(`Working directory conflict at ${dirRel}`);
+              }
+              await branchWorkingDir.getDirectory(dirSegs, { create: true, exclusiveCheck: true });
+            }
+            for (const fileEntry of baseline.files) {
+              throwIfAborted(signal);
+              const fileSegs = splitAndValidatePath(fileEntry.path);
+              const objStream = await vaultDir.readFileStream(getObjectPathSegments(fileEntry.sha256));
+              const { bytesWritten } = await branchWorkingDir.writeFileStream(fileSegs, objStream, {
+                signal,
+                exclusive: true,
+              });
+              if (bytesWritten !== fileEntry.size) {
+                throw new Error(
+                  `Working file size mismatch restoring ${fileEntry.path}: expected ${fileEntry.size}, wrote ${bytesWritten}.`,
+                );
+              }
+              const verifiedWorking = await hashStream(
+                await branchWorkingDir.readFileStream(fileSegs),
+                { signal },
+              );
+              if (
+                verifiedWorking.size !== fileEntry.size ||
+                verifiedWorking.sha256 !== fileEntry.sha256
+              ) {
+                throw new Error(`Working file checksum mismatch restoring ${fileEntry.path}.`);
+              }
+            }
+          }
+        }
+
+        // 6. Write .cadtree/ready.json LAST after working folders & vault are verified
+        if (!readyItem) {
+          throw new Error(`Backup project "${proj.projLeaf}" is missing .cadtree/ready.json.`);
+        }
+        const readyBytes = await downloadVerifiedBytes(
+          drive,
+          readyItem.item,
+          readyItem.path,
+          signal,
+        );
+        await container.writeFileBytes([".cadtree", "ready.json"], readyBytes, {
+          exclusive: true,
+        });
+        advanceProgress("downloading", readyItem.path, readyBytes.byteLength);
+
+        // Validate workspace-level project opening (requires .cadtree-workspace.json present first?
+        // No, write .cadtree-workspace.json after or before? Let's write .cadtree-workspace.json first?
+        // Actually writing .cadtree-workspace.json before resolveManagedProject lets us validate each project!)
+        projectsRestored++;
+      }
+
+      await wsRoot.writeFileBytes([".cadtree-workspace.json"], ws.wsMetaBytes, { exclusive: true });
+      advanceProgress(
+        "restoring",
+        `${ws.wsDir}/.cadtree-workspace.json`,
+        ws.wsMetaBytes.byteLength,
+      );
+
+      // Validate every project in this workspace with resolveManagedProject
+      const openedWs = await openWorkspace(wsRoot);
+      if (openedWs.projects.some((p) => p.status !== "ready")) {
+        const bad = openedWs.projects.find((p) => p.status !== "ready");
+        throw new Error(
+          `Restored project "${bad?.name ?? "unknown"}" is not ready: ${bad?.issues.join(" ") ?? "unknown issue"}`,
+        );
+      }
+
+      // Publish workspace registration & ready marker under .cadtree-home/workspaces/
+      await destinationRoot.writeFileBytes(
+        [".cadtree-home", "workspaces", ws.regFile],
+        ws.regBytes,
+        { exclusive: true },
+      );
+      advanceProgress(
+        "restoring",
+        `.cadtree-home/workspaces/${ws.regFile}`,
+        ws.regBytes.byteLength,
+      );
+      await destinationRoot.writeFileBytes(
+        [".cadtree-home", "workspaces", ws.readyRegFile],
+        ws.readyRegBytes,
+        { exclusive: true },
+      );
+      advanceProgress(
+        "restoring",
+        `.cadtree-home/workspaces/${ws.readyRegFile}`,
+        ws.readyRegBytes.byteLength,
+      );
+    }
+
+    // Write optional home guide files
+    for (const guidePath of [homeReadmePath(), homeIndexPath()]) {
+      const drivePath = guidePath.join("/");
+      const item = filesByPath.get(drivePath);
+      if (item) {
+        const bytes = await downloadVerifiedBytes(drive, item, drivePath, signal);
+        await destinationRoot.writeFileBytes(guidePath, bytes, { exclusive: true });
+        advanceProgress("restoring", drivePath, bytes.byteLength);
+      }
+    }
+
+    // Write .cadtree-home.json LAST to mark the restored home ready
+    await destinationRoot.writeFileBytes([".cadtree-home.json"], homeIdentityBytes, {
+      exclusive: true,
+    });
+    advanceProgress("restoring", ".cadtree-home.json", homeIdentityBytes.byteLength);
+
+    const homeState = await openHome(destinationRoot);
+    if (homeState.workspaces.some((w) => w.status !== "ready")) {
+      const badWs = homeState.workspaces.find((w) => w.status !== "ready");
+      throw new Error(
+        `Restored workspace "${badWs?.name ?? "unknown"}" is not ready: ${badWs?.issues.join(" ") ?? "unknown issue"}`,
+      );
+    }
+
+    return {
+      homeState,
+      workspacesRestored: workspaces.length,
+      projectsRestored,
+      filesRestored: processedFiles,
+      bytesRestored: processedBytes,
+    };
+  });
+}

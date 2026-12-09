@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   ArrowRight,
+  Cloud,
   FolderOpen,
   FolderTree,
   GitBranch,
@@ -21,6 +22,10 @@ export function HomeWelcome({
   onOpen,
   onReturn,
   onShowHomes,
+  driveBackupAvailable,
+  signedIn,
+  onRestoreFromDrive,
+  onSignIn,
 }: {
   remembered: RememberedHome | null;
   busy: boolean;
@@ -28,6 +33,10 @@ export function HomeWelcome({
   onOpen: () => void;
   onReturn: () => void;
   onShowHomes?: () => void;
+  driveBackupAvailable?: boolean;
+  signedIn?: boolean;
+  onRestoreFromDrive?: () => void;
+  onSignIn?: () => void;
 }) {
   const blocked = folderAccessBlock();
   return (
@@ -142,6 +151,43 @@ export function HomeWelcome({
         )}
       </section>
       {blocked ? null : <p className="welcome-browser-note">{BROWSER_SUPPORT}</p>}
+      {driveBackupAvailable ? (
+        signedIn && onRestoreFromDrive ? (
+          <div className="welcome-drive-action">
+            <button
+              type="button"
+              className="text-button"
+              disabled={busy}
+              onClick={onRestoreFromDrive}
+            >
+              <Cloud size={14} aria-hidden="true" />
+              Restore a home from Google Drive
+            </button>
+          </div>
+        ) : !signedIn && onSignIn ? (
+          <div
+            className="panel drive-backup-callout welcome-drive-callout"
+            role="region"
+            aria-label="Google Drive backup"
+          >
+            <div>
+              <strong>Back up saved versions to your Google Drive</strong>
+              <p className="small muted">
+                Sign in with a free cAdtree account to back up or restore a
+                Cadtree home. Your computer remains the primary copy.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="button secondary"
+              disabled={busy}
+              onClick={onSignIn}
+            >
+              Sign in
+            </button>
+          </div>
+        ) : null
+      ) : null}
 
       <section className="welcome-hero" aria-labelledby="welcome-title">
         <div className="welcome-introduction">

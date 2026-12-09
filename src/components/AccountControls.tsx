@@ -10,6 +10,7 @@ export function accountLabel(user: AccountUser | null): string | null {
 
 export interface AccountModalProps {
   user: AccountUser | null;
+  driveBackupAvailable?: boolean;
   signingIn: boolean;
   signOutPending: boolean;
   onSignOut: () => void;
@@ -28,6 +29,7 @@ export interface AccountModalProps {
 
 export function AccountModal({
   user,
+  driveBackupAvailable = false,
   signingIn,
   signOutPending,
   onSignOut,
@@ -53,11 +55,9 @@ export function AccountModal({
     <Modal title="Account" busy={signingIn || signOutPending} onClose={onCancel}>
       <div className="auth-modal-body">
         <p className="muted auth-modal-subtitle">
-          You do not need an account to use cAdtree: everything on your own
-          computer works without one, and your files always stay on your
-          device. An account is only for features that may come later, such as
-          sharing, cloud storage and an AI knowledge base. None of these are
-          available yet.
+          {driveBackupAvailable
+            ? "You do not need an account to use cAdtree: everything on your own computer works without one, and Google Drive backup is optional. Signing in lets you back up saved versions to your own Google Drive. Sharing and an AI knowledge base are not available yet."
+            : "You do not need an account to use cAdtree: everything on your own computer works without one, and your files always stay on your device. An account is only for features that may come later, such as sharing, cloud storage and an AI knowledge base. None of these are available yet."}
         </p>
 
         {user ? (

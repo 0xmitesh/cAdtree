@@ -3658,3 +3658,122 @@ input::placeholder {
   margin-left: auto;
   margin-right: 10px;
 }
+
+.drive-backup-callout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 20px;
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+}
+.drive-backup-callout p {
+  margin: 4px 0 0;
+}
+.welcome-drive-action {
+  display: flex;
+  justify-content: center;
+  margin: 6px 0 18px;
+}
+.welcome-drive-action .text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.welcome-drive-callout {
+  max-width: 720px;
+  margin: 10px auto 20px;
+}
+.modal:has(.drive-backup-modal) {
+  width: min(560px, calc(100vw - 32px));
+}
+.drive-backup-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.drive-backup-intro p {
+  margin: 0 0 6px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.drive-connect-panel,
+.drive-backup-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.drive-summary-card {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #f5f8f5;
+  border: 1px solid #d9e3d4;
+}
+.drive-summary-card p {
+  margin: 2px 0;
+}
+.drive-backup-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+.drive-restore-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.drive-restore-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.drive-restore-item {
+  border: 1px solid #d9e3d4;
+  border-radius: 8px;
+  background: #fff;
+}
+.drive-restore-item.selected {
+  border-color: var(--teal);
+  background: #f2f7f4;
+}
+.drive-restore-item label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.drive-restore-item label span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.drive-restore-item label small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.drive-restore-destination {
+  display: grid;
+  gap: 12px;
+  padding-top: 6px;
+  border-top: 1px solid #e4eae3;
+}
+.drive-restore-folder-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.drive-backup-actions {
+  flex-wrap: wrap;
+}
+.drive-backup-actions .text-button {
+  margin-right: auto;
+}

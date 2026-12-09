@@ -1,0 +1,546 @@
+import { useEffect, useRef, useState } from "react";
+import type { AccountUser } from "../auth/firebase-auth";
+import {
+  type DriveAdapter,
+  resolveDriveAdapter,
+} from "../backup/drive-adapter";
+import {
+  type BackupProgress,
+  type DriveBackupSummary,
+  type HomeBackupPlan,
+  type HomeBackupResult,
+  type HomeRestoreResult,
+  backupHomeToDrive,
+  inspectHomeForBackup,
+  listDriveHomeBackups,
+  restoreHomeFromDrive,
+} from "../backup/drive-backup-service";
+import {
+  type DriveAuthAdapter,
+  type DriveAuthState,
+  DriveOfflineError,
+  DriveTokenExpiredError,
+  isDriveAuthCancelled,
+  resolveDriveAuthAdapter,
+} from "../backup/google-drive-auth";
+import { RealFileSystemAdapter } from "../engine/fs-adapter";
+import type { HomeState } from "../engine/home-service";
+import { rememberHome, type RememberedHome } from "../engine/idb-store";
+import { isEffectivelyEmpty } from "../engine/scanner";
+import { pickDirectory } from "../utils/folder-access";
+import { normalizeFolderPath } from "../utils/folder-path";
+import { presentPathBudgetError } from "../utils/path-budget-message";
+import { rememberFolderAddress } from "../components/FolderAddressDialog";
+
+export type DriveBackupTab = "backup" | "restore";
+
+export interface UseDriveBackupArgs {
+  authUser: AccountUser | null;
+  signInAvailable: boolean;
+  home: HomeState | null;
+  driveAuth?: DriveAuthAdapter;
+  driveAdapter?: DriveAdapter;
+  onHomeRestored: (
+    homeState: HomeState,
+    root: RealFileSystemAdapter,
+    address: string,
+    notice?: string,
+  ) => Promise<void>;
+}
+
+export function useDriveBackup({
+  authUser,
+  signInAvailable,
+  home,
+  driveAuth: explicitDriveAuth,
+  driveAdapter: explicitDriveAdapter,
+  onHomeRestored,
+}: UseDriveBackupArgs) {
+  const driveAuthRef = useRef<DriveAuthAdapter | null>(null);
+  if (!driveAuthRef.current || explicitDriveAuth) {
+    driveAuthRef.current = resolveDriveAuthAdapter(explicitDriveAuth);
+  }
+  const driveAuth = driveAuthRef.current;
+
+  const driveClientRef = useRef<DriveAdapter | null>(null);
+  if (!driveClientRef.current || explicitDriveAdapter) {
+    driveClientRef.current = resolveDriveAdapter(
+      () => driveAuth.getAccessToken(),
+      () => driveAuth.invalidateToken(),
+      explicitDriveAdapter,
+    );
+  }
+  const driveClient = driveClientRef.current;
+
+  const [driveAuthState, setDriveAuthState] = useState<DriveAuthState>(() =>
+    driveAuth.getState(),
+  );
+  const [modalOpen, setModalOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<DriveBackupTab>("backup");
+  const [connecting, setConnecting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<BackupProgress | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tokenExpired, setTokenExpired] = useState(false);
+  const [plan, setPlan] = useState<HomeBackupPlan | null>(null);
+  const [backupResult, setBackupResult] = useState<HomeBackupResult | null>(null);
+  const [backups, setBackups] = useState<DriveBackupSummary[] | null>(null);
+  const [selectedBackupId, setSelectedBackupId] = useState<string | null>(null);
+  const [restoreFolder, setRestoreFolder] = useState<RealFileSystemAdapter | null>(null);
+  const [restoreAddress, setRestoreAddress] = useState("");
+  const [restoreResult, setRestoreResult] = useState<HomeRestoreResult | null>(null);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
+  const prevUidRef = useRef<string | null>(authUser?.uid ?? null);
+  const prevHomeIdRef = useRef<string | null>(home?.identity.homeId ?? null);
+  const shownPhaseRef = useRef<BackupProgress["phase"] | null>(null);
+  const pendingProgressRef = useRef<BackupProgress | null>(null);
+  const progressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearProgressThrottle = () => {
+    if (progressTimerRef.current) clearTimeout(progressTimerRef.current);
+    progressTimerRef.current = null;
+    pendingProgressRef.current = null;
+    shownPhaseRef.current = null;
+  };
+
+  const reportProgress = (p: BackupProgress) => {
+    if (!mountedRef.current) return;
+    if (p.phase !== shownPhaseRef.current) {
+      clearProgressThrottle();
+      shownPhaseRef.current = p.phase;
+      setProgress(p);
+      return;
+    }
+    pendingProgressRef.current = p;
+    progressTimerRef.current ??= setTimeout(() => {
+      progressTimerRef.current = null;
+      const latest = pendingProgressRef.current;
+      pendingProgressRef.current = null;
+      if (latest && mountedRef.current) setProgress(latest);
+    }, 100);
+  };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearProgressThrottle();
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => driveAuth.subscribe(setDriveAuthState), [driveAuth]);
+
+  // Sign-out or account change: abort uploads, clear in-memory token, clear resumable sessions,
+  // and leave both Google Drive and local files untouched.
+  useEffect(() => {
+    const nextUid = authUser?.uid ?? null;
+    if (nextUid === prevUidRef.current) return;
+    prevUidRef.current = nextUid;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    driveClient.clearResumableSessions?.();
+    void driveAuth.disconnect();
+    setConnecting(false);
+    setBusy(false);
+    setProgress(null);
+    setError(null);
+    setTokenExpired(false);
+    setPlan(null);
+    setBackupResult(null);
+    setBackups(null);
+    setSelectedBackupId(null);
+    setRestoreFolder(null);
+    setRestoreAddress("");
+    setRestoreResult(null);
+    if (!nextUid) {
+      setModalOpen(false);
+    }
+  }, [authUser, driveAuth, driveClient]);
+
+  // Abort active home backup/inspection and clear plan/result when switching homes (M8).
+  useEffect(() => {
+    const nextHomeId = home?.identity.homeId ?? null;
+    if (nextHomeId === prevHomeIdRef.current) return;
+    prevHomeIdRef.current = nextHomeId;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    driveClient.clearResumableSessions?.();
+    clearProgressThrottle();
+    setBusy(false);
+    setProgress(null);
+    setPlan(null);
+    setBackupResult(null);
+    setError(null);
+  }, [home, driveClient]);
+
+  const driveBackupAvailable = !driveAuth.unavailable && signInAvailable;
+
+  const beginAbortable = () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    return controller;
+  };
+
+  const applyError = (err: unknown) => {
+    if (!mountedRef.current) return;
+    if (err instanceof DOMException && err.name === "AbortError") {
+      setError("Cancelled. Your local files and existing Drive backups were left untouched.");
+      return;
+    }
+    if (err instanceof DriveTokenExpiredError) {
+      setTokenExpired(true);
+      setError(err.message);
+      return;
+    }
+    if (err instanceof DriveOfflineError) {
+      setError(err.message);
+      return;
+    }
+    const presented = presentPathBudgetError(err);
+    setError(presented instanceof Error ? presented.message : String(presented));
+  };
+
+  const refreshPlan = async () => {
+    if (!home) {
+      setPlan(null);
+      return;
+    }
+    const targetHomeId = home.identity.homeId;
+    const controller = beginAbortable();
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await inspectHomeForBackup(home.root, {
+        signal: controller.signal,
+        onProgress: reportProgress,
+      });
+      if (mountedRef.current && prevHomeIdRef.current === targetHomeId) {
+        setPlan(next);
+      }
+    } catch (err) {
+      if (prevHomeIdRef.current === targetHomeId) {
+        applyError(err);
+      }
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+      clearProgressThrottle();
+      if (mountedRef.current && prevHomeIdRef.current === targetHomeId) {
+        setBusy(false);
+        setProgress(null);
+      }
+    }
+  };
+
+  const loadBackups = async () => {
+    const controller = beginAbortable();
+    setBusy(true);
+    setError(null);
+    try {
+      const list = await listDriveHomeBackups(driveClient, { signal: controller.signal });
+      if (!mountedRef.current) return;
+      setBackups(list);
+      if (list.length > 0 && !list.some((b) => b.folderId === selectedBackupId)) {
+        setSelectedBackupId(list[0].folderId);
+      }
+    } catch (err) {
+      applyError(err);
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+      if (mountedRef.current) {
+        setBusy(false);
+        setProgress(null);
+      }
+    }
+  };
+
+  const openBackupModal = (tab: DriveBackupTab = home ? "backup" : "restore") => {
+    if (!authUser || !driveBackupAvailable) return;
+    driveAuth.preload?.();
+    setError(null);
+    setTokenExpired(false);
+    setBackupResult(null);
+    setRestoreResult(null);
+    setActiveTab(tab);
+    setModalOpen(true);
+    if (driveAuth.getState().connected) {
+      if (tab === "backup" && home) void refreshPlan();
+      else if (tab === "restore") void loadBackups();
+    }
+  };
+
+  const closeBackupModal = () => {
+    if (busy || connecting) return;
+    setModalOpen(false);
+    setError(null);
+  };
+
+  const switchTab = (tab: DriveBackupTab) => {
+    if (busy || connecting) return;
+    setActiveTab(tab);
+    setError(null);
+    setBackupResult(null);
+    setRestoreResult(null);
+    if (!driveAuth.getState().connected) return;
+    if (tab === "backup" && home) void refreshPlan();
+    if (tab === "restore") void loadBackups();
+  };
+
+  const connectDrive = async () => {
+    if (!authUser || connecting || busy) return;
+    setConnecting(true);
+    setError(null);
+    try {
+      await driveAuth.connect({
+        loginHint: authUser.email ?? undefined,
+      });
+      if (!mountedRef.current) return;
+      setTokenExpired(false);
+      if (activeTab === "backup" && home) {
+        void refreshPlan();
+      } else if (activeTab === "restore") {
+        void loadBackups();
+      }
+    } catch (err) {
+      if (!mountedRef.current) return;
+      if (isDriveAuthCancelled(err)) {
+        setError("Google Drive connection was cancelled.");
+      } else {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      if (mountedRef.current) setConnecting(false);
+    }
+  };
+
+  const disconnectDrive = async () => {
+    if (busy || connecting) return;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    driveClient.clearResumableSessions?.();
+    await driveAuth.disconnect();
+    if (!mountedRef.current) return;
+    setTokenExpired(false);
+    setError(null);
+    setBackups(null);
+    setBackupResult(null);
+    setRestoreResult(null);
+  };
+
+  const startBackup = async () => {
+    if (!home || busy || connecting) return;
+    if (!driveAuth.getState().connected) {
+      setTokenExpired(true);
+      setError("Connect Google Drive first to start backing up.");
+      return;
+    }
+    const targetHomeId = home.identity.homeId;
+    const controller = beginAbortable();
+    setBusy(true);
+    setError(null);
+    setBackupResult(null);
+    try {
+      const freshPlan = await inspectHomeForBackup(home.root, {
+        signal: controller.signal,
+        onProgress: reportProgress,
+      });
+      if (mountedRef.current && prevHomeIdRef.current === targetHomeId) {
+        setPlan(freshPlan);
+      }
+      const result = await backupHomeToDrive({
+        homeRoot: home.root,
+        drive: driveClient,
+        plan: freshPlan,
+        signal: controller.signal,
+        onProgress: reportProgress,
+      });
+      if (mountedRef.current && prevHomeIdRef.current === targetHomeId) {
+        setBackupResult(result);
+      }
+    } catch (err) {
+      if (prevHomeIdRef.current === targetHomeId) {
+        applyError(err);
+      }
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+      clearProgressThrottle();
+      if (mountedRef.current && prevHomeIdRef.current === targetHomeId) {
+        setBusy(false);
+        setProgress(null);
+      }
+    }
+  };
+
+  const pickRestoreFolder = async () => {
+    if (busy || connecting) return;
+    setError(null);
+    try {
+      const handle = await pickDirectory("readwrite");
+      const adapter = new RealFileSystemAdapter(handle);
+      if ((await adapter.requestPermission("readwrite")) !== "granted") {
+        throw new Error(
+          "Read/write folder access was denied. Allow local folder access and choose an empty folder again.",
+        );
+      }
+      if (!isEffectivelyEmpty(await adapter.listEntries())) {
+        throw new Error(
+          `Folder "${adapter.name}" is not empty. Choose a new empty folder for the restored Cadtree home.`,
+        );
+      }
+      setRestoreFolder(adapter);
+      setRestoreResult(null);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setError("Folder selection was cancelled.");
+      } else {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    }
+  };
+
+  const startRestore = async () => {
+    if (busy || connecting || !restoreFolder || !selectedBackupId) return;
+    const chosen = backups?.find((b) => b.folderId === selectedBackupId);
+    if (!chosen) {
+      setError("Select a backed-up home to restore.");
+      return;
+    }
+    if (!driveAuth.getState().connected) {
+      setTokenExpired(true);
+      setError("Connect Google Drive first to restore.");
+      return;
+    }
+    let normalizedAddress = "";
+    try {
+      normalizedAddress = normalizeFolderPath(restoreAddress);
+      if (!normalizedAddress) {
+        throw new Error(
+          "Enter the empty destination folder's full absolute address so cAdtree can check Windows' 240-character path limit before restoring.",
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      return;
+    }
+
+    const controller = beginAbortable();
+    setBusy(true);
+    setError(null);
+    setRestoreResult(null);
+    try {
+      restoreFolder.setAddress?.(normalizedAddress);
+      const result = await restoreHomeFromDrive({
+        drive: driveClient,
+        backup: chosen,
+        destinationRoot: restoreFolder,
+        destinationAddress: normalizedAddress,
+        existingOpenHomeRoot: home?.root ?? null,
+        signal: controller.signal,
+        onProgress: reportProgress,
+      });
+      // Release abort controller before installHome updates `home` cleanly.
+      if (abortRef.current === controller) abortRef.current = null;
+
+      let notice: string | undefined;
+      try {
+        await rememberFolderAddress(
+          result.homeState.identity.homeId,
+          normalizedAddress,
+          restoreFolder.handle,
+        );
+        const binding: RememberedHome = {
+          homeId: result.homeState.identity.homeId,
+          name: result.homeState.identity.name,
+          rootHandle: restoreFolder.handle,
+        };
+        await rememberHome(binding);
+      } catch {
+        notice =
+          "This browser could not save the restored home in your remembered list. Use \"Open my Cadtree home\" if needed later.";
+      }
+
+      if (!mountedRef.current) return;
+      setRestoreResult(result);
+      await onHomeRestored(
+        result.homeState,
+        restoreFolder,
+        normalizedAddress,
+        notice,
+      );
+      if (mountedRef.current) {
+        setModalOpen(false);
+      }
+    } catch (err) {
+      applyError(err);
+      if (mountedRef.current) {
+        let nonEmpty = false;
+        try {
+          nonEmpty = !isEffectivelyEmpty(await restoreFolder.listEntries());
+        } catch {
+          nonEmpty = true;
+        }
+        if (nonEmpty) {
+          const baseMessage =
+            err instanceof DOMException && err.name === "AbortError"
+              ? "Restore cancelled."
+              : err instanceof DriveTokenExpiredError || err instanceof DriveOfflineError
+                ? err.message
+                : (presentPathBudgetError(err) instanceof Error
+                    ? (presentPathBudgetError(err) as Error).message
+                    : String(err));
+          setError(
+            `${baseMessage} Some files may already be in "${restoreFolder.name}". Choose a new empty folder to try again.`,
+          );
+          setRestoreFolder(null);
+          setRestoreAddress("");
+        }
+      }
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+      clearProgressThrottle();
+      if (mountedRef.current) {
+        setBusy(false);
+        setProgress(null);
+      }
+    }
+  };
+
+  const cancelOperation = () => {
+    abortRef.current?.abort();
+  };
+
+  return {
+    driveBackupAvailable,
+    driveAuthState,
+    modalOpen,
+    activeTab,
+    connecting,
+    busy,
+    progress,
+    error,
+    tokenExpired,
+    plan,
+    backupResult,
+    backups,
+    selectedBackupId,
+    setSelectedBackupId,
+    restoreFolder,
+    restoreAddress,
+    setRestoreAddress,
+    restoreResult,
+    openBackupModal,
+    closeBackupModal,
+    switchTab,
+    connectDrive,
+    disconnectDrive,
+    refreshPlan,
+    loadBackups,
+    startBackup,
+    pickRestoreFolder,
+    startRestore,
+    cancelOperation,
+  };
+}

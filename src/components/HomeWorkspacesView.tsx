@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowLeftRight, FolderOpen, Plus } from "lucide-react";
+import { ArrowLeftRight, Cloud, FolderOpen, Plus } from "lucide-react";
 import {
   homeWorkspaceGroups,
   type HomeState,
@@ -49,6 +49,11 @@ export function HomeWorkspacesView(props: {
   onBring: () => Promise<boolean | void>;
   onOpen: (entry: HomeWorkspaceEntry) => Promise<void>;
   onCancel: () => void;
+  driveBackupAvailable?: boolean;
+  signedIn?: boolean;
+  onOpenDriveBackup?: () => void;
+  onOpenRestoreFromDrive?: () => void;
+  onOpenAccount?: () => void;
 }) {
   const options = useRef<HTMLDetailsElement>(null);
   const [importing, setImporting] = useState(false);
@@ -123,6 +128,17 @@ export function HomeWorkspacesView(props: {
               <ArrowLeftRight size={15} aria-hidden="true" />
               Switch home
             </button>
+            {props.driveBackupAvailable && props.signedIn && props.onOpenDriveBackup ? (
+              <button
+                type="button"
+                className="button secondary"
+                disabled={props.busy}
+                onClick={props.onOpenDriveBackup}
+              >
+                <Cloud size={15} aria-hidden="true" />
+                Google Drive backup
+              </button>
+            ) : null}
             <details className="workspace-menu home-options" ref={options}>
               <summary
                 onClick={(event) => {
@@ -164,6 +180,29 @@ export function HomeWorkspacesView(props: {
           </div>
         </div>
       ) : null}
+      {props.home && !props.intro && props.driveBackupAvailable && !props.signedIn && props.onOpenAccount ? (
+        <div
+          className="panel drive-backup-callout"
+          role="region"
+          aria-label="Google Drive backup"
+        >
+          <div>
+            <strong>Back up saved versions to your Google Drive</strong>
+            <p className="small muted">
+              Sign in with a free cAdtree account to back up or restore this
+              Cadtree home. Your computer remains the primary copy.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="button secondary"
+            disabled={props.busy}
+            onClick={props.onOpenAccount}
+          >
+            Sign in
+          </button>
+        </div>
+      ) : null}
       {error ? <Notice type="error"><MessageLines text={error} /></Notice> : null}
       {!props.home || props.intro ? (
         <HomeWelcome
@@ -173,6 +212,10 @@ export function HomeWorkspacesView(props: {
           onOpen={() => chooseHome("open")}
           onReturn={() => void run(props.onReconnect)}
           onShowHomes={props.onShowHomes}
+          driveBackupAvailable={props.driveBackupAvailable}
+          signedIn={props.signedIn}
+          onRestoreFromDrive={props.onOpenRestoreFromDrive}
+          onSignIn={props.onOpenAccount}
         />
       ) : (
         <>
