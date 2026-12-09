@@ -47,7 +47,7 @@ test("Tutorial 1 keeps visual navigation separate across all six steps, resets e
   // Step 1 asks for the home path first, then covers creating or opening the home.
   assert.ok(dialog.getByText("Step 1 of 6"));
   assert.ok(dialog.getByRole("heading", { name: "Create or open your Cadtree Home" }));
-  assert.ok(dialog.getByText(/copy the folder's path inside the folder picker, before you select it/));
+  assert.ok(dialog.getByText(/copy the folder's path in the window that opens, before you select the folder/));
   assert.equal((dialog.getByRole("button", { name: "Back" }) as HTMLButtonElement).disabled, true);
   checkVisual(0, 0);
   assert.match(dialog.getByRole("img").getAttribute("src")!, /step-2-start-home\.png$/);

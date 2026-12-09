@@ -12,10 +12,11 @@ test("Tutorial 1 has six steps with distinct home creation and path-copy instruc
   assert.deepEqual(steps[0].visuals?.map(v => v.kind), ["cadtree", "os", "os"]);
   assert.match(steps[0].requirement!, /only in desktop browsers like Chrome and Edge/);
   // The home path is copied at step 1, before the folder is selected, for new and existing homes.
-  assert.match(steps[0].summary, /copy the folder's path inside the folder picker, before you select it/);
-  assert.match(steps[0].points.join(" "), /Start my Cadtree home.*Open my Cadtree home.*Before you select the folder, right-click it.*Copy as path \(or Ctrl\+Shift\+C\).*Option.*as Pathname.*Then select that folder.*paste/);
-  assert.match(steps[0].visuals![1].caption, /^2\. In the picker, right-click the folder and choose Copy as path/);
-  assert.match(steps[1].summary, /paste the path you copied in the folder picker/);
+  assert.match(steps[0].summary, /copy the folder's path in the window that opens, before you select the folder/);
+  assert.match(steps[0].points.join(" "), /Start my Cadtree home.*Open my Cadtree home.*create or select the folder.*Right-click the folder and copy its path\. Windows: Copy as path, or Ctrl\+Shift\+C\..*Then select the folder\. Paste the address when cAdtree asks/);
+  assert.doesNotMatch(steps[0].points.join(" "), /File Explorer|Finder/);
+  assert.match(steps[0].visuals![1].caption, /^2\. In that window, right-click the folder and choose Copy as path/);
+  assert.match(steps[1].summary, /paste the path you copied/);
   assert.match(steps[1].note!, /cannot read or check its full path/);
   assert.match(steps[1].points[0], /cAdtree removes them/);
   assert.equal(normalizeFolderPath('"C:\\Users\\you\\Documents\\Cadtree"'), "C:\\Users\\you\\Documents\\Cadtree", "the wording matches the existing path parser");

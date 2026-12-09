@@ -43,13 +43,12 @@ export const START_TUTORIAL: TutorialDefinition = {
       id: "create-connect-home",
       title: "Create or open your Cadtree Home",
       requirement: `${BROWSER_SUPPORT} Safari and Firefox do not work.`,
-      summary: "Cadtree Home is one folder on your computer that holds your workspaces and projects. Read this before you click: you copy the folder's path inside the folder picker, before you select it.",
+      summary: "Cadtree Home is one folder on your computer that holds your workspaces and projects. Read this before you click: you copy the folder's path in the window that opens, before you select the folder.",
       points: [
-        "New home: click Start my Cadtree home. In the folder picker, open Documents and make an empty folder named Cadtree.",
-        "Existing home: click Open my Cadtree home and find its folder in the picker.",
-        "Before you select the folder, right-click it and copy its path. Windows 11: Copy as path (or Ctrl+Shift+C). macOS: hold Option, right-click and choose Copy \"Cadtree\" as Pathname.",
-        "Then select that folder. cAdtree asks for its address next, so you can paste it straight away.",
-        "No copy option in your picker? Copy the path in File Explorer or Finder first.",
+        "Click Start my Cadtree home for a new home, or Open my Cadtree home for one you already have.",
+        "In the window that opens, create or select the folder. For a new home, make an empty folder named Cadtree in Documents.",
+        "Right-click the folder and copy its path. Windows: Copy as path, or Ctrl+Shift+C.",
+        "Then select the folder. Paste the address when cAdtree asks for it.",
         "Coming back on this computer: click Return to Cadtree (the button shows your home's name). You paste the path again only if cAdtree asks.",
       ],
       visuals: [
@@ -62,7 +61,7 @@ export const START_TUTORIAL: TutorialDefinition = {
         {
           src: "/tutorials/start-with-cadtree/step-1-windows-picker-copy-as-path.svg",
           alt: "Synthetic Windows Select Folder dialog with the Cadtree folder right-clicked and the cursor on Copy as path, Ctrl+Shift+C",
-          caption: "2. In the picker, right-click the folder and choose Copy as path.",
+          caption: "2. In that window, right-click the folder and choose Copy as path.",
           kind: "os",
         },
         {
@@ -76,7 +75,7 @@ export const START_TUTORIAL: TutorialDefinition = {
     {
       id: "copy-home-address",
       title: "Paste the home path",
-      summary: "When cAdtree asks you to complete home setup, paste the path you copied in the folder picker.",
+      summary: "When cAdtree asks you to complete home setup, paste the path you copied.",
       points: [
         "Windows may add quotation marks around the path. Paste it as it is; cAdtree removes them.",
         "Example: C:\Users\you\Documents\Cadtree. Use the path of your own folder.",
