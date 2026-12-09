@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { InMemoryFileSystemAdapter, type FileSystemDirectoryAdapter } from './fs-adapter';
-import { withProjectWriterLock, type ProjectWriterLock } from './locks';
+import { DRIVE_BACKUP_LOCK_HOLDER, withProjectWriterLock, type ProjectWriterLock } from './locks';
 import { openExistingVault } from './vault-service';
 import { captureRevision, captureUnderLock, WorkingFilesChangedError } from './revision-service';
 import { enumerateWorkingFolder, partitionSystemFiles } from './scanner';
@@ -184,3 +184,29 @@ for (const { name, change } of mismatches) {
     assert.deepEqual(state.incompleteAttempts, []);
   });
 }
+
+test('a Save that waits on the Drive backup lock says so; other holders get no backup hint', async () => {
+  for (const holder of [DRIVE_BACKUP_LOCK_HOLDER, undefined]) {
+    const p = await project();
+    await p.main.writeFileText(part, 'one');
+    const projectId = p.created.record.projectId;
+    let release!: () => void;
+    let held!: () => void;
+    const holding = new Promise<void>((resolve) => { held = resolve; });
+    const holderDone = withProjectWriterLock(projectId, async () => {
+      held();
+      await new Promise<void>((done) => { release = done; });
+    }, { holder });
+    await holding;
+    const messages: string[] = [];
+    const saving = captureRevision(p.main, p.vault, input(p, 'Waited', { onProgress: (u: { message: string }) => messages.push(u.message) }));
+    await new Promise((r) => setTimeout(r, 20));
+    const backupHint = messages.filter((m) => /Drive backup/.test(m));
+    assert.equal(backupHint.length, holder ? 1 : 0, `hint count for holder ${String(holder)}`);
+    release();
+    await holderDone;
+    await saving;
+    const state = await openExistingVault(p.vault);
+    assert.equal(state.revisions.length, 1, 'the Save still completes after the lock is released');
+  }
+});

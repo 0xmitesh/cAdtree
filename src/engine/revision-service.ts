@@ -5,7 +5,7 @@ import {
   validateDirectoryIsolation,
 } from './fs-adapter';
 import { hashString } from './hash';
-import { assertHoldsProjectWriterLock, withProjectWriterLock, type ProjectWriterLock } from './locks';
+import { assertHoldsProjectWriterLock, DRIVE_BACKUP_LOCK_HOLDER, withProjectWriterLock, type ProjectWriterLock } from './locks';
 import { applicationCaptureBlock, branchApplications, linkApplicationCapture } from './application-records';
 import { assertCaseWritable } from './case-lifecycle';
 import { componentRecordPath, prepareComponentRecord, publishComponentRecord } from './component-identity';
@@ -114,7 +114,19 @@ export async function captureRevision(
     message: 'Waiting for other cAdtree work on this project to finish...',
   });
 
-  return withProjectWriterLock(projectId, (lock) => captureUnderLock(workingDir, vaultDir, input, projectId, lock));
+  return withProjectWriterLock(projectId, (lock) => captureUnderLock(workingDir, vaultDir, input, projectId, lock), {
+    onWait: (holder) => {
+      if (holder !== DRIVE_BACKUP_LOCK_HOLDER) return;
+      input.onProgress?.({
+        phase: 'acquiring_lock',
+        processedFiles: 0,
+        totalFiles: 0,
+        processedBytes: 0,
+        totalBytes: 0,
+        message: 'Waiting for Drive backup to finish. Your version will be saved right after.',
+      });
+    },
+  });
 }
 
 /**
