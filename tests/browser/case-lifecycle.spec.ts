@@ -22,13 +22,15 @@ for (const width of [1366, 390])
         );
       }, fixture);
     // The offline guide is refreshed in the background after hide/unhide; a read
-    // that meets its temporary .crswap file is retried once the write settles.
+    // that meets its temporary .crswap file, or a guide file still being written,
+    // is retried once the write settles.
+    const midWrite = [".crswap", "File size changed while reading"];
     const read = async () => {
       for (let attempt = 0; ; attempt++) {
         try {
           return await readOnce();
         } catch (error) {
-          if (attempt >= 5 || !String(error).includes(".crswap")) throw error;
+          if (attempt >= 5 || !midWrite.some((sign) => String(error).includes(sign))) throw error;
           await page.waitForTimeout(250);
         }
       }
