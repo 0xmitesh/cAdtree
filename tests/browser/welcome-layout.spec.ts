@@ -1,0 +1,140 @@
+import { test, expect, type Page } from "@playwright/test";
+
+const SHOTS = process.env.CADTREE_WELCOME_SHOTS;
+
+/** Real OPFS folders plus remembered homes written straight to the convenience database. */
+async function seed(page: Page, stars: number) {
+  await page.goto("/");
+  await page.evaluate(async (starCount) => {
+    const names = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"];
+    const storage = await navigator.storage.getDirectory();
+    const homes: Record<string, unknown>[] = [];
+    for (const [index, name] of names.entries()) {
+      const handle = await storage.getDirectoryHandle(name, { create: true });
+      homes.push({
+        key: `home-key-${index}`,
+        homeId: `home-${index}`,
+        name,
+        rootHandle: handle,
+        address: `D:\\Homes\\${name}`,
+        ...(index < starCount ? { starredAt: 1000 + index } : {}),
+      });
+    }
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("cadtree_convenience_v1", 1);
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore("project_bindings", { keyPath: "projectId" });
+        request.result.createObjectStore("ui_preferences");
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("ui_preferences", "readwrite");
+      tx.objectStore("ui_preferences").put(homes, "homes");
+      tx.objectStore("ui_preferences").put(homes[0], "home");
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  }, stars);
+  await page.reload();
+}
+
+const states: { label: string; stars: number | null }[] = [
+  { label: "first-visit", stars: null },
+  { label: "0-stars", stars: 0 },
+  { label: "1-star", stars: 1 },
+  { label: "3-stars", stars: 3 },
+  { label: "5-stars", stars: 5 },
+];
+
+for (const width of [1440, 390]) {
+  for (const state of states) {
+    test(`welcome layout has no gaps at ${width}px: ${state.label}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+      if (state.stars === null) await page.goto("/");
+      else await seed(page, state.stars);
+      await expect(page.getByRole("heading", { name: "Welcome home." })).toBeVisible();
+      if (state.stars !== null)
+        await expect(page.getByRole("region", { name: "Starred homes" })).toBeVisible();
+
+      const geometry = await page.evaluate(() => {
+        const box = (el: Element) => el.getBoundingClientRect();
+        const cards = [".welcome-return", ".welcome-new"].map((selector) => {
+          const card = document.querySelector(selector)!;
+          const style = getComputedStyle(card);
+          const rect = box(card);
+          const lastBottom = Math.max(
+            ...Array.from(card.children).map((child) => box(child).bottom),
+          );
+          return {
+            selector,
+            top: rect.top,
+            bottom: rect.bottom,
+            left: rect.left,
+            width: rect.width,
+            emptyBelow: rect.bottom - lastBottom - parseFloat(style.paddingBottom),
+          };
+        });
+        const band = document.querySelector(".welcome-starred-section");
+        const bandRect = band ? box(band) : null;
+        const bandLast = band
+          ? Math.max(...Array.from(band.children).map((child) => box(child).bottom))
+          : 0;
+        const showcase = document.querySelector(".welcome-showcase");
+        const graph = showcase ? box(showcase) : null;
+        const texts = Array.from(
+          document.querySelectorAll<SVGTextElement>(".welcome-preview-plot text"),
+        ).map((text) => {
+          const scale = text.getScreenCTM()?.a ?? 0;
+          return parseFloat(getComputedStyle(text).fontSize) * scale;
+        });
+        return {
+          cards,
+          band: bandRect && {
+            top: bandRect.top,
+            bottom: bandRect.bottom,
+            emptyBelow: bandRect.bottom - bandLast - parseFloat(getComputedStyle(band!).paddingBottom),
+          },
+          graph: graph && {
+            top: graph.top,
+            bottom: graph.bottom,
+            left: graph.left,
+            width: graph.width,
+            visible: getComputedStyle(showcase!).display !== "none",
+          },
+          minText: texts.length ? Math.min(...texts) : null,
+          overflow: document.body.scrollWidth - document.body.clientWidth,
+        };
+      });
+
+      expect(geometry.overflow).toBeLessThanOrEqual(1);
+      for (const card of geometry.cards) expect(card.emptyBelow, card.selector).toBeLessThanOrEqual(40);
+      if (width === 1440) {
+        const [welcome, start] = geometry.cards;
+        expect(Math.abs(welcome.bottom - start.bottom), "card bottoms align").toBeLessThanOrEqual(2);
+        expect(Math.abs(welcome.top - start.top)).toBeLessThanOrEqual(2);
+        expect(geometry.graph?.visible).toBe(true);
+        // Graph sits full width below both cards, with only the normal gutter between.
+        // Cards, the starred band (when there are homes) and the graph stack with only the normal gutter.
+        let above = welcome.bottom;
+        if (geometry.band) {
+          expect(geometry.band.top - above).toBeGreaterThanOrEqual(0);
+          expect(geometry.band.top - above).toBeLessThanOrEqual(32);
+          expect(geometry.band.emptyBelow).toBeLessThanOrEqual(40);
+          above = geometry.band.bottom;
+        }
+        expect(geometry.graph!.top - above).toBeGreaterThanOrEqual(0);
+        expect(geometry.graph!.top - above).toBeLessThanOrEqual(32);
+        expect(Math.abs(geometry.graph!.left - welcome.left)).toBeLessThanOrEqual(2);
+        expect(geometry.graph!.width).toBeGreaterThan(welcome.width * 1.9);
+        // The graph text keeps its normal size (13px titles, 11.5px notes, never shrunk).
+        expect(geometry.minText).toBeGreaterThanOrEqual(10.5);
+      }
+
+      if (SHOTS)
+        await page.screenshot({ path: `${SHOTS}/${state.label}-${width}.png`, fullPage: true });
+    });
+  }
+}

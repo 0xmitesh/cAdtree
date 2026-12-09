@@ -451,12 +451,11 @@ h3 {
   padding-top: clamp(52px, 7svh, 88px);
   padding-bottom: 0;
 }
-.welcome-side { display: flex; flex-direction: column; gap: 24px; align-self: stretch; min-width: 0; }
-.welcome-showcase { display: flex; flex: 1 1 auto; min-height: 280px; max-height: 560px; width: 100%; }
+.welcome-showcase { grid-column: 1 / -1; display: flex; min-width: 0; }
 .welcome-graph-preview { display: flex; flex-direction: column; width: 100%; box-shadow: 0 16px 45px #253e3510; }
 .welcome-preview-heading > span { display: flex; align-items: center; gap: 8px; color: #315c51; }
-.welcome-graph-preview .graph-viewport { position: relative; height: auto; min-height: 150px; max-height: none; flex: 1; overflow: hidden; }
-.welcome-preview-plot > svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.welcome-graph-preview .graph-viewport { height: auto; min-height: 0; max-height: none; overflow: hidden; padding: 6px 12px; }
+.welcome-preview-plot > svg { display: block; width: 100%; height: auto; }
 .welcome-preview-code { font: 700 12px ui-monospace, Consolas, monospace; }
 .welcome-preview-branch { font: 11px ui-monospace, Consolas, monospace; fill: #6a7d73; }
 .welcome-preview-title { font-size: 13px; font-weight: 600; fill: #253338; }
@@ -483,7 +482,7 @@ h3 {
   clip-path: inset(0 -100vmax);
 }
 .welcome-footer .welcome-benefits { margin-top: 0; padding: 18px 3px 20px; border: 0; }
-.welcome-paths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 24px 28px; margin-bottom: 24px; }
+.welcome-paths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 24px 28px; margin-bottom: 24px; }
 .welcome-browser-note { margin: 0 0 20px; text-align: center; font-size: 12px; color: #4f625f; }
 .welcome-path { display: flex; flex-direction: column; align-items: flex-start; padding: 30px 32px; border: 1px solid var(--border); border-radius: 12px; background: #fff; }
 .welcome-return { border: 1px solid #d5e0da; border-top: 3px solid #087f80; padding-top: 27px; box-shadow: 0 12px 32px #173e3e10; }
@@ -507,12 +506,12 @@ h3 {
 .welcome-return-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 .welcome-secondary-action { min-height: 36px; padding: 7px 13px; font-size: 12px; }
 .welcome-count-pill { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #e6f0ec; color: #2c574e; font-size: 11px; font-weight: 650; }
-.welcome-starred-section { width: 100%; margin-top: 24px; padding-top: 20px; border-top: 1px solid #e4ebe6; display: flex; flex-direction: column; min-width: 0; }
+.welcome-starred-section { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; padding: 22px 32px 24px; border: 1px solid #d5e0da; border-radius: 12px; background: #fff; box-shadow: 0 8px 24px #173e3e0c; }
 .welcome-starred-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .welcome-starred-title { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 700; letter-spacing: 0.9px; text-transform: uppercase; color: #3d5750; }
 .welcome-starred-title svg { color: #c58a18; }
 .welcome-starred-meta { font-size: 11px; color: var(--muted); }
-.welcome-starred-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.welcome-starred-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
 .welcome-starred-card { display: flex; align-items: center; gap: 6px; padding: 3px 8px 3px 3px; border: 1px solid #dce6e0; border-radius: 9px; background: #f8fbf9; transition: border-color 0.15s, background-color 0.15s; }
 .welcome-starred-card:hover { border-color: #7eb8ab; background: #f1f7f4; }
 .welcome-starred-card.is-open { border-color: #9ec9be; background: #f0f8f5; }
@@ -619,7 +618,7 @@ h3 {
   .welcome-action { width: 100%; justify-content: space-between; font-size: 12px; }
   .welcome-return-actions { width: 100%; }
   .welcome-return-actions .welcome-secondary-action { flex: 1 1 140px; justify-content: center; }
-  .welcome-starred-section { margin-top: 18px; padding-top: 16px; }
+  .welcome-starred-section { padding: 18px 21px; }
   .welcome-benefits { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 25px 4px; }
   .welcome-benefits > div { position: relative; padding-left: 32px; }
   .welcome-benefits svg { position: absolute; left: 0; top: 1px; }
