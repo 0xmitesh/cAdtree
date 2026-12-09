@@ -8,7 +8,7 @@ import { ReferencesView } from "./ReferencesView";
 import { compareApplyRecoverSample } from "../../tests/compare-apply-recover-sample";
 import { nativeDirectory } from "../../tests/native-fs";
 import { DEFAULT_TEST_USER } from "../../tests/test-auth";
-import { appBusy, currentBranchId, openHomeWorkspace } from "../../tests/app-controls";
+import { appBusy, currentBranchId, openHomeWorkspace, traverse } from "../../tests/app-controls";
 import { clearAllConvenienceMetadata, getWorkspacePath, saveWorkspacePath } from "../engine/idb-store";
 import { InMemoryFileSystemAdapter } from "../engine/fs-adapter";
 import { inventorySignature, readVerifiedInventory } from "../engine/copy-service";
@@ -122,9 +122,6 @@ async function verifyBanner(ui: ReturnType<typeof render>, nav: ReturnType<typeo
   fireEvent.click(within(settings).getByRole("button", { name: "Verify all file contents" }));
   await waitFor(() => assert.equal(appBusy(ui), false));
   await waitFor(() => assert.ok(banner(ui), "the outcome is shown on the page that raised it"));
-}
-async function traverse(direction: "back" | "forward") {
-  await act(async () => { window.history[direction](); await new Promise((resolve) => setTimeout(resolve, 30)); });
 }
 
 test("A status banner stays on the page that raised it: another tab, Back/Forward and leaving the project clear it", async () => {
