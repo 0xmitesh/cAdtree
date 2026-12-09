@@ -144,3 +144,41 @@ test("lazy Drive auth reports offline and cancellation cleanly without loading G
   await assert.rejects(adapter.connect(), DriveAuthCancelledError);
   assert.equal(loadCalls, 1);
 });
+
+test("lazy Drive auth rejects tokens missing drive.file or granting broader Drive scopes", async () => {
+  let returnedScope = "";
+  const revoked: string[] = [];
+  const fakeGis: GisOAuth2Namespace = {
+    initTokenClient(config) {
+      return {
+        requestAccessToken() {
+          config.callback({
+            access_token: "bad-tok",
+            expires_in: 3600,
+            scope: returnedScope,
+          });
+        },
+      };
+    },
+    revoke(tok, done) {
+      revoked.push(tok);
+      done?.();
+    },
+  };
+  const adapter = createLazyDriveAuthAdapter("client-id", async () => fakeGis);
+
+  returnedScope = "email profile";
+  await assert.rejects(adapter.connect(), /permission was not granted/i);
+  assert.equal(adapter.getAccessToken(), null);
+  assert.equal(adapter.getState().connected, false);
+
+  returnedScope = `${GOOGLE_DRIVE_FILE_SCOPE} https://www.googleapis.com/auth/drive.readonly`;
+  await assert.rejects(adapter.connect(), /broader Drive permission/i);
+  assert.equal(adapter.getAccessToken(), null);
+  assert.equal(revoked.length, 2);
+
+  returnedScope = `openid ${GOOGLE_DRIVE_FILE_SCOPE}`;
+  const good = await adapter.connect();
+  assert.equal(good, "bad-tok");
+  assert.equal(adapter.getAccessToken(), "bad-tok");
+});

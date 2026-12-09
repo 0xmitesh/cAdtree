@@ -44,6 +44,7 @@ export interface UseDriveBackupArgs {
     homeState: HomeState,
     root: RealFileSystemAdapter,
     address: string,
+    notice?: string,
   ) => Promise<void>;
 }
 
@@ -159,15 +160,21 @@ export function useDriveBackup({
     }
   }, [authUser, driveAuth, driveClient]);
 
-  // Clear home-scoped plan/result when switching homes.
+  // Abort active home backup/inspection and clear plan/result when switching homes (M8).
   useEffect(() => {
     const nextHomeId = home?.identity.homeId ?? null;
     if (nextHomeId === prevHomeIdRef.current) return;
     prevHomeIdRef.current = nextHomeId;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    driveClient.clearResumableSessions?.();
+    clearProgressThrottle();
+    setBusy(false);
+    setProgress(null);
     setPlan(null);
     setBackupResult(null);
     setError(null);
-  }, [home]);
+  }, [home, driveClient]);
 
   const driveBackupAvailable = !driveAuth.unavailable && signInAvailable;
 
@@ -202,6 +209,7 @@ export function useDriveBackup({
       setPlan(null);
       return;
     }
+    const targetHomeId = home.identity.homeId;
     const controller = beginAbortable();
     setBusy(true);
     setError(null);
@@ -210,13 +218,17 @@ export function useDriveBackup({
         signal: controller.signal,
         onProgress: reportProgress,
       });
-      if (mountedRef.current) setPlan(next);
+      if (mountedRef.current && prevHomeIdRef.current === targetHomeId) {
+        setPlan(next);
+      }
     } catch (err) {
-      applyError(err);
+      if (prevHomeIdRef.current === targetHomeId) {
+        applyError(err);
+      }
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
       clearProgressThrottle();
-      if (mountedRef.current) {
+      if (mountedRef.current && prevHomeIdRef.current === targetHomeId) {
         setBusy(false);
         setProgress(null);
       }
@@ -325,6 +337,7 @@ export function useDriveBackup({
       setError("Connect Google Drive first to start backing up.");
       return;
     }
+    const targetHomeId = home.identity.homeId;
     const controller = beginAbortable();
     setBusy(true);
     setError(null);
@@ -334,7 +347,9 @@ export function useDriveBackup({
         signal: controller.signal,
         onProgress: reportProgress,
       });
-      if (mountedRef.current) setPlan(freshPlan);
+      if (mountedRef.current && prevHomeIdRef.current === targetHomeId) {
+        setPlan(freshPlan);
+      }
       const result = await backupHomeToDrive({
         homeRoot: home.root,
         drive: driveClient,
@@ -342,13 +357,17 @@ export function useDriveBackup({
         signal: controller.signal,
         onProgress: reportProgress,
       });
-      if (mountedRef.current) setBackupResult(result);
+      if (mountedRef.current && prevHomeIdRef.current === targetHomeId) {
+        setBackupResult(result);
+      }
     } catch (err) {
-      applyError(err);
+      if (prevHomeIdRef.current === targetHomeId) {
+        applyError(err);
+      }
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
       clearProgressThrottle();
-      if (mountedRef.current) {
+      if (mountedRef.current && prevHomeIdRef.current === targetHomeId) {
         setBusy(false);
         setProgress(null);
       }
@@ -422,25 +441,63 @@ export function useDriveBackup({
         signal: controller.signal,
         onProgress: reportProgress,
       });
-      await rememberFolderAddress(
-        result.homeState.identity.homeId,
-        normalizedAddress,
-        restoreFolder.handle,
-      );
-      const binding: RememberedHome = {
-        homeId: result.homeState.identity.homeId,
-        name: result.homeState.identity.name,
-        rootHandle: restoreFolder.handle,
-      };
-      await rememberHome(binding);
+      // Release abort controller before installHome updates `home` cleanly.
+      if (abortRef.current === controller) abortRef.current = null;
+
+      let notice: string | undefined;
+      try {
+        await rememberFolderAddress(
+          result.homeState.identity.homeId,
+          normalizedAddress,
+          restoreFolder.handle,
+        );
+        const binding: RememberedHome = {
+          homeId: result.homeState.identity.homeId,
+          name: result.homeState.identity.name,
+          rootHandle: restoreFolder.handle,
+        };
+        await rememberHome(binding);
+      } catch {
+        notice =
+          "This browser could not save the restored home in your remembered list. Use \"Open my Cadtree home\" if needed later.";
+      }
+
       if (!mountedRef.current) return;
       setRestoreResult(result);
-      await onHomeRestored(result.homeState, restoreFolder, normalizedAddress);
+      await onHomeRestored(
+        result.homeState,
+        restoreFolder,
+        normalizedAddress,
+        notice,
+      );
       if (mountedRef.current) {
         setModalOpen(false);
       }
     } catch (err) {
       applyError(err);
+      if (mountedRef.current) {
+        let nonEmpty = false;
+        try {
+          nonEmpty = !isEffectivelyEmpty(await restoreFolder.listEntries());
+        } catch {
+          nonEmpty = true;
+        }
+        if (nonEmpty) {
+          const baseMessage =
+            err instanceof DOMException && err.name === "AbortError"
+              ? "Restore cancelled."
+              : err instanceof DriveTokenExpiredError || err instanceof DriveOfflineError
+                ? err.message
+                : (presentPathBudgetError(err) instanceof Error
+                    ? (presentPathBudgetError(err) as Error).message
+                    : String(err));
+          setError(
+            `${baseMessage} Some files may already be in "${restoreFolder.name}". Choose a new empty folder to try again.`,
+          );
+          setRestoreFolder(null);
+          setRestoreAddress("");
+        }
+      }
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
       clearProgressThrottle();

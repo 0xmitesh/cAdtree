@@ -182,6 +182,9 @@ export function DriveBackupModal({
                     {formatBytes(progress.processedBytes)} /{" "}
                     {formatBytes(progress.totalBytes)}
                   </p>
+                  <p className="small muted">
+                    Keep this page open while transferring. Reloading the page restarts the file in progress.
+                  </p>
                   <progress
                     max={Math.max(1, progress.totalFiles)}
                     value={progress.processedFiles}

@@ -18,14 +18,18 @@ import {
   within,
 } from "@testing-library/react";
 import App from "../App";
+import { useDriveBackup } from "../app/useDriveBackup";
 import { InMemoryDriveAdapter } from "../backup/drive-adapter";
+import { backupHomeToDrive, listDriveHomeBackups } from "../backup/drive-backup-service";
 import {
   type DriveAuthAdapter,
   type DriveAuthState,
   createUnavailableDriveAuthAdapter,
 } from "../backup/google-drive-auth";
-import { InMemoryFileSystemAdapter } from "../engine/fs-adapter";
-import { createHome, createHomeWorkspace } from "../engine/home-service";
+import { InMemoryFileSystemAdapter, RealFileSystemAdapter } from "../engine/fs-adapter";
+import { createHome, createHomeWorkspace, openHome, type HomeState } from "../engine/home-service";
+import { AccountModal } from "./AccountControls";
+import { DriveBackupModal } from "./DriveBackupModal";
 import { clearAllConvenienceMetadata } from "../engine/idb-store";
 import { captureRevision } from "../engine/revision-service";
 import { importProject } from "../engine/workspace-service";
@@ -370,4 +374,198 @@ test("signing out mid-backup aborts in-flight uploads, clears token, and leaves 
   await waitFor(() => assert.equal(driveAuth.adapter.getAccessToken(), null));
   assert.equal(Boolean(ui.container.querySelector("dialog")), false);
   assert.ok(await homeRoot.hasFile([".cadtree-home.json"]));
+});
+
+test("M8 + M5: switching homes aborts in-flight backup and clears result; progress UI states reload restarts file in progress", async () => {
+  const { homeRoot: homeRootA } = await createSampleHomeOnDisk();
+  const { homeRoot: homeRootB } = await createSampleHomeOnDisk();
+  const wrappedA = await openHome(new RealFileSystemAdapter(nativeDirectory(homeRootA)));
+  const wrappedB = await openHome(new RealFileSystemAdapter(nativeDirectory(homeRootB)));
+
+  const driveAuth = createTestDriveAuth(true);
+  const drive = new InMemoryDriveAdapter();
+  let uploadAborted = false;
+  let paused = false;
+  const origUpload = drive.uploadFile.bind(drive);
+  drive.uploadFile = async (request) => {
+    if (!paused) {
+      paused = true;
+      await new Promise<void>((_resolve, reject) => {
+        request.signal?.addEventListener(
+          "abort",
+          () => {
+            uploadAborted = true;
+            reject(new DOMException("Aborted.", "AbortError"));
+          },
+          { once: true },
+        );
+      });
+    }
+    return origUpload(request);
+  };
+
+  let latestHook!: ReturnType<typeof useDriveBackup>;
+  function Harness({ activeHome }: { activeHome: HomeState }) {
+    const hook = useDriveBackup({
+      authUser: DEFAULT_TEST_USER,
+      signInAvailable: true,
+      home: activeHome,
+      driveAuth: driveAuth.adapter,
+      driveAdapter: drive,
+      onHomeRestored: async () => {},
+    });
+    latestHook = hook;
+    return hook.modalOpen ? (
+      <DriveBackupModal
+        home={activeHome}
+        driveAuthState={hook.driveAuthState}
+        activeTab={hook.activeTab}
+        connecting={hook.connecting}
+        busy={hook.busy}
+        progress={hook.progress}
+        error={hook.error}
+        tokenExpired={hook.tokenExpired}
+        plan={hook.plan}
+        backupResult={hook.backupResult}
+        backups={hook.backups}
+        selectedBackupId={hook.selectedBackupId}
+        onSelectBackup={hook.setSelectedBackupId}
+        restoreFolder={hook.restoreFolder}
+        restoreAddress={hook.restoreAddress}
+        onRestoreAddressChange={hook.setRestoreAddress}
+        onSwitchTab={hook.switchTab}
+        onConnectDrive={() => void hook.connectDrive()}
+        onDisconnectDrive={() => void hook.disconnectDrive()}
+        onRefreshPlan={() => void hook.refreshPlan()}
+        onStartBackup={() => void hook.startBackup()}
+        onRefreshBackups={() => void hook.loadBackups()}
+        onPickRestoreFolder={() => void hook.pickRestoreFolder()}
+        onStartRestore={() => void hook.startRestore()}
+        onCancelOperation={hook.cancelOperation}
+        onClose={hook.closeBackupModal}
+      />
+    ) : null;
+  }
+
+  const ui = render(<Harness activeHome={wrappedA} />);
+  await act(async () => {
+    latestHook.openBackupModal("backup");
+  });
+  await waitFor(() => assert.ok(latestHook.plan));
+  await act(async () => {
+    void latestHook.startBackup();
+  });
+  await waitFor(() => assert.equal(paused, true));
+  const modal = ui.getByRole("dialog", { name: "Google Drive backup" });
+  assert.match(modal.textContent!, /Reloading the page restarts the file in progress/i);
+
+  // Switch home mid-upload -> aborts backup and clears plan/result/error cleanly
+  await act(async () => {
+    ui.rerender(<Harness activeHome={wrappedB} />);
+  });
+  await waitFor(() => assert.equal(uploadAborted, true));
+  assert.equal(latestHook.busy, false);
+  assert.equal(latestHook.backupResult, null);
+  assert.equal(latestHook.error, null);
+  assert.equal(latestHook.plan, null);
+});
+
+test("M6 + M9 + N4: failed restore tells user to choose a new empty folder, rememberHome failure shows non-fatal notice, and AccountModal copy is consistent", async () => {
+  const { homeRoot } = await createSampleHomeOnDisk();
+  const drive = new InMemoryDriveAdapter();
+  await backupHomeToDrive({ homeRoot, drive });
+  const backups = await listDriveHomeBackups(drive);
+
+  // N4 check on AccountModal
+  const accUi = render(
+    <AccountModal
+      user={null}
+      driveBackupAvailable={true}
+      signingIn={false}
+      signOutPending={false}
+      error={null}
+      info={null}
+      onContinueWithGoogle={() => {}}
+      onSubmitEmail={() => {}}
+      onForgotPassword={() => {}}
+      onSignOut={() => {}}
+      onCancel={() => {}}
+    />,
+  );
+  assert.doesNotMatch(accUi.container.textContent!, /your files always stay on your device/i);
+  assert.match(accUi.container.textContent!, /Google Drive backup is optional/i);
+  accUi.unmount();
+
+  const driveAuth = createTestDriveAuth(true);
+  const restoredNotices: (string | undefined)[] = [];
+  let latestHook!: ReturnType<typeof useDriveBackup>;
+
+  function RestoreHarness() {
+    const hook = useDriveBackup({
+      authUser: DEFAULT_TEST_USER,
+      signInAvailable: true,
+      home: null,
+      driveAuth: driveAuth.adapter,
+      driveAdapter: drive,
+      onHomeRestored: async (_h, _r, _a, notice) => {
+        restoredNotices.push(notice);
+      },
+    });
+    latestHook = hook;
+    return null;
+  }
+
+  render(<RestoreHarness />);
+  await act(async () => {
+    latestHook.openBackupModal("restore");
+  });
+  await waitFor(() => assert.equal(latestHook.backups?.length, 1));
+  assert.equal(backups.length, 1);
+
+  // M6: make download fail AFTER writing partial files into emptyDest
+  const partialDest = new InMemoryFileSystemAdapter("PartialDest");
+  Object.assign(window, { showDirectoryPicker: async () => nativeDirectory(partialDest) });
+  await act(async () => {
+    await latestHook.pickRestoreFolder();
+    latestHook.setRestoreAddress("D:\\PartialDest");
+  });
+  const origDownload = drive.downloadFileStream.bind(drive);
+  drive.downloadFileStream = async (id, opts) => {
+    // Fail once restore has already written partial directories/files into partialDest
+    if ((await partialDest.listEntries()).length > 0) {
+      drive.setHooks({ offline: true });
+    }
+    return origDownload(id, opts);
+  };
+  await act(async () => {
+    await latestHook.startRestore();
+  });
+  assert.match(latestHook.error ?? "", /Choose a new empty folder to try again/i);
+  assert.equal(latestHook.restoreFolder, null, "M6: dirty restore folder cleared");
+
+  // M9: restore succeeds into fresh folder, even when IndexedDB rememberHome fails
+  drive.setHooks({ offline: false });
+  drive.downloadFileStream = origDownload;
+  const freshDest = new InMemoryFileSystemAdapter("FreshDest");
+  Object.assign(window, { showDirectoryPicker: async () => nativeDirectory(freshDest) });
+  await act(async () => {
+    await latestHook.pickRestoreFolder();
+    latestHook.setRestoreAddress("D:\\FreshDest");
+  });
+
+  const origIdbOpen = indexedDB.open.bind(indexedDB);
+  indexedDB.open = (() => {
+    throw new Error("IndexedDB blocked");
+  }) as unknown as typeof indexedDB.open;
+  try {
+    await act(async () => {
+      await latestHook.startRestore();
+    });
+  } finally {
+    indexedDB.open = origIdbOpen;
+  }
+  assert.equal(latestHook.error, null, "M9: good restore must not surface rememberHome failure as error");
+  assert.equal(latestHook.modalOpen, false);
+  assert.equal(restoredNotices.length, 1);
+  assert.match(restoredNotices[0] ?? "", /remembered list/i);
 });

@@ -132,7 +132,8 @@ for (const width of [1366, 390]) {
     await expect(page.getByRole("heading", { name: "My workspaces." })).toBeVisible();
     await homeCallout.getByRole("button", { name: "Sign in" }).click();
     const accDialog = page.getByRole("dialog", { name: "Account" });
-    await expect(accDialog).toContainText("Signing in unlocks optional backup");
+    await expect(accDialog).toContainText("Google Drive backup is optional. Signing in lets you back up saved versions to your own Google Drive");
+    await expect(accDialog).not.toContainText("your files always stay on your device");
     await accDialog.getByRole("button", { name: /Continue with Google/i }).click();
     await expect(accDialog).toBeHidden();
 

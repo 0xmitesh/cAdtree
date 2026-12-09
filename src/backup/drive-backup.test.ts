@@ -1,12 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { InMemoryFileSystemAdapter } from "../engine/fs-adapter";
 import { createHome, createHomeWorkspace, openHome } from "../engine/home-service";
 import { hashBytes, hashString } from "../engine/hash";
+import { withProjectWriterLock } from "../engine/locks";
 import { getObjectPathSegments } from "../engine/object-store";
 import { importReferenceAttachment } from "../engine/references";
 import { PathBudgetError } from "../engine/path-budget";
-import { captureRevision } from "../engine/revision-service";
+import { captureRevision, captureUnderLock } from "../engine/revision-service";
+import { openExistingVault } from "../engine/vault-service";
 import { scanBranchChanges } from "../engine/scanner";
 import {
   createManagedBranch,
@@ -16,10 +19,12 @@ import {
 } from "../engine/workspace-service";
 import {
   DRIVE_CHUNK_ALIGN_BYTES,
+  DriveApiError,
   DriveChecksumError,
   DriveConflictError,
   InMemoryDriveAdapter,
   createGoogleDriveAdapter,
+  verifyDriveItemIntegrity,
 } from "./drive-adapter";
 import {
   CADTREE_BACKUPS_FOLDER_NAME,
@@ -31,6 +36,7 @@ import {
   restoreHomeFromDrive,
 } from "./drive-backup-service";
 import { DriveOfflineError, DriveTokenExpiredError } from "./google-drive-auth";
+import { md5Blob } from "./md5";
 
 const notes = { problem: "Initial", modification: "", observations: "Test" };
 
@@ -291,6 +297,18 @@ test("real Google Drive HTTP client handles resumable 308 resume, 401 token expi
           }),
           { status: 200 },
         );
+      }
+      if (range?.startsWith(`bytes 0-`)) {
+        return new Response(null, {
+          status: 308,
+          headers: { Range: `bytes=0-${DRIVE_CHUNK_ALIGN_BYTES - 1}` },
+        });
+      }
+      if (range?.startsWith(`bytes ${DRIVE_CHUNK_ALIGN_BYTES}-`)) {
+        return new Response(null, {
+          status: 308,
+          headers: { Range: `bytes=0-${2 * DRIVE_CHUNK_ALIGN_BYTES - 1}` },
+        });
       }
       return new Response(null, { status: 308 });
     }
@@ -593,4 +611,417 @@ test("files over 5 MB trigger default resumable upload in 256 KiB multiples and 
   assert.equal(restoredFile.byteLength, over5Mb.byteLength);
   assert.equal(restoredFile[0], 0xca);
   assert.equal(restoredFile[restoredFile.length - 1], 0xd3);
+});
+
+test("M1: backupHomeToDrive takes project writer lock, waits for concurrent save, and backs up updated vault consistently", async () => {
+  const { homeRoot, proj } = await buildSampleHome();
+  const stalePlan = await inspectHomeForBackup(homeRoot);
+  const drive = new InMemoryDriveAdapter();
+
+  let releaseLock!: () => void;
+  const lockAcquired = new Promise<void>((res) => {
+    void withProjectWriterLock(proj.record.projectId, async (lock) => {
+      res();
+      await new Promise<void>((done) => {
+        releaseLock = done;
+      });
+      await proj.workingFolders["branch-main"]!.writeFileText(["Parts", "Jaw.SLDPRT"], "jaw-v2-concurrent");
+      await captureUnderLock(
+        proj.workingFolders["branch-main"]!,
+        proj.vaultDir,
+        {
+          branchId: "branch-main",
+          summary: "Concurrent save inside lock",
+          notes,
+        },
+        proj.record.projectId,
+        lock,
+      );
+    });
+  });
+  await lockAcquired;
+
+  let backupSettled = false;
+  const backupPromise = backupHomeToDrive({
+    homeRoot,
+    drive,
+    plan: stalePlan,
+  }).then((res) => {
+    backupSettled = true;
+    return res;
+  });
+
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(backupSettled, false, "backup must wait for project writer lock before collecting/uploading");
+  releaseLock();
+
+  await lockAcquired;
+  const backupRes = await backupPromise;
+  assert.ok(backupRes.uploadedFiles > 0);
+
+  // Restoring from Drive must succeed with the V2 file present (no torn manifest/object)
+  const backups = await listDriveHomeBackups(drive);
+  const dest = new InMemoryFileSystemAdapter("Restored Concurrent");
+  const restored = await restoreHomeFromDrive({
+    drive,
+    backup: backups[0],
+    destinationRoot: dest,
+    destinationAddress: "D:\\RestoredM1",
+  });
+  const text = await restored.homeState.workspaces[0].workspace!.projects[0].project!.workingFolders[
+    "branch-main"
+  ]!.readFileText(["Parts", "Jaw.SLDPRT"]);
+  assert.equal(text, "jaw-v2-concurrent");
+});
+
+test("M2 + N1 + M5: HTTP client retries 429/rate-limit 403/5xx with backoff & Retry-After, probes before re-sending chunk, treats missing Range as 0, and keys sessions by size+sha", async () => {
+  const sleeps: number[] = [];
+  const data = new Uint8Array(2 * DRIVE_CHUNK_ALIGN_BYTES);
+  for (let i = 0; i < data.byteLength; i++) data[i] = i & 0xff;
+  const sha = hashBytes(data);
+
+  const calls: { url: string; method: string; range?: string | null }[] = [];
+  let probeMissingRangeOnce = true;
+  let chunkZeroThrows503Once = true;
+  let getThrows429Once = true;
+  let listThrows403RateLimitOnce = true;
+
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input.toString();
+    const method = init?.method ?? "GET";
+    const headers = new Headers(init?.headers);
+    const range = headers.get("Content-Range");
+    calls.push({ url, method, range });
+
+    if (url.includes("/files?q=")) {
+      if (getThrows429Once) {
+        getThrows429Once = false;
+        return new Response(JSON.stringify({ error: { message: "Slow down" } }), {
+          status: 429,
+          headers: { "Retry-After": "2" },
+        });
+      }
+      if (listThrows403RateLimitOnce) {
+        listThrows403RateLimitOnce = false;
+        return new Response(
+          JSON.stringify({ error: { message: "Rate limit", errors: [{ reason: "userRateLimitExceeded" }] } }),
+          { status: 403 },
+        );
+      }
+      return new Response(JSON.stringify({ files: [] }), { status: 200 });
+    }
+
+    if (url.includes("create-fail-500")) {
+      return new Response(JSON.stringify({ error: { message: "Server error" } }), { status: 500 });
+    }
+    if (url.includes("forbidden-nonrate")) {
+      return new Response(
+        JSON.stringify({ error: { message: "Forbidden", errors: [{ reason: "insufficientPermissions" }] } }),
+        { status: 403 },
+      );
+    }
+
+    if (url.includes("uploadType=resumable")) {
+      return new Response(null, {
+        status: 200,
+        headers: { Location: "https://upload.example.com/s-retry" },
+      });
+    }
+    if (url === "https://upload.example.com/s-retry") {
+      if (range === `bytes */${data.byteLength}`) {
+        // Probe after 503: first probe simulates stored up to chunk 1
+        return new Response(null, {
+          status: 308,
+          headers: { Range: `bytes=0-${DRIVE_CHUNK_ALIGN_BYTES - 1}` },
+        });
+      }
+      if (range?.startsWith("bytes 0-")) {
+        if (probeMissingRangeOnce) {
+          probeMissingRangeOnce = false;
+          // N1: 308 with NO Range header must rewind offset to 0, NOT advance to end!
+          return new Response(null, { status: 308 });
+        }
+        if (chunkZeroThrows503Once) {
+          chunkZeroThrows503Once = false;
+          return new Response("busy", { status: 503 });
+        }
+      }
+      if (range?.startsWith(`bytes ${DRIVE_CHUNK_ALIGN_BYTES}-`)) {
+        return new Response(
+          JSON.stringify({
+            id: "f-m2",
+            name: "part.bin",
+            mimeType: "application/octet-stream",
+            size: String(data.byteLength),
+            sha256Checksum: sha,
+          }),
+          { status: 200 },
+        );
+      }
+    }
+    return new Response("{}", { status: 200 });
+  };
+
+  const client = createGoogleDriveAdapter({
+    getAccessToken: () => "tok",
+    onTokenExpired: () => {},
+    fetchFn: fakeFetch,
+    sleepFn: async (ms) => {
+      sleeps.push(ms);
+    },
+    randomFn: () => 0,
+  });
+
+  // Verify GET retries 429 (honoring Retry-After >= 2000ms) & rate-limit 403
+  assert.deepEqual(await client.listChildren("root"), []);
+  assert.equal(sleeps[0], 2000, "Retry-After: 2 respected on 429");
+  assert.equal(sleeps.length, 2, "429 + 403 rate limit retried cleanly");
+
+  // Verify chunk 0 gets 308-without-Range (rewinds to 0, re-sends bytes 0-), gets 503, backs off,
+  // probes `bytes */size` before re-sending chunk, and completes from offset reported by probe!
+  const item = await client.uploadFile({
+    parentId: "p1",
+    name: "part.bin",
+    blob: new Blob([data]),
+    size: data.byteLength,
+    sha256: sha,
+    resumableThresholdBytes: DRIVE_CHUNK_ALIGN_BYTES,
+    chunkBytes: DRIVE_CHUNK_ALIGN_BYTES,
+  });
+  assert.equal(item.id, "f-m2");
+  const sessionCalls = calls.filter((c) => c.url === "https://upload.example.com/s-retry");
+  assert.equal(sessionCalls[0].range, `bytes 0-${DRIVE_CHUNK_ALIGN_BYTES - 1}/${data.byteLength}`);
+  assert.equal(sessionCalls[1].range, `bytes 0-${DRIVE_CHUNK_ALIGN_BYTES - 1}/${data.byteLength}`, "N1: missing Range resets to 0");
+  assert.equal(sessionCalls[2].range, `bytes */${data.byteLength}`, "M2: probe sent before re-sending chunk after 503");
+  assert.equal(sessionCalls[3].range, `bytes ${DRIVE_CHUNK_ALIGN_BYTES}-${data.byteLength - 1}/${data.byteLength}`);
+
+  // M5: default resumable session key includes path + size + sha so modified content uses a new key
+  let inits = 0;
+  const sessionClient = createGoogleDriveAdapter({
+    getAccessToken: () => "tok",
+    onTokenExpired: () => {},
+    fetchFn: async (_input, init) => {
+      const headers = new Headers(init?.headers);
+      if (init?.method === "POST") {
+        inits++;
+        return new Response(null, { status: 200, headers: { Location: `https://u/${inits}` } });
+      }
+      if (headers.get("Content-Range") === `bytes */5`) {
+        return new Response(null, { status: 308, headers: { Range: "bytes=0-1" } });
+      }
+      if (init?.method === "PUT") {
+        return new Response(JSON.stringify({ id: "g", name: "_MAP cAdtree.txt", mimeType: "text/plain", size: "5", sha256Checksum: hashString("hello") }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    },
+  });
+  await sessionClient.uploadFile({
+    parentId: "p1",
+    name: "_MAP cAdtree.txt",
+    blob: new Blob(["hello"]),
+    size: 5,
+    sha256: hashString("hello"),
+    resumableThresholdBytes: 1,
+    chunkBytes: DRIVE_CHUNK_ALIGN_BYTES,
+  });
+  await sessionClient.uploadFile({
+    parentId: "p1",
+    name: "_MAP cAdtree.txt",
+    blob: new Blob(["world!"]),
+    size: 6,
+    sha256: hashString("world!"),
+    resumableThresholdBytes: 1,
+    chunkBytes: DRIVE_CHUNK_ALIGN_BYTES,
+  }).catch(() => {});
+  assert.equal(inits, 2, "M5: modified size/sha must start a fresh session instead of reusing stale path key");
+
+  // Non-idempotent POST createFolder does not retry on 500; non-rate-limit 403 does not retry
+  let post500Count = 0;
+  const strictClient = createGoogleDriveAdapter({
+    getAccessToken: () => "tok",
+    onTokenExpired: () => {},
+    sleepFn: async () => {},
+    fetchFn: async () => {
+      post500Count++;
+      return new Response(JSON.stringify({ error: { message: "Internal error" } }), { status: 500 });
+    },
+  });
+  await assert.rejects(strictClient.createFolder("root", "X"), DriveApiError);
+  assert.equal(post500Count, 1, "POST createFolder must not retry 500");
+});
+
+test("M3: verifyDriveItemIntegrity checks size strictly, falls back to MD5, and HTTP client polls briefly for missing checksums", async () => {
+  const bytes = new TextEncoder().encode("cadtree-md5-payload");
+  const sha = hashBytes(bytes);
+  const expectedMd5 = createHash("md5").update(bytes).digest("hex");
+  assert.equal(await md5Blob(new Blob([bytes])), expectedMd5);
+
+  // Size mismatch always fails even when checksum matches or is omitted
+  assert.throws(
+    () =>
+      verifyDriveItemIntegrity(
+        { id: "1", name: "a.bin", mimeType: "application/octet-stream", size: bytes.byteLength + 1, sha256Checksum: sha },
+        bytes.byteLength,
+        sha,
+        "a.bin",
+      ),
+    DriveChecksumError,
+  );
+  assert.throws(
+    () =>
+      verifyDriveItemIntegrity(
+        { id: "1", name: "a.bin", mimeType: "application/octet-stream", size: bytes.byteLength },
+        bytes.byteLength,
+        sha,
+        "a.bin",
+      ),
+    DriveChecksumError,
+  );
+
+  // Missing sha256Checksum + matching size + matching MD5 succeeds
+  verifyDriveItemIntegrity(
+    { id: "1", name: "a.bin", mimeType: "application/octet-stream", size: bytes.byteLength, md5Checksum: expectedMd5 },
+    bytes.byteLength,
+    sha,
+    "a.bin",
+    expectedMd5,
+  );
+  // Missing sha256Checksum + wrong MD5 throws DriveChecksumError
+  assert.throws(
+    () =>
+      verifyDriveItemIntegrity(
+        { id: "1", name: "a.bin", mimeType: "application/octet-stream", size: bytes.byteLength, md5Checksum: "0".repeat(32) },
+        bytes.byteLength,
+        sha,
+        "a.bin",
+        expectedMd5,
+      ),
+    DriveChecksumError,
+  );
+
+  // HTTP client briefly retries GET metadata when Drive omits checksum initially, then accepts MD5 or SHA-256
+  let getMetaCalls = 0;
+  const pollingClient = createGoogleDriveAdapter({
+    getAccessToken: () => "tok",
+    onTokenExpired: () => {},
+    sleepFn: async () => {},
+    metadataRetryDelaysMs: [1, 1],
+    fetchFn: async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("uploadType=multipart")) {
+        return new Response(
+          JSON.stringify({ id: "f-poll", name: "p.bin", mimeType: "application/octet-stream", size: String(bytes.byteLength) }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/files/f-poll")) {
+        getMetaCalls++;
+        return new Response(
+          JSON.stringify({
+            id: "f-poll",
+            name: "p.bin",
+            mimeType: "application/octet-stream",
+            size: String(bytes.byteLength),
+            ...(getMetaCalls >= 2 ? { md5Checksum: expectedMd5 } : {}),
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("{}", { status: 404 });
+    },
+  });
+  const verified = await pollingClient.uploadFile({
+    parentId: "root",
+    name: "p.bin",
+    blob: new Blob([bytes]),
+    size: bytes.byteLength,
+    sha256: sha,
+  });
+  assert.equal(getMetaCalls, 2);
+  assert.equal(verified.md5Checksum, expectedMd5);
+});
+
+test("M4: collection verifies objects once and backup reuses verified hash without re-reading objects before skip/upload", async () => {
+  const { homeRoot, proj } = await buildSampleHome();
+  const freshVault = await openExistingVault(proj.vaultDir);
+  const uniqueObjects = new Set(
+    freshVault.revisions.flatMap((r) => r.manifest.files.map((f) => f.sha256)),
+  ).size;
+  assert.equal(uniqueObjects, 3);
+  const drive = new InMemoryDriveAdapter();
+
+  let objectStreamReads = 0;
+  const origProtoReadStream = InMemoryFileSystemAdapter.prototype.readFileStream;
+  InMemoryFileSystemAdapter.prototype.readFileStream = function (segments: string[]) {
+    if (this.name === "vault" && segments[0] === "objects") {
+      objectStreamReads++;
+    }
+    return origProtoReadStream.call(this, segments);
+  };
+
+  try {
+    await backupHomeToDrive({ homeRoot, drive });
+    assert.equal(objectStreamReads, uniqueObjects, "each unique object read once during verification");
+
+    // Second incremental run skips all objects with ONLY 1 verification read each (never a second resolve hash read!)
+    objectStreamReads = 0;
+    const second = await backupHomeToDrive({ homeRoot, drive });
+    assert.equal(second.uploadedFiles, 0);
+    assert.equal(objectStreamReads, uniqueObjects, "M4: incremental skip must read each object stream only once (not 2x)");
+  } finally {
+    InMemoryFileSystemAdapter.prototype.readFileStream = origProtoReadStream;
+  }
+});
+
+test("M7: restoreHomeFromDrive rejects vault/staging, vault/cache, vault/quarantine, working/, and traversal paths before writing", async () => {
+  const { homeRoot } = await buildSampleHome();
+  const drive = new InMemoryDriveAdapter();
+  await backupHomeToDrive({ homeRoot, drive });
+  const backups = await listDriveHomeBackups(drive);
+  const b = backups[0];
+
+  // Test excluded project paths
+  for (const [folderSegs, fileName] of [
+    [["Client ABC", "projects", "Gripper", "working", "main"], "evil.txt"],
+    [["Client ABC", "projects", "Gripper", "vault", "staging"], "leftover.tmp"],
+    [["Client ABC", "projects", "Gripper", "vault", "cache"], "index.json"],
+    [["Client ABC", "projects", "Gripper", "vault", "quarantine"], "bad.bin"],
+  ] as [string[], string][]) {
+    const poisoned = new InMemoryDriveAdapter();
+    await backupHomeToDrive({ homeRoot, drive: poisoned });
+    const poisonedBackups = await listDriveHomeBackups(poisoned);
+    let parentId = poisonedBackups[0].folderId;
+    for (const seg of folderSegs) {
+      const children = await poisoned.listChildren(parentId);
+      const found = children.find((c) => c.name === seg && c.mimeType === "application/vnd.google-apps.folder");
+      parentId = found ? found.id : (await poisoned.createFolder(parentId, seg)).id;
+    }
+    await poisoned.seedFile(parentId, fileName, new TextEncoder().encode("x"));
+
+    const dest = new InMemoryFileSystemAdapter("Reject Dest");
+    await assert.rejects(
+      restoreHomeFromDrive({
+        drive: poisoned,
+        backup: poisonedBackups[0],
+        destinationRoot: dest,
+        destinationAddress: "D:\\RejectDest",
+      }),
+      /excluded|unsafe/i,
+    );
+    assert.deepEqual(await dest.listEntries(), [], `nothing written when ${folderSegs.join("/")} is present`);
+  }
+
+  // Test unsafe path traversal item name directly
+  await drive.seedFile(b.folderId, "..", new TextEncoder().encode("x"));
+  const destTraversal = new InMemoryFileSystemAdapter("Reject Traversal");
+  await assert.rejects(
+    restoreHomeFromDrive({
+      drive,
+      backup: b,
+      destinationRoot: destTraversal,
+      destinationAddress: "D:\\RejectTrav",
+    }),
+    /unsafe/i,
+  );
+  assert.deepEqual(await destTraversal.listEntries(), []);
 });

@@ -254,6 +254,31 @@ export function createLazyDriveAuthAdapter(
               reject(new DriveAuthUnavailableError("No access token returned by Google."));
               return;
             }
+            const grantedScopes = (response.scope ?? "")
+              .split(/\s+/)
+              .map((s) => s.trim())
+              .filter(Boolean);
+            const hasDriveFile = grantedScopes.includes(GOOGLE_DRIVE_FILE_SCOPE);
+            const hasBroaderDriveScope = grantedScopes.some(
+              (s) =>
+                s !== GOOGLE_DRIVE_FILE_SCOPE &&
+                s.startsWith("https://www.googleapis.com/auth/drive"),
+            );
+            if (!hasDriveFile || hasBroaderDriveScope) {
+              try {
+                oauth2.revoke?.(response.access_token, () => {});
+              } catch {
+                /* best-effort cleanup of unusable token */
+              }
+              reject(
+                new DriveAuthUnavailableError(
+                  hasBroaderDriveScope
+                    ? "Google returned a broader Drive permission than cAdtree allows. Reconnect allowing access only to cAdtree's Drive files."
+                    : "Google Drive permission was not granted for cAdtree files. Connect again and allow access to continue.",
+                ),
+              );
+              return;
+            }
             const ttlMs =
               typeof response.expires_in === "number" && response.expires_in > 0
                 ? response.expires_in * 1000

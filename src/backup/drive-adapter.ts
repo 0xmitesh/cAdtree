@@ -8,11 +8,25 @@
 
 import { hashBytes } from "../engine/hash";
 import { DriveOfflineError, DriveTokenExpiredError } from "./google-drive-auth";
+import { md5Blob } from "./md5";
 
 export const DRIVE_FOLDER_MIME = "application/vnd.google-apps.folder";
 export const DRIVE_CHUNK_ALIGN_BYTES = 256 * 1024;
 export const DEFAULT_RESUMABLE_THRESHOLD_BYTES = 5 * 1024 * 1024;
 export const DEFAULT_RESUMABLE_CHUNK_BYTES = 4 * 1024 * 1024;
+
+const DEFAULT_MAX_RETRIES = 4;
+const BASE_BACKOFF_MS = 500;
+const MAX_BACKOFF_MS = 16_000;
+const MAX_RETRY_AFTER_MS = 60_000;
+const DEFAULT_METADATA_RETRY_DELAYS_MS = [300, 600, 1200];
+
+const RATE_LIMIT_REASONS = new Set([
+  "rateLimitExceeded",
+  "userRateLimitExceeded",
+  "sharingRateLimitExceeded",
+  "quotaExceeded",
+]);
 
 const DRIVE_FIELDS = "id,name,mimeType,size,sha256Checksum,md5Checksum,modifiedTime,appProperties";
 
@@ -98,6 +112,7 @@ export function verifyDriveItemIntegrity(
   expectedSize: number,
   expectedSha256: string,
   label: string,
+  expectedMd5?: string,
 ): void {
   if (item.size !== expectedSize) {
     throw new DriveChecksumError(
@@ -105,11 +120,29 @@ export function verifyDriveItemIntegrity(
     );
   }
   const actualSha = item.sha256Checksum?.toLowerCase();
-  if ((expectedSize > 0 || actualSha !== undefined) && actualSha !== expectedSha256.toLowerCase()) {
-    throw new DriveChecksumError(
-      `Google Drive returned checksum ${actualSha ?? "(missing)"} for ${label}, expected ${expectedSha256}.`,
-    );
+  if (actualSha !== undefined) {
+    if (actualSha !== expectedSha256.toLowerCase()) {
+      throw new DriveChecksumError(
+        `Google Drive returned checksum ${actualSha} for ${label}, expected ${expectedSha256}.`,
+      );
+    }
+    return;
   }
+  const actualMd5 = item.md5Checksum?.toLowerCase();
+  if (actualMd5 !== undefined && expectedMd5 !== undefined) {
+    if (actualMd5 !== expectedMd5.toLowerCase()) {
+      throw new DriveChecksumError(
+        `Google Drive returned MD5 checksum ${actualMd5} for ${label}, expected ${expectedMd5}.`,
+      );
+    }
+    return;
+  }
+  if (expectedSize === 0 && actualMd5 === undefined) {
+    return;
+  }
+  throw new DriveChecksumError(
+    `Google Drive returned checksum (missing) for ${label}, expected ${expectedSha256}.`,
+  );
 }
 
 function parseDriveItem(raw: Record<string, unknown>): DriveItem {
@@ -145,22 +178,108 @@ function parseRangeLastByte(rangeHeader: string | null): number | null {
   return match ? Number(match[1]) : null;
 }
 
-async function readDriveErrorMessage(response: Response): Promise<string> {
-  try {
-    const data = (await response.json()) as { error?: { message?: string } };
-    if (data?.error?.message) return data.error.message;
-  } catch {
-    /* ignore */
+function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException("Google Drive operation was cancelled.", "AbortError"));
   }
-  return `Google Drive returned HTTP ${response.status}.`;
+  if (ms <= 0) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException("Google Drive operation was cancelled.", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function parseRetryAfterMs(headerValue: string | null): number | null {
+  if (!headerValue) return null;
+  const trimmed = headerValue.trim();
+  if (/^\d+$/.test(trimmed)) {
+    return Math.min(MAX_RETRY_AFTER_MS, Number(trimmed) * 1000);
+  }
+  const targetMs = Date.parse(trimmed);
+  if (Number.isFinite(targetMs)) {
+    return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, targetMs - Date.now()));
+  }
+  return null;
+}
+
+function computeRetryDelayMs(
+  attempt: number,
+  retryAfterHeader: string | null,
+  randomFn: () => number,
+): number {
+  const cap = Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * 2 ** attempt);
+  const jittered = Math.round(cap * (0.5 + 0.5 * Math.min(1, Math.max(0, randomFn()))));
+  const retryAfterMs = parseRetryAfterMs(retryAfterHeader);
+  return retryAfterMs !== null ? Math.max(jittered, retryAfterMs) : jittered;
+}
+
+interface DriveErrorDetails {
+  message: string;
+  reason?: string;
+}
+
+async function readDriveErrorDetails(response: Response): Promise<DriveErrorDetails> {
+  try {
+    const text = await response.text();
+    if (text) {
+      const data = JSON.parse(text) as {
+        error?: { message?: string; errors?: { reason?: string }[] };
+      };
+      const reason = data?.error?.errors?.[0]?.reason;
+      const message = data?.error?.message;
+      if (message || reason) {
+        return {
+          message: message ?? `Google Drive returned HTTP ${response.status}.`,
+          reason,
+        };
+      }
+    }
+  } catch {
+    /* ignore malformed or empty error payload */
+  }
+  return { message: `Google Drive returned HTTP ${response.status}.` };
+}
+
+function isRetryableDriveStatus(
+  status: number,
+  details: DriveErrorDetails,
+  idempotent: boolean,
+): boolean {
+  if (status === 429) return true;
+  if (status === 403) {
+    return (
+      (details.reason !== undefined && RATE_LIMIT_REASONS.has(details.reason)) ||
+      /rate\s*limit/i.test(details.message)
+    );
+  }
+  if (status >= 500 && status <= 599) {
+    return idempotent;
+  }
+  return false;
 }
 
 export function createGoogleDriveAdapter(options: {
   getAccessToken: () => string | null;
   onTokenExpired: () => void;
   fetchFn?: typeof fetch;
+  sleepFn?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  randomFn?: () => number;
+  maxRetries?: number;
+  metadataRetryDelaysMs?: number[];
 }): DriveAdapter {
   const fetchImpl = options.fetchFn ?? fetch;
+  const sleepImpl = options.sleepFn ?? sleepWithAbort;
+  const randomImpl = options.randomFn ?? Math.random;
+  const maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
+  const metadataRetryDelaysMs =
+    options.metadataRetryDelaysMs ?? DEFAULT_METADATA_RETRY_DELAYS_MS;
   const resumableSessions = new Map<string, string>();
 
   const requireToken = (): string => {
@@ -201,11 +320,81 @@ export function createGoogleDriveAdapter(options: {
     }
   };
 
-  const assertOkJson = async (response: Response): Promise<Record<string, unknown>> => {
-    if (!response.ok) {
-      throw new DriveApiError(response.status, await readDriveErrorMessage(response));
+  const runWithRetry = async (
+    makeRequest: (token: string | null) => Promise<Response>,
+    opts: {
+      idempotent: boolean;
+      needsAuth?: boolean;
+      signal?: AbortSignal;
+      isOkStatus?: (status: number) => boolean;
+    },
+  ): Promise<Response> => {
+    const isOk = opts.isOkStatus ?? ((status: number) => status >= 200 && status < 300);
+    for (let attempt = 0; ; attempt++) {
+      const token = opts.needsAuth === false ? null : requireToken();
+      const response = await makeRequest(token);
+      if (isOk(response.status)) {
+        return response;
+      }
+      const details = await readDriveErrorDetails(response);
+      if (
+        attempt < maxRetries &&
+        isRetryableDriveStatus(response.status, details, opts.idempotent)
+      ) {
+        const delayMs = computeRetryDelayMs(
+          attempt,
+          response.headers.get("Retry-After"),
+          randomImpl,
+        );
+        await sleepImpl(delayMs, opts.signal);
+        continue;
+      }
+      throw new DriveApiError(response.status, details.message);
     }
-    return (await response.json()) as Record<string, unknown>;
+  };
+
+  const getFileMetadata = async (
+    fileId: string,
+    signal?: AbortSignal,
+  ): Promise<DriveItem> => {
+    const response = await runWithRetry(
+      (token) =>
+        runFetch(
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=${encodeURIComponent(DRIVE_FIELDS)}`,
+          { method: "GET", headers: { Authorization: `Bearer ${token}` } },
+          signal,
+        ),
+      { idempotent: true, signal },
+    );
+    return parseDriveItem((await response.json()) as Record<string, unknown>);
+  };
+
+  const verifyOrPollUploadedItem = async (
+    initialItem: DriveItem,
+    request: DriveUploadRequest,
+  ): Promise<DriveItem> => {
+    let item = initialItem;
+    if (
+      item.size === request.size &&
+      request.size > 0 &&
+      !item.sha256Checksum &&
+      !item.md5Checksum &&
+      item.id
+    ) {
+      for (const delayMs of metadataRetryDelaysMs) {
+        await sleepImpl(delayMs, request.signal);
+        item = await getFileMetadata(item.id, request.signal);
+        if (item.sha256Checksum || item.md5Checksum) break;
+      }
+    }
+    const expectedMd5 =
+      item.size === request.size &&
+      !item.sha256Checksum &&
+      item.md5Checksum !== undefined
+        ? await md5Blob(request.blob, request.signal)
+        : undefined;
+    verifyDriveItemIntegrity(item, request.size, request.sha256, request.name, expectedMd5);
+    return item;
   };
 
   const listChildren = async (
@@ -215,7 +404,6 @@ export function createGoogleDriveAdapter(options: {
     const items: DriveItem[] = [];
     let pageToken: string | undefined;
     do {
-      const token = requireToken();
       const escapedParent = parentId.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
       const params = new URLSearchParams({
         q: `'${escapedParent}' in parents and trashed = false`,
@@ -224,12 +412,16 @@ export function createGoogleDriveAdapter(options: {
         spaces: "drive",
       });
       if (pageToken) params.set("pageToken", pageToken);
-      const response = await runFetch(
-        `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
-        { method: "GET", headers: { Authorization: `Bearer ${token}` } },
-        opts?.signal,
+      const response = await runWithRetry(
+        (token) =>
+          runFetch(
+            `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
+            { method: "GET", headers: { Authorization: `Bearer ${token}` } },
+            opts?.signal,
+          ),
+        { idempotent: true, signal: opts?.signal },
       );
-      const json = await assertOkJson(response);
+      const json = (await response.json()) as Record<string, unknown>;
       if (Array.isArray(json.files)) {
         for (const file of json.files) {
           items.push(parseDriveItem(file as Record<string, unknown>));
@@ -245,30 +437,32 @@ export function createGoogleDriveAdapter(options: {
     name: string,
     opts?: { appProperties?: Record<string, string>; signal?: AbortSignal },
   ): Promise<DriveItem> => {
-    const token = requireToken();
     const metadata: Record<string, unknown> = {
       name,
       mimeType: DRIVE_FOLDER_MIME,
       parents: [parentId],
     };
     if (opts?.appProperties) metadata.appProperties = opts.appProperties;
-    const response = await runFetch(
-      `https://www.googleapis.com/drive/v3/files?fields=${encodeURIComponent(DRIVE_FIELDS)}`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json; charset=UTF-8",
-        },
-        body: JSON.stringify(metadata),
-      },
-      opts?.signal,
+    const response = await runWithRetry(
+      (token) =>
+        runFetch(
+          `https://www.googleapis.com/drive/v3/files?fields=${encodeURIComponent(DRIVE_FIELDS)}`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json; charset=UTF-8",
+            },
+            body: JSON.stringify(metadata),
+          },
+          opts?.signal,
+        ),
+      { idempotent: false, signal: opts?.signal },
     );
-    return parseDriveItem(await assertOkJson(response));
+    return parseDriveItem((await response.json()) as Record<string, unknown>);
   };
 
   const uploadMultipart = async (request: DriveUploadRequest): Promise<DriveItem> => {
-    const token = requireToken();
     const boundary = `cadtree_${crypto.randomUUID().replace(/-/g, "")}`;
     const metadata: Record<string, unknown> = request.existingFileId
       ? {
@@ -292,46 +486,73 @@ export function createGoogleDriveAdapter(options: {
     const baseUrl = request.existingFileId
       ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(request.existingFileId)}`
       : `https://www.googleapis.com/upload/drive/v3/files`;
-    const response = await runFetch(
-      `${baseUrl}?uploadType=multipart&fields=${encodeURIComponent(DRIVE_FIELDS)}`,
-      {
-        method: request.existingFileId ? "PATCH" : "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": `multipart/related; boundary=${boundary}`,
-        },
-        body,
-      },
-      request.signal,
+    const response = await runWithRetry(
+      (token) =>
+        runFetch(
+          `${baseUrl}?uploadType=multipart&fields=${encodeURIComponent(DRIVE_FIELDS)}`,
+          {
+            method: request.existingFileId ? "PATCH" : "POST",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": `multipart/related; boundary=${boundary}`,
+            },
+            body,
+          },
+          request.signal,
+        ),
+      { idempotent: Boolean(request.existingFileId), signal: request.signal },
     );
-    const item = parseDriveItem(await assertOkJson(response));
-    verifyDriveItemIntegrity(item, request.size, request.sha256, request.name);
+    const rawItem = parseDriveItem((await response.json()) as Record<string, unknown>);
+    const verifiedItem = await verifyOrPollUploadedItem(rawItem, request);
     request.onChunkProgress?.(request.size, request.size);
-    return item;
+    return verifiedItem;
   };
+
+  const probeResumableStatus = (
+    sessionUri: string,
+    totalSize: number,
+    signal?: AbortSignal,
+  ): Promise<Response> =>
+    runWithRetry(
+      () =>
+        runFetch(
+          sessionUri,
+          {
+            method: "PUT",
+            headers: { "Content-Range": `bytes */${totalSize}` },
+          },
+          signal,
+        ),
+      {
+        idempotent: true,
+        needsAuth: false,
+        signal,
+        isOkStatus: (s) =>
+          s === 200 || s === 201 || s === 308 || s === 404 || s === 410,
+      },
+    );
 
   const uploadResumable = async (request: DriveUploadRequest): Promise<DriveItem> => {
     const chunkBytes = request.chunkBytes ?? DEFAULT_RESUMABLE_CHUNK_BYTES;
     assertValidChunkBytes(chunkBytes);
-    const sessionKey = request.resumableSessionKey ?? `${request.parentId}/${request.name}`;
+    const sessionKey =
+      request.resumableSessionKey ??
+      `${request.parentId}/${request.name}:${request.size}:${request.sha256}`;
     let sessionUri = resumableSessions.get(sessionKey);
     let offset = 0;
 
     if (sessionUri) {
-      const probeResponse = await runFetch(
+      const probeResponse = await probeResumableStatus(
         sessionUri,
-        {
-          method: "PUT",
-          headers: { "Content-Range": `bytes */${request.size}` },
-        },
+        request.size,
         request.signal,
       );
       if (probeResponse.status === 200 || probeResponse.status === 201) {
         resumableSessions.delete(sessionKey);
         const item = parseDriveItem((await probeResponse.json()) as Record<string, unknown>);
-        verifyDriveItemIntegrity(item, request.size, request.sha256, request.name);
+        const verified = await verifyOrPollUploadedItem(item, request);
         request.onChunkProgress?.(request.size, request.size);
-        return item;
+        return verified;
       }
       if (probeResponse.status === 308) {
         const lastByte = parseRangeLastByte(probeResponse.headers.get("Range"));
@@ -344,7 +565,6 @@ export function createGoogleDriveAdapter(options: {
     }
 
     if (!sessionUri) {
-      const token = requireToken();
       const metadata: Record<string, unknown> = request.existingFileId
         ? {
             name: request.name,
@@ -358,23 +578,24 @@ export function createGoogleDriveAdapter(options: {
       const baseUrl = request.existingFileId
         ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(request.existingFileId)}`
         : `https://www.googleapis.com/upload/drive/v3/files`;
-      const initResponse = await runFetch(
-        `${baseUrl}?uploadType=resumable&fields=${encodeURIComponent(DRIVE_FIELDS)}`,
-        {
-          method: request.existingFileId ? "PATCH" : "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json; charset=UTF-8",
-            "X-Upload-Content-Length": String(request.size),
-            "X-Upload-Content-Type": request.mimeType ?? "application/octet-stream",
-          },
-          body: JSON.stringify(metadata),
-        },
-        request.signal,
+      const initResponse = await runWithRetry(
+        (token) =>
+          runFetch(
+            `${baseUrl}?uploadType=resumable&fields=${encodeURIComponent(DRIVE_FIELDS)}`,
+            {
+              method: request.existingFileId ? "PATCH" : "POST",
+              headers: {
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json; charset=UTF-8",
+                "X-Upload-Content-Length": String(request.size),
+                "X-Upload-Content-Type": request.mimeType ?? "application/octet-stream",
+              },
+              body: JSON.stringify(metadata),
+            },
+            request.signal,
+          ),
+        { idempotent: Boolean(request.existingFileId), signal: request.signal },
       );
-      if (!initResponse.ok) {
-        throw new DriveApiError(initResponse.status, await readDriveErrorMessage(initResponse));
-      }
       const location = initResponse.headers.get("Location");
       if (!location) {
         throw new DriveApiError(500, "Google Drive did not return a resumable upload session URL.");
@@ -383,6 +604,9 @@ export function createGoogleDriveAdapter(options: {
       resumableSessions.set(sessionKey, sessionUri);
     }
 
+    let retryAttempt = 0;
+    let nonAdvancing308Count = 0;
+    let maxOffset = offset;
     while (offset < request.size || request.size === 0) {
       throwIfAborted(request.signal);
       const end = request.size === 0 ? 0 : Math.min(offset + chunkBytes, request.size);
@@ -402,23 +626,76 @@ export function createGoogleDriveAdapter(options: {
       if (chunkResponse.status === 200 || chunkResponse.status === 201) {
         resumableSessions.delete(sessionKey);
         const item = parseDriveItem((await chunkResponse.json()) as Record<string, unknown>);
-        verifyDriveItemIntegrity(item, request.size, request.sha256, request.name);
+        const verified = await verifyOrPollUploadedItem(item, request);
         request.onChunkProgress?.(request.size, request.size);
-        return item;
+        return verified;
       }
 
       if (chunkResponse.status === 308) {
+        retryAttempt = 0;
         const lastByte = parseRangeLastByte(chunkResponse.headers.get("Range"));
-        offset = lastByte === null ? end : lastByte + 1;
-        request.onChunkProgress?.(offset, request.size);
+        const nextOffset = lastByte === null ? 0 : Math.min(request.size, lastByte + 1);
         if (request.size === 0) break;
+        if (nextOffset <= maxOffset) {
+          nonAdvancing308Count++;
+          if (nonAdvancing308Count > maxRetries) {
+            throw new DriveApiError(
+              500,
+              `Google Drive did not confirm progress while uploading ${request.name}.`,
+            );
+          }
+        } else {
+          maxOffset = nextOffset;
+          nonAdvancing308Count = 0;
+        }
+        offset = nextOffset;
+        request.onChunkProgress?.(offset, request.size);
         continue;
       }
 
       if (chunkResponse.status === 404 || chunkResponse.status === 410) {
         resumableSessions.delete(sessionKey);
+        throw new DriveApiError(chunkResponse.status, (await readDriveErrorDetails(chunkResponse)).message);
       }
-      throw new DriveApiError(chunkResponse.status, await readDriveErrorMessage(chunkResponse));
+
+      const details = await readDriveErrorDetails(chunkResponse);
+      if (
+        retryAttempt < maxRetries &&
+        isRetryableDriveStatus(chunkResponse.status, details, true)
+      ) {
+        const delayMs = computeRetryDelayMs(
+          retryAttempt,
+          chunkResponse.headers.get("Retry-After"),
+          randomImpl,
+        );
+        retryAttempt++;
+        await sleepImpl(delayMs, request.signal);
+        const probeResponse = await probeResumableStatus(
+          sessionUri,
+          request.size,
+          request.signal,
+        );
+        if (probeResponse.status === 200 || probeResponse.status === 201) {
+          resumableSessions.delete(sessionKey);
+          const item = parseDriveItem((await probeResponse.json()) as Record<string, unknown>);
+          const verified = await verifyOrPollUploadedItem(item, request);
+          request.onChunkProgress?.(request.size, request.size);
+          return verified;
+        }
+        if (probeResponse.status === 308) {
+          const lastByte = parseRangeLastByte(probeResponse.headers.get("Range"));
+          offset = lastByte === null ? 0 : lastByte + 1;
+          request.onChunkProgress?.(offset, request.size);
+          continue;
+        }
+        resumableSessions.delete(sessionKey);
+        throw new DriveApiError(
+          probeResponse.status,
+          (await readDriveErrorDetails(probeResponse)).message,
+        );
+      }
+
+      throw new DriveApiError(chunkResponse.status, details.message);
     }
 
     throw new DriveApiError(500, `Resumable upload for ${request.name} ended without completion.`);
@@ -435,15 +712,15 @@ export function createGoogleDriveAdapter(options: {
       return uploadMultipart(request);
     },
     async downloadFileStream(fileId, opts) {
-      const token = requireToken();
-      const response = await runFetch(
-        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
-        { method: "GET", headers: { Authorization: `Bearer ${token}` } },
-        opts?.signal,
+      const response = await runWithRetry(
+        (token) =>
+          runFetch(
+            `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
+            { method: "GET", headers: { Authorization: `Bearer ${token}` } },
+            opts?.signal,
+          ),
+        { idempotent: true, signal: opts?.signal },
       );
-      if (!response.ok) {
-        throw new DriveApiError(response.status, await readDriveErrorMessage(response));
-      }
       if (!response.body) {
         throw new DriveApiError(500, "Google Drive returned an empty download stream.");
       }
@@ -656,7 +933,9 @@ export class InMemoryDriveAdapter implements DriveAdapter {
   async uploadFile(request: DriveUploadRequest): Promise<DriveItem> {
     this.checkAccess(request.signal);
     const threshold = request.resumableThresholdBytes ?? DEFAULT_RESUMABLE_THRESHOLD_BYTES;
-    const sessionKey = request.resumableSessionKey ?? `${request.parentId}/${request.name}`;
+    const sessionKey =
+      request.resumableSessionKey ??
+      `${request.parentId}/${request.name}:${request.size}:${request.sha256}`;
     const isResumable = request.size > threshold || this.resumableSessions.has(sessionKey);
 
     if (!isResumable) {

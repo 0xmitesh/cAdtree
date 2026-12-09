@@ -1025,13 +1025,14 @@ export default function App({
     home,
     driveAuth,
     driveAdapter,
-    onHomeRestored: async (restoredHome, root, address) => {
+    onHomeRestored: async (restoredHome, root, address, notice) => {
+      const baseMessage = `Restored "${restoredHome.identity.name}" from Google Drive and verified all saved versions.`;
       await installHome(
         restoredHome,
         root,
         address,
         undefined,
-        `Restored "${restoredHome.identity.name}" from Google Drive and verified all saved versions.`,
+        notice ? `${baseMessage} ${notice}` : baseMessage,
       );
     },
   });
