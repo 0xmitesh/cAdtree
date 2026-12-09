@@ -2016,6 +2016,20 @@ input::placeholder {
   background: #fff;
   border-top: 1px solid #e4eae3;
 }
+/* Narrow phones: keep Back, Cancel and the main action on one line each. */
+@media (max-width: 380px) {
+  .modal:has(.folder-path-field) {
+    --modal-pad: 16px;
+  }
+  .modal:has(.folder-path-field) .modal-actions {
+    gap: 8px;
+  }
+  .modal:has(.folder-path-field) .modal-actions .button {
+    padding-left: 10px;
+    padding-right: 10px;
+    white-space: nowrap;
+  }
+}
 @media (min-width: 1400px) {
   .page {
     padding-top: 36px;
@@ -2578,6 +2592,10 @@ input::placeholder {
   }
   .rail-bottom {
     padding-top: 8px;
+  }
+  /* Very short windows: the rail scrolls before the Explorer loses its heading and last row. */
+  .desktop-workspace-tree {
+    min-height: 72px;
   }
 }
 

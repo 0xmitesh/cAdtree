@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useId,
   useEffect,
   useRef,
@@ -229,6 +230,18 @@ export function WorkspaceTree(props: WorkspaceTreeProps) {
   useEffect(() => {
     rows.current.get(selectedKey)?.scrollIntoView?.({ block: "nearest" });
   }, [showHidden, selectedKey, selectedShown]);
+  // A shorter window shrinks the tree: bring the selected row back into view.
+  // A callback ref, because the list only exists once a home or workspace is open.
+  const latestSelected = useRef(selectedKey);
+  latestSelected.current = selectedKey;
+  const watchHeight = useCallback((list: HTMLDivElement | null) => {
+    if (!list || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() =>
+      rows.current.get(latestSelected.current)?.scrollIntoView?.({ block: "nearest" }),
+    );
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, []);
   const tabKey = visible.some((node) => node.key === focusedKey)
     ? focusedKey
     : visible[0]?.key;
@@ -302,6 +315,7 @@ export function WorkspaceTree(props: WorkspaceTreeProps) {
         </p>
       ) : null}
       <div
+        ref={watchHeight}
         role="tree"
         aria-label="Workspace explorer"
         aria-busy={props.busy}
