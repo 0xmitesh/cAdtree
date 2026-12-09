@@ -193,3 +193,110 @@ for (const width of [1366, 390]) {
     expect(errors).toEqual([]);
   });
 }
+
+test("A Save that waits on a running Drive backup says so, then completes", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    sessionStorage.setItem("__cadtree_test_drive_enabled__", "1");
+    sessionStorage.setItem("__cadtree_test_drive_connected__", "1");
+  });
+  await page.setViewportSize({ width: 1366, height: 844 });
+  await page.goto("/");
+  await page.evaluate(() => {
+    (window as unknown as { __CADTREE_TEST_AUTH_CONTROL__: AuthControl }).__CADTREE_TEST_AUTH_CONTROL__.setUser(
+      (window as unknown as { __CADTREE_TEST_AUTH_CONTROL__: AuthControl }).__CADTREE_TEST_AUTH_CONTROL__
+        .DEFAULT_TEST_USER,
+    );
+  });
+
+  await setupOpfsPicker(page, "drive-wait-home");
+  await page.getByRole("button", { name: "Start my Cadtree home" }).click();
+  await page.getByRole("button", { name: "Choose folder" }).click();
+  const setup = page.getByRole("dialog", { name: "Complete home setup" });
+  await setup.getByLabel("Cadtree home folder address").fill("D:\\DriveWait");
+  await setup.getByRole("button", { name: "Complete setup" }).click();
+  await page.getByRole("button", { name: "Create workspace" }).click();
+  await page.getByLabel("Workspace name").fill("Client Demo");
+  await page.getByRole("dialog").getByRole("button", { name: "Create workspace" }).click();
+  await expect(page.getByRole("heading", { name: "Client Demo." })).toBeVisible();
+  await page.getByRole("button", { name: "Create project" }).click();
+  await page.getByLabel("Project name").fill("Bracket");
+  await page.getByRole("dialog").getByRole("button", { name: "Create project" }).click();
+  await expect(page.getByText(/Created project "Bracket"/)).toBeVisible();
+
+  const writeMain = (content: string) =>
+    page.evaluate(async (c) => {
+      const opfs = await navigator.storage.getDirectory();
+      const home = await opfs.getDirectoryHandle("drive-wait-home");
+      const ws = await home.getDirectoryHandle("Client Demo");
+      const projects = await ws.getDirectoryHandle("projects");
+      const proj = await projects.getDirectoryHandle("Bracket");
+      const main = await (await proj.getDirectoryHandle("working")).getDirectoryHandle("main");
+      const w = await (await main.getFileHandle("Bracket.SLDPRT", { create: true })).createWritable();
+      await w.write(c);
+      await w.close();
+      window.dispatchEvent(new Event("focus"));
+    }, content);
+
+  await writeMain("bracket-v1");
+  await expect(page.getByText("Bracket.SLDPRT")).toBeVisible();
+  await page.getByRole("textbox", { name: /What changed/ }).fill("Initial bracket");
+  await page.getByRole("button", { name: "Save version" }).click();
+  await expect(page.getByText(/Saved V1/)).toBeVisible();
+  // Tab A starts a backup that is held open inside the project writer lock.
+  await page.evaluate(() => {
+    const control = (window as unknown as {
+      __CADTREE_TEST_DRIVE_CONTROL__: { setDriveHooks(h: { beforeUpload: () => Promise<void> }): void };
+    }).__CADTREE_TEST_DRIVE_CONTROL__;
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => { open = resolve; });
+    (window as unknown as { __openUploadGate: () => void }).__openUploadGate = open;
+    control.setDriveHooks({ beforeUpload: () => gate });
+  });
+  await page.getByRole("navigation").getByRole("button", { name: "My workspaces", exact: true }).click();
+  await page.getByRole("button", { name: "Google Drive backup" }).click();
+  const modal = page.getByRole("dialog", { name: "Google Drive backup" });
+  await modal.getByRole("button", { name: "Back up now" }).click();
+  await expect(modal.getByRole("button", { name: "Cancel" })).toBeVisible();
+  await page.waitForTimeout(500);
+
+  // Tab B (same browser profile and folders) opens the project and saves while the backup holds the lock.
+  const tabB = await page.context().newPage();
+  tabB.on("pageerror", (e) => errors.push(e.message));
+  await tabB.setViewportSize({ width: 1366, height: 844 });
+  await tabB.goto("/");
+  await tabB.getByRole("button", { name: /Return to drive-wait-home/ }).click();
+  await tabB.getByRole("button", { name: "Open workspace" }).click();
+  await tabB.getByRole("button", { name: "Open project" }).click();
+  await tabB.evaluate(async () => {
+    const opfs = await navigator.storage.getDirectory();
+    const home = await opfs.getDirectoryHandle("drive-wait-home");
+    const ws = await home.getDirectoryHandle("Client Demo");
+    const projects = await ws.getDirectoryHandle("projects");
+    const proj = await projects.getDirectoryHandle("Bracket");
+    const main = await (await proj.getDirectoryHandle("working")).getDirectoryHandle("main");
+    const w = await (await main.getFileHandle("Bracket.SLDPRT", { create: true })).createWritable();
+    await w.write("bracket-v2");
+    await w.close();
+    window.dispatchEvent(new Event("focus"));
+  });
+  await tabB.getByRole("button", { name: /^Changes/ }).click();
+  await tabB.getByRole("textbox", { name: /What changed/ }).fill("Second bracket");
+  await tabB.getByRole("button", { name: "Save version" }).click();
+
+  const waiting = tabB.getByText(/Waiting for Drive backup to finish/).first();
+  await expect(waiting).toBeVisible();
+  expect(await noSidewaysScroll(tabB)).toBe(true);
+  await tabB.screenshot({ path: "artifacts/screenshots/drive-save-waiting-1366.png" });
+  await tabB.setViewportSize({ width: 390, height: 844 });
+  await expect(waiting).toBeVisible();
+  expect(await noSidewaysScroll(tabB)).toBe(true);
+  await tabB.screenshot({ path: "artifacts/screenshots/drive-save-waiting-390.png" });
+
+  // Releasing the backup lets the waiting Save finish.
+  await page.evaluate(() => (window as unknown as { __openUploadGate: () => void }).__openUploadGate());
+  await expect(tabB.getByText(/Saved V2/)).toBeVisible();
+  await tabB.screenshot({ path: "artifacts/screenshots/drive-save-after-wait-390.png" });
+  expect(errors).toEqual([]);
+});

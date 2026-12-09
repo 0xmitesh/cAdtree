@@ -986,6 +986,12 @@ test("M7: restoreHomeFromDrive rejects vault/staging, vault/cache, vault/quarant
     [["Client ABC", "projects", "Gripper", "vault", "staging"], "leftover.tmp"],
     [["Client ABC", "projects", "Gripper", "vault", "cache"], "index.json"],
     [["Client ABC", "projects", "Gripper", "vault", "quarantine"], "bad.bin"],
+    // Excluded names match case-insensitively (a case-insensitive drive or folder must not slip them in)
+    [["Client ABC", "projects", "Gripper", "Working", "main"], "evil.txt"],
+    [["Client ABC", "projects", "Gripper", "discarded", "2026"], "evil.txt"],
+    [["Client ABC", "projects", "Gripper", "vault", "Staging"], "leftover.tmp"],
+    [["Client ABC", "projects", "Gripper", "vault", "CACHE"], "index.json"],
+    [["Client ABC", "projects", "Gripper", "Vault", "Quarantine"], "bad.bin"],
   ] as [string[], string][]) {
     const poisoned = new InMemoryDriveAdapter();
     await backupHomeToDrive({ homeRoot, drive: poisoned });

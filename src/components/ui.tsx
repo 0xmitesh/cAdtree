@@ -106,18 +106,22 @@ export function OperationProgress({
   onCancel: () => void;
 }) {
   if (!progress) return null;
+  const counting = progress.totalFiles > 0 || progress.totalBytes > 0;
   return (
     <div className="operation" role="status">
       <div>
         <strong>{progress.message}</strong>
-        <p>
-          {progress.processedFiles} / {progress.totalFiles} files ·{" "}
-          {formatBytes(progress.processedBytes)} /{" "}
-          {formatBytes(progress.totalBytes)}
-        </p>
+        {counting ? (
+          <p>
+            {progress.processedFiles} / {progress.totalFiles} files ·{" "}
+            {formatBytes(progress.processedBytes)} /{" "}
+            {formatBytes(progress.totalBytes)}
+          </p>
+        ) : null}
+        {/* Nothing counted yet (for example, waiting for another task): an indeterminate bar, no "0 / 0". */}
         <progress
           max={Math.max(1, progress.totalFiles)}
-          value={progress.processedFiles}
+          value={counting ? progress.processedFiles : undefined}
         />
       </div>
       <button className="button secondary" onClick={onCancel}>

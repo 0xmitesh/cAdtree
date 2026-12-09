@@ -69,7 +69,7 @@ import {
   resolveManagedProject,
 } from "../engine/workspace-service";
 import { applicationCaptureBlock } from "../engine/application-records";
-import { withProjectWriterLock } from "../engine/locks";
+import { DRIVE_BACKUP_LOCK_HOLDER, withProjectWriterLock } from "../engine/locks";
 import {
   DRIVE_FOLDER_MIME,
   type DriveAdapter,
@@ -979,7 +979,7 @@ export async function backupHomeToDrive(params: {
       totalSkippedFiles += resolved.skipped.length;
       totalSkippedBytes += resolved.skippedBytes;
       await uploadBatch(resolved.toUpload, collected.emptyDirs, resolved.uploadBytes);
-    });
+    }, { holder: DRIVE_BACKUP_LOCK_HOLDER });
   }
 
   // Back up home & workspace metadata and guides after all projects succeed
@@ -1083,13 +1083,13 @@ function assertSafeRestorePaths(
     const segs = splitAndValidatePath(relPath);
     for (let i = 0; i < segs.length; i++) {
       if (segs[i] === "projects" && i + 2 < segs.length) {
-        const sub = segs[i + 2];
-        if (sub === "working" || sub === "Discarded") {
+        const sub = segs[i + 2].toLowerCase();
+        if (sub === "working" || sub === "discarded") {
           throw new Error(
             `Restore rejected: backup contains excluded path "${relPath}".`,
           );
         }
-        if (sub === "vault" && i + 3 < segs.length && EXCLUDED_VAULT_SUBDIRS.has(segs[i + 3])) {
+        if (sub === "vault" && i + 3 < segs.length && EXCLUDED_VAULT_SUBDIRS.has(segs[i + 3].toLowerCase())) {
           throw new Error(
             `Restore rejected: backup contains excluded vault directory "${relPath}".`,
           );
@@ -1585,7 +1585,7 @@ export async function restoreHomeFromDrive(params: {
           const relVaultDir = driveFolderPath.slice(vaultPrefix.length);
           if (!relVaultDir) continue;
           const segs = splitAndValidatePath(relVaultDir);
-          if (EXCLUDED_VAULT_SUBDIRS.has(segs[0])) continue;
+          if (EXCLUDED_VAULT_SUBDIRS.has(segs[0].toLowerCase())) continue;
           if (!(await vaultDir.hasDirectory(segs))) {
             await vaultDir.getDirectory(segs, { create: true });
           }
