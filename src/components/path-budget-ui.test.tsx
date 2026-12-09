@@ -41,6 +41,7 @@ async function openHomeAt(ui: RenderResult, home: InMemoryFileSystemAdapter, add
     value: async () => nativeDirectory(home),
   });
   fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, address);
   await settle(ui);
 }

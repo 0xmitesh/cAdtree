@@ -9,8 +9,28 @@ import type { RememberedHome } from "../engine/idb-store";
 import type { ProgressUpdate } from "../engine/types";
 import { MessageLines, Modal, Notice, OperationProgress } from "./ui";
 import { pathBudgetBlockSentence, workspaceNameHint } from "../utils/path-budget-message";
-import { HomeFolderAddressSetting } from "./FilePathShortcuts";
+import { CopyPathButton, HomeFolderAddressSetting } from "./FilePathShortcuts";
 import { HomeWelcome } from "./HomeWelcome";
+import { ChooseFolderPrompt } from "./ChooseFolderPrompt";
+import { folderAccessBlock } from "../utils/folder-access";
+
+const homeFolderPrompts = {
+  start: {
+    create: true,
+    title: "Choose your new home folder",
+    text: "Use a dedicated empty folder, for example a new folder named Cadtree.",
+  },
+  open: {
+    create: false,
+    title: "Open your Cadtree home",
+    text: "Choose your existing Cadtree home folder.",
+  },
+  switch: {
+    create: false,
+    title: "Switch Cadtree home",
+    text: "Choose the other Cadtree home folder.",
+  },
+};
 
 /** Every status other than "ready" (damaged, incomplete, duplicate) is shown as "Needs attention"; the reason stays on the card. */
 const statusWord = (entry: HomeWorkspaceEntry) =>
@@ -27,7 +47,8 @@ export function HomeWorkspacesView(props: {
   onConnect: (create: boolean) => Promise<void>;
   onReconnect: () => Promise<void>;
   onCreate: (name: string) => Promise<void>;
-  onBring: () => Promise<void>;
+  /** Resolves to false when the folder window was closed without a choice. */
+  onBring: () => Promise<boolean | void>;
   onOpen: (entry: HomeWorkspaceEntry) => Promise<void>;
   onCancel: () => void;
 }) {
@@ -36,6 +57,8 @@ export function HomeWorkspacesView(props: {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [error, setError] = useState("");
+  const [pickerMessage, setPickerMessage] = useState("");
+  const [choosing, setChoosing] = useState<keyof typeof homeFolderPrompts | null>(null);
   const nameHint = workspaceNameHint(props.homeAddress, name);
   const run = async (action: () => Promise<void>) => {
     setError("");
@@ -44,6 +67,12 @@ export function HomeWorkspacesView(props: {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
+  };
+  // A browser that cannot open folders says so at once, without the instructions first.
+  const chooseHome = (kind: keyof typeof homeFolderPrompts) => {
+    setError("");
+    if (folderAccessBlock()) void run(() => props.onConnect(homeFolderPrompts[kind].create));
+    else setChoosing(kind);
   };
   return (
     <div
@@ -56,11 +85,22 @@ export function HomeWorkspacesView(props: {
             <h1>
               My workspaces<span className="heading-dot">.</span>
             </h1>
-            <p>
-              {props.home
-                ? props.home.identity.name
-                : "Your designs. Your versions. Your storage."}
-            </p>
+            <div className="home-identity-meta">
+              <p>
+                {props.home
+                  ? props.home.identity.name
+                  : "Your designs. Your versions. Your storage."}
+              </p>
+              {props.home ? (
+                <CopyPathButton
+                  target="home"
+                  label="Copy home path"
+                  feedback="Home path copied"
+                  className="text-button home-copy-path"
+                  disabled={props.busy}
+                />
+              ) : null}
+            </div>
           </div>
           <div className="home-heading-actions">
             {props.home ? (
@@ -105,6 +145,7 @@ export function HomeWorkspacesView(props: {
                       disabled={props.busy}
                       onClick={() => {
                         setError("");
+                        setPickerMessage("");
                         setImporting(true);
                       }}
                     >
@@ -115,7 +156,7 @@ export function HomeWorkspacesView(props: {
                 <button
                   className="text-button"
                   disabled={props.busy}
-                  onClick={() => void run(() => props.onConnect(false))}
+                  onClick={() => chooseHome("switch")}
                 >
                   Switch Cadtree home
                 </button>
@@ -129,8 +170,8 @@ export function HomeWorkspacesView(props: {
         <HomeWelcome
           remembered={props.remembered}
           busy={props.busy}
-          onStart={() => void run(() => props.onConnect(true))}
-          onOpen={() => void run(() => props.onConnect(false))}
+          onStart={() => chooseHome("start")}
+          onOpen={() => chooseHome("open")}
           onReturn={() => void run(props.onReconnect)}
         />
       ) : (
@@ -228,44 +269,43 @@ export function HomeWorkspacesView(props: {
         </>
       )}
       <OperationProgress progress={props.progress} onCancel={props.onCancel} />
+      {choosing ? (
+        <ChooseFolderPrompt
+          title={homeFolderPrompts[choosing].title}
+          onCancel={() => setChoosing(null)}
+          onChoose={() => {
+            setChoosing(null);
+            void run(() => props.onConnect(homeFolderPrompts[choosing].create));
+          }}
+        >
+          <p>{homeFolderPrompts[choosing].text}</p>
+        </ChooseFolderPrompt>
+      ) : null}
       {importing ? (
-        <Modal
+        <ChooseFolderPrompt
           title="Import existing workspace"
+          chooseLabel="Choose workspace folder"
+          asksForPath={false}
           busy={props.busy}
-          onClose={() => setImporting(false)}
+          notice={pickerMessage || undefined}
+          error={error ? <MessageLines text={error} /> : undefined}
+          onCancel={() => setImporting(false)}
+          onChoose={() =>
+            void run(async () => {
+              setPickerMessage("");
+              if ((await props.onBring()) === false)
+                setPickerMessage("Folder selection was cancelled. Choose a workspace folder when you are ready.");
+              else setImporting(false);
+            })
+          }
         >
           <p>
             Create a checked copy inside {props.home?.root.name},
             including changes you have not saved as a version yet. The original
             workspace and its files remain untouched.
           </p>
-          <p>
-            Choose the existing workspace folder using the native folder picker.
-            Workspace groups do not grant collaboration permissions.
-          </p>
-          {error ? <Notice type="error"><MessageLines text={error} /></Notice> : null}
-          <div className="modal-actions">
-            <button
-              className="button secondary"
-              disabled={props.busy}
-              onClick={() => setImporting(false)}
-            >
-              Cancel
-            </button>
-            <button
-              className="button primary"
-              disabled={props.busy}
-              onClick={() =>
-                void run(async () => {
-                  await props.onBring();
-                  setImporting(false);
-                })
-              }
-            >
-              Choose workspace folder
-            </button>
-          </div>
-        </Modal>
+          <p>Workspace groups do not grant collaboration permissions.</p>
+        </ChooseFolderPrompt>
       ) : null}
       {creating ? (
         <Modal

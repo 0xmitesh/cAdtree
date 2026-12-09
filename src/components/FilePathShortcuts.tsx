@@ -6,9 +6,10 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { MoreHorizontal } from "lucide-react";
+import { Copy, MoreHorizontal } from "lucide-react";
 import {
   composeFilePaths,
+  composeRootPath,
   type ResolveFilePath,
 } from "../utils/folder-path";
 import { getWorkspacePath } from "../engine/idb-store";
@@ -23,7 +24,14 @@ import {
   type HomeAddress,
 } from "./FolderAddressDialog";
 
-type CopyRequest = { resolve: ResolveFilePath; containingFolder: boolean };
+type CopyRequest =
+  | { kind: "home"; feedback?: string }
+  | {
+      kind?: "path";
+      resolve: ResolveFilePath;
+      containingFolder: boolean;
+      feedback?: string;
+    };
 interface ShortcutContext {
   copy: (request: CopyRequest) => void;
   configure: () => void;
@@ -106,12 +114,20 @@ export function FilePathShortcutsProvider({
 
   const execute = async (request: CopyRequest, root: string) => {
     const currentVersion = version.current;
-    const location = await request.resolve();
-    if (!workspaceId || location.workspaceId !== workspaceId)
-      throw new Error(
-        "File path unavailable. Open the workspace this project belongs to first.",
-      );
-    if (currentVersion !== version.current) return;
+    let location;
+    if (request.kind === "home") {
+      if (!home || !workspaceId)
+        throw new Error(
+          "Cadtree home path unavailable. Open a Cadtree home first.",
+        );
+    } else {
+      location = await request.resolve();
+      if (!workspaceId || location.workspaceId !== workspaceId)
+        throw new Error(
+          "File path unavailable. Open the workspace this project belongs to first.",
+        );
+      if (currentVersion !== version.current) return;
+    }
     // A click can arrive before the initial preference read finishes.
     if (!root) {
       try {
@@ -127,15 +143,25 @@ export function FilePathShortcutsProvider({
       setEditing(true);
       return;
     }
-    const paths = composeFilePaths(root, location);
-    const path = request.containingFolder ? paths.folder : paths.file;
+    const path =
+      request.kind === "home"
+        ? composeRootPath(root)
+        : (() => {
+            const paths = composeFilePaths(root, location!);
+            return request.containingFolder ? paths.folder : paths.file;
+          })();
     try {
       if (!navigator.clipboard?.writeText)
         throw new Error("Clipboard unavailable");
       await navigator.clipboard.writeText(path);
       if (currentVersion === version.current)
         setFeedback(
-          request.containingFolder ? "Folder path copied" : "File path copied",
+          request.feedback ??
+            (request.kind === "home"
+              ? "Home path copied"
+              : request.containingFolder
+                ? "Folder path copied"
+                : "File path copied"),
         );
     } catch {
       if (currentVersion === version.current) setManualPath(path);
@@ -258,30 +284,7 @@ export function FilePathShortcutsProvider({
         />
       ) : null}
       {manualPath !== null ? (
-        <Modal title="Copy path manually" onClose={() => setManualPath(null)}>
-          <p>
-            Clipboard access was denied or is unavailable. Select the plain path
-            below and press Ctrl+C (Windows/Linux) or Command+C (macOS). No clipboard success has been confirmed.
-          </p>
-          <label className="field">
-            <span>Path to copy</span>
-            <textarea
-              autoFocus
-              readOnly
-              rows={4}
-              value={manualPath}
-              onFocus={(event) => event.target.select()}
-              onClick={(event) => event.currentTarget.select()}
-              spellCheck={false}
-            />
-          </label>
-          <button
-            className="button secondary"
-            onClick={() => setManualPath(null)}
-          >
-            Close
-          </button>
-        </Modal>
+        <ManualCopyModal path={manualPath} onClose={() => setManualPath(null)} />
       ) : null}
       {warning && !editing ? (
         <div className="path-storage-warning">
@@ -289,6 +292,88 @@ export function FilePathShortcutsProvider({
         </div>
       ) : null}
     </Shortcuts.Provider>
+  );
+}
+
+function ManualCopyModal({
+  path,
+  onClose,
+}: {
+  path: string;
+  onClose: () => void;
+}) {
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
+  // Runs after Modal's showModal() effect so focus lands on the path field instead of Close.
+  useEffect(() => {
+    const field = fieldRef.current;
+    if (!field) return;
+    field.focus();
+    field.select();
+  }, []);
+  return (
+    <Modal title="Copy path manually" onClose={onClose}>
+      <p>
+        Clipboard access was denied or is unavailable. Select the plain path
+        below and press Ctrl+C (Windows/Linux) or Command+C (macOS). No clipboard success has been confirmed.
+      </p>
+      <label className="field">
+        <span>Path to copy</span>
+        <textarea
+          ref={fieldRef}
+          autoFocus
+          readOnly
+          rows={4}
+          value={path}
+          onFocus={(event) => event.target.select()}
+          onClick={(event) => event.currentTarget.select()}
+          spellCheck={false}
+        />
+      </label>
+      <button className="button secondary" onClick={onClose}>
+        Close
+      </button>
+    </Modal>
+  );
+}
+
+/** Generic path-copy control for a Cadtree home or folder (prompts for home address if unknown). */
+export function CopyPathButton({
+  target = "folder",
+  resolve,
+  label = "Copy path",
+  feedback,
+  className = "button secondary",
+  disabled = false,
+}: {
+  target?: "home" | "folder";
+  resolve?: ResolveFilePath;
+  label?: string;
+  feedback?: string;
+  className?: string;
+  disabled?: boolean;
+}) {
+  const context = useContext(Shortcuts);
+  if (!context) return null;
+  if (target === "home" ? !context.home : !resolve) return null;
+  return (
+    <button
+      type="button"
+      className={className}
+      disabled={disabled}
+      onClick={() =>
+        context.copy(
+          target === "home"
+            ? { kind: "home", feedback }
+            : { resolve: resolve!, containingFolder: true, feedback },
+        )
+      }
+    >
+      <Copy
+        size={className.includes("text-button") ? 14 : 15}
+        aria-hidden="true"
+      />
+      <span>{label}</span>
+    </button>
   );
 }
 
@@ -302,16 +387,13 @@ export function CopyFolderPathButton({
   label?: string;
   className?: string;
 }) {
-  const context = useContext(Shortcuts);
-  if (!context) return null;
   return (
-    <button
-      type="button"
+    <CopyPathButton
+      target="folder"
+      resolve={resolve}
+      label={label}
       className={className}
-      onClick={() => context.copy({ resolve, containingFolder: true })}
-    >
-      {label}
-    </button>
+    />
   );
 }
 

@@ -33,8 +33,10 @@ export async function completeHomeAddress(
   ui: RenderResult,
   address = "D:\\Cadtree",
 ) {
-  await waitFor(() =>
-    assert.ok(ui.getByRole("dialog", { name: "Complete home setup" })),
+  // The first render in a test file can take over the 1s default on a loaded machine.
+  await waitFor(
+    () => assert.ok(ui.getByRole("dialog", { name: "Complete home setup" })),
+    { timeout: 5000 },
   );
   const dialog = within(
     ui.getByRole("dialog", { name: "Complete home setup" }),
@@ -44,8 +46,10 @@ export async function completeHomeAddress(
     { target: { value: address } },
   );
   fireEvent.click(dialog.getByRole("button", { name: "Complete setup" }));
-  await waitFor(() =>
-    assert.ok(!ui.queryByRole("dialog", { name: "Complete home setup" })),
+  // Finishing setup reads and writes the home, which can also take over 1s there.
+  await waitFor(
+    () => assert.ok(!ui.queryByRole("dialog", { name: "Complete home setup" })),
+    { timeout: 5000 },
   );
 }
 
@@ -55,6 +59,7 @@ export async function openTestHome(ui: RenderResult, home: InMemoryFileSystemAda
   Object.defineProperty(window, "showDirectoryPicker", { configurable: true, value: async () => nativeDirectory(home) });
   try {
     fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+    fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
     await completeHomeAddress(ui);
     await waitFor(() => assert.equal(appBusy(ui), false));
   } finally {

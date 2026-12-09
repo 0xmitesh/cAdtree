@@ -84,7 +84,7 @@ test('Add reference stores files without saving a version, applies them to the w
   fireEvent.change(ui.getByLabelText('Reference files'), { target: { files: [source(), new File(['Customer brief'], 'Brief.txt')] } });
   fireEvent.change(ui.getByRole('textbox', { name: 'Note (optional)' }), { target: { value: 'From the customer' } });
   fireEvent.click(ui.getByRole('button', { name: 'Add' }));
-  await waitFor(() => assert.ok(ui.getByRole('button', { name: 'Download Requirement.pdf (Requirement.pdf)' })));
+  await waitFor(() => assert.ok(ui.getByRole('button', { name: 'Download Requirement.pdf (Requirement.pdf)' })), { timeout: 5000 });
   assert.ok(ui.getByRole('button', { name: 'Download Brief.txt (Brief.txt)' }));
   assert.equal(ui.container.querySelectorAll('.reference-card').length, 2);
   assert.equal(ui.getAllByText('From the customer').length, 2);

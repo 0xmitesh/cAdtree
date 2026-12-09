@@ -6,7 +6,9 @@ import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/re
 import userEvent from "@testing-library/user-event";
 import App from "../App";
 import { compareApplyRecoverSample } from "../../tests/compare-apply-recover-sample";
-import { appBusy, currentBranchId, openHomeWorkspace, selectBranch, waitForScan } from "../../tests/app-controls";
+import { appBusy, completeHomeAddress, currentBranchId, openHomeWorkspace, selectBranch, waitForScan } from "../../tests/app-controls";
+import { InMemoryFileSystemAdapter } from "../engine/fs-adapter";
+import { nativeDirectory } from "../../tests/native-fs";
 import { clearAllConvenienceMetadata } from "../engine/idb-store";
 import { inventorySignature, readVerifiedInventory } from "../engine/copy-service";
 // The Learn card says "version"; its tutorial pane keeps its own title until the tutorial rework.
@@ -90,4 +92,40 @@ test("Project Learn preserves the working case, inspected version, scan and all 
     assert.equal(nav.getByRole("button", { name: page }).getAttribute("aria-current"), "page");
     assert.equal(document.activeElement, trigger);
   }
+});
+
+test("Sidebar Learn cAdtree is visible and opens tutorials before any workspace or project exists", async () => {
+  const root = new InMemoryFileSystemAdapter("Cadtree");
+  Object.assign(window, { showDirectoryPicker: async () => nativeDirectory(root) });
+  const ui = render(<App />);
+  const nav = within(ui.getByRole("navigation", { name: "Primary navigation" }));
+
+  // Available on the Welcome screen.
+  const trigger = nav.getByRole("button", { name: "Learn cAdtree" });
+  assert.ok(trigger);
+
+  // Available right after creating a new home before any workspace or project exists.
+  fireEvent.click(ui.getByRole("button", { name: "Start my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
+  await completeHomeAddress(ui, "D:\\Cadtree");
+  await waitFor(() => assert.ok(ui.getByRole("heading", { name: "My workspaces." })));
+  await waitFor(() => assert.equal((trigger as HTMLButtonElement).disabled, false));
+  trigger.focus();
+  fireEvent.click(trigger);
+  const dialog = within(ui.getByRole("dialog", { name: "Learn cAdtree" }));
+  assert.equal(dialog.getAllByRole("article").length, 5);
+  fireEvent.click(dialog.getByRole("button", { name: "Close" }));
+  assert.equal(ui.queryByRole("dialog"), null);
+  assert.ok(document.activeElement === trigger);
+
+  // Still available inside a newly created workspace before any project exists.
+  fireEvent.click(ui.getByRole("button", { name: "Create workspace" }));
+  const wsDialog = within(ui.getByRole("dialog", { name: "Create workspace" }));
+  fireEvent.change(wsDialog.getByRole("textbox", { name: "Workspace name" }), { target: { value: "Designs" } });
+  fireEvent.click(wsDialog.getByRole("button", { name: "Create workspace" }));
+  await waitFor(() => assert.ok(ui.getByRole("heading", { name: "Designs." })));
+  await waitFor(() => assert.equal((trigger as HTMLButtonElement).disabled, false));
+  fireEvent.click(trigger);
+  assert.ok(ui.getByRole("dialog", { name: "Learn cAdtree" }));
+  fireEvent.click(within(ui.getByRole("dialog", { name: "Learn cAdtree" })).getByRole("button", { name: "Close" }));
 });

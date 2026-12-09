@@ -40,6 +40,7 @@ async function start(){
     await page.goto(pathToFileURL(html).href);
     await page.addStyleTag({content:'.panel,.history-canvas,.revision-detail {box-shadow:none !important;}'});
     await page.getByRole('button',{name:'Open my Cadtree home',exact:true}).click();
+    await page.getByRole("button", { name: "Choose folder" }).click();
     await page.getByRole('textbox',{name:'Cadtree home folder address',exact:true}).fill('D:\\Cadtree');
     await page.getByRole('button',{name:'Complete setup',exact:true}).click();
     await page.getByRole('button',{name:'Open workspace',exact:true}).click();

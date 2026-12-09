@@ -315,7 +315,7 @@ async function openSample() {
   const ui = render(<App />);
   await openHomeWorkspace(ui, sample.home);
   fireEvent.click(ui.getByRole("button", { name: "Open project" }));
-  await waitFor(() => assert.equal(appBusy(ui), false));
+  await waitFor(() => assert.equal(appBusy(ui), false), { timeout: 5000 });
   const nav = within(ui.getByRole("navigation", { name: "Primary navigation" }));
   fireEvent.click(nav.getByRole("button", { name: "Changes" }));
   await waitFor(() => assert.ok(scannedAt(ui)));

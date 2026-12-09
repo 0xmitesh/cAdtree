@@ -11,7 +11,7 @@ import {
 } from "@testing-library/react";
 import App from "../App";
 import { nativeDirectory } from "../../tests/native-fs";
-import { completeHomeAddress } from "../../tests/app-controls";
+import { completeHomeAddress, openTestHome } from "../../tests/app-controls";
 import { InMemoryFileSystemAdapter } from "../engine/fs-adapter";
 import {
   createHome,
@@ -77,8 +77,13 @@ test("native folder selection precedes required address; invalid, empty and canc
     null,
   );
   fireEvent.click(ui.getByRole("button", { name: "Start my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await waitFor(() =>
     assert.ok(ui.getByRole("dialog", { name: "Complete home setup" })),
+  );
+  assert.equal(
+    ui.getByText("How to copy and use a folder address").closest("details")?.open,
+    true,
   );
   assert.equal(picked.calls(), 1);
   assert.equal((await first.listEntries()).length, 0);
@@ -95,7 +100,13 @@ test("native folder selection precedes required address; invalid, empty and canc
   );
   assert.equal((await first.listEntries()).length, 0);
   fireEvent.change(field, { target: { value: "D:\\First" } });
+  // Back shows the folder instructions again; cancelling them returns to the address step.
   fireEvent.click(ui.getByRole("button", { name: "Back" }));
+  assert.ok(ui.getByRole("dialog", { name: "Choose a different folder" }));
+  fireEvent.click(ui.getByRole("button", { name: "Cancel" }));
+  assert.ok(ui.getByRole("dialog", { name: "Complete home setup" }));
+  fireEvent.click(ui.getByRole("button", { name: "Back" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   const secondDialog = await waitFor(() => {
     const dialog = ui.getByRole("dialog", { name: "Complete home setup" });
     assert.ok(within(dialog).getByText("Second Cadtree", { exact: true }));
@@ -113,6 +124,7 @@ test("native folder selection precedes required address; invalid, empty and canc
   assert.equal((await second.listEntries()).length, 0);
   assert.equal(ui.queryByRole("button", { name: "Create workspace" }), null);
   fireEvent.click(ui.getByRole("button", { name: "Start my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, '"d:\\工程 Designs\\Cadtree\\"');
   await ready(ui);
   const home = await openHome(first);
@@ -135,10 +147,12 @@ test("two homes retain isolated addresses; saved paths reconnect without a promp
   const picked = picker(a, b, a);
   const ui = render(<App />);
   fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, "D:\\Home A");
   await ready(ui);
   menu(ui);
   fireEvent.click(ui.getByRole("button", { name: "Switch Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, '"\\\\server\\share\\Home B\\"');
   await ready(ui);
   assert.equal(
@@ -151,6 +165,7 @@ test("two homes retain isolated addresses; saved paths reconnect without a promp
   );
   menu(ui);
   fireEvent.click(ui.getByRole("button", { name: "Switch Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await waitFor(() => assert.ok(ui.getByText("Cadtree A", { exact: true })));
   await ready(ui);
   assert.ok(!ui.queryByRole("dialog"));
@@ -166,14 +181,23 @@ test("two homes retain isolated addresses; saved paths reconnect without a promp
       "D:\\Home A",
     ),
   );
+  assert.equal(
+    ui.getByText("How to copy and use a folder address").closest("details")?.open,
+    false,
+  );
   fireEvent.click(ui.getByRole("button", { name: "Cancel" }));
   const c = new InMemoryFileSystemAdapter("Cadtree C");
   await createHome(c);
   picked.add(c);
   menu(ui);
   fireEvent.click(ui.getByRole("button", { name: "Switch Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await waitFor(() =>
     assert.ok(ui.getByRole("dialog", { name: "Complete home setup" })),
+  );
+  assert.equal(
+    ui.getByText("How to copy and use a folder address").closest("details")?.open,
+    true,
   );
   fireEvent.click(ui.getByRole("button", { name: "Cancel" }));
   assert.ok(ui.getByText("Cadtree A", { exact: true }));
@@ -183,6 +207,7 @@ test("two homes retain isolated addresses; saved paths reconnect without a promp
   picked.add(a);
   const reopened = render(<App />);
   fireEvent.click(reopened.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(reopened.getByRole("button", { name: "Choose folder" }));
   await waitFor(() =>
     assert.ok(reopened.getByRole("dialog", { name: "Complete home setup" })),
   );
@@ -213,6 +238,7 @@ test("configured homes provide one-click descendant copies and one canonical add
   });
   const ui = render(<App />);
   fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, "D:\\Cadtree");
   await ready(ui);
   menu(ui);
@@ -305,6 +331,10 @@ test("unexpectedly missing home configuration uses the same required dialog and 
   await waitFor(() =>
     assert.ok(ui.getByRole("dialog", { name: "Complete home setup" })),
   );
+  assert.equal(
+    ui.getByText("How to copy and use a folder address").closest("details")?.open,
+    true,
+  );
   fireEvent.change(
     ui.getByRole("textbox", { name: "Cadtree home folder address" }),
     { target: { value: "D:\\Cadtree" } },
@@ -324,11 +354,13 @@ test("home-address preference failures remain truthful and the address survives 
   try {
     const ui = render(<App />);
     fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+    fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
     await completeHomeAddress(ui, "D:\\Session Cadtree");
     await ready(ui);
     assert.match(ui.container.textContent!, /available for this session only/);
     menu(ui);
     fireEvent.click(ui.getByRole("button", { name: "Switch Cadtree home" }));
+    fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
     await waitFor(() => assert.equal(picked.calls(), 2));
     await ready(ui);
     menu(ui);
@@ -359,8 +391,13 @@ test("home identity is rechecked after address entry before saving or completing
   picker(root);
   const ui = render(<App />);
   fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await waitFor(() =>
     assert.ok(ui.getByRole("dialog", { name: "Complete home setup" })),
+  );
+  assert.equal(
+    ui.getByText("How to copy and use a folder address").closest("details")?.open,
+    true,
   );
   await root.writeFileText(
     [".cadtree-home.json"],
@@ -380,4 +417,41 @@ test("home identity is rechecked after address entry before saving or completing
   assert.equal(ui.queryByRole("button", { name: "Create workspace" }), null);
   assert.equal(await getWorkspacePath(original.identity.homeId), "");
   assert.equal(await getWorkspacePath(different.identity.homeId), "");
+});
+
+test("each way into the folder window first says how to copy the path, and picks only on Choose", async () => {
+  const home = new InMemoryFileSystemAdapter("Cadtree");
+  await createHome(home);
+  let picks = 0;
+  Object.defineProperty(window, "showDirectoryPicker", {
+    configurable: true,
+    value: async () => {
+      picks++;
+      return nativeDirectory(home);
+    },
+  });
+  const ui = render(<App />);
+  for (const [button, title] of [
+    ["Start my Cadtree home", "Choose your new home folder"],
+    ["Open my Cadtree home", "Open your Cadtree home"],
+  ]) {
+    fireEvent.click(ui.getByRole("button", { name: button }));
+    const prompt = ui.getByRole("dialog", { name: title });
+    assert.match(prompt.textContent!, /Copy the folder's path.*Copy as path.*Ctrl\+Shift\+C.*Paste the path/);
+    fireEvent.click(within(prompt).getByRole("button", { name: "Cancel" }));
+    assert.equal(ui.queryByRole("dialog"), null);
+  }
+  assert.equal(picks, 0);
+  await openTestHome(ui, home);
+  menu(ui);
+  fireEvent.click(ui.getByRole("button", { name: "Switch Cadtree home" }));
+  assert.ok(ui.getByRole("dialog", { name: "Switch Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Cancel" }));
+  menu(ui);
+  fireEvent.click(ui.getByRole("button", { name: "Import existing workspace" }));
+  assert.match(
+    ui.getByRole("dialog", { name: "Import existing workspace" }).textContent!,
+    /will not ask for its path.*Copy as path/,
+  );
+  assert.equal(picks, 0);
 });

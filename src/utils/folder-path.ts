@@ -57,6 +57,11 @@ export interface FilePathLocation {
 }
 export type ResolveFilePath = () => Promise<FilePathLocation>;
 
+export function composeRootPath(rootInput: string): string {
+  if (!rootInput.trim()) throw new Error('Set the local folder address to enable path shortcuts.');
+  return parseAbsoluteFolderPath(rootInput).path;
+}
+
 export function composeFilePaths(rootInput: string, location: FilePathLocation) {
   if (!rootInput.trim()) throw new Error('Set the local folder address to enable path shortcuts.');
   const root = parseAbsoluteFolderPath(rootInput);

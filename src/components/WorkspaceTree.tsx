@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useId,
   useEffect,
   useRef,
@@ -210,11 +211,6 @@ export function WorkspaceTree(props: WorkspaceTreeProps) {
     });
     setFocusedKey(selectedKey);
   }, [selectedKey, workspaceKey, projectKey, props.projectView]);
-  // Showing or hiding hidden cases adds or removes rows: keep the open one in view.
-  useEffect(() => {
-    rows.current.get(selectedKey)?.scrollIntoView?.({ block: "nearest" });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showHidden]);
 
   const visible: VisibleNode[] = [];
   const flatten = (nodes: TreeNode[], depth: number, parent?: string) =>
@@ -229,6 +225,23 @@ export function WorkspaceTree(props: WorkspaceTreeProps) {
       if (expanded.has(node.key)) flatten(node.children, depth + 1, node.key);
     });
   flatten(roots, 0);
+  // Keep the selected row in view. Its row can appear a render after the selection (ancestors expand).
+  const selectedShown = visible.some((node) => node.key === selectedKey);
+  useEffect(() => {
+    rows.current.get(selectedKey)?.scrollIntoView?.({ block: "nearest" });
+  }, [showHidden, selectedKey, selectedShown]);
+  // A shorter window shrinks the tree: bring the selected row back into view.
+  // A callback ref, because the list only exists once a home or workspace is open.
+  const latestSelected = useRef(selectedKey);
+  latestSelected.current = selectedKey;
+  const watchHeight = useCallback((list: HTMLDivElement | null) => {
+    if (!list || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() =>
+      rows.current.get(latestSelected.current)?.scrollIntoView?.({ block: "nearest" }),
+    );
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, []);
   const tabKey = visible.some((node) => node.key === focusedKey)
     ? focusedKey
     : visible[0]?.key;
@@ -302,6 +315,7 @@ export function WorkspaceTree(props: WorkspaceTreeProps) {
         </p>
       ) : null}
       <div
+        ref={watchHeight}
         role="tree"
         aria-label="Workspace explorer"
         aria-busy={props.busy}

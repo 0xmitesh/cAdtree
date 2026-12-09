@@ -15,6 +15,7 @@ for (const rootAddress of ['D:\\Cadtree', '\\\\server\\share\\Cadtree', '/Users/
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (path: string) => (window as any).copiedPaths.push(path) } });
   });
   await page.getByRole('button', { name: 'Start my Cadtree home', exact: true }).click();
+  await page.getByRole("button", { name: "Choose folder" }).click();
   const setup = page.getByRole('dialog', { name: 'Complete home setup' });
   await expect(setup).toContainText('cannot compare it with the selected folder');
   await setup.getByRole('textbox', { name: 'Cadtree home folder address' }).fill(rootAddress);
