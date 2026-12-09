@@ -3,7 +3,8 @@ import { test, expect } from "@playwright/test";
 test("current App: compact headings, case context, bounded resizing and mobile Explorer", async ({
   page,
 }) => {
-  test.setTimeout(120_000);
+  // Seeding the synthetic preview alone can take over 90s on a loaded Windows machine.
+  test.setTimeout(240_000);
   page.setDefaultTimeout(10_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -11,7 +12,7 @@ test("current App: compact headings, case context, bounded resizing and mobile E
   await page.goto("/tests/synthetic.html");
   await expect(page.locator("#demo-counts")).toHaveText(
     "4 workspaces · 9 projects · 28 cases · 60 versions",
-    { timeout: 90_000 },
+    { timeout: 180_000 },
   );
   await page
     .getByRole("button", { name: /Return to cAdtree Synthetic Preview v\d+/ })

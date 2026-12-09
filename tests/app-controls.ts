@@ -33,8 +33,10 @@ export async function completeHomeAddress(
   ui: RenderResult,
   address = "D:\\Cadtree",
 ) {
-  await waitFor(() =>
-    assert.ok(ui.getByRole("dialog", { name: "Complete home setup" })),
+  // The first render in a test file can take over the 1s default on a loaded machine.
+  await waitFor(
+    () => assert.ok(ui.getByRole("dialog", { name: "Complete home setup" })),
+    { timeout: 5000 },
   );
   const dialog = within(
     ui.getByRole("dialog", { name: "Complete home setup" }),
