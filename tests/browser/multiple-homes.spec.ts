@@ -198,7 +198,7 @@ for (const width of [1366, 390]) {
       path: `artifacts/screenshots/homes-welcome-return-${width}.png`,
       fullPage: true,
     });
-    await page.getByRole("button", { name: "See all my homes" }).click();
+    await page.getByRole("button", { name: /^All homes/ }).click();
     await expect(rowOf(page, "Work Designs")).toContainText("Needs access");
     expect(await noSidewaysScroll(page)).toBe(true);
     await page.screenshot({
@@ -276,7 +276,7 @@ test("forgetting a home leaves every file in its folder", async ({ page }) => {
   await expect(switcher(page).getByRole("listitem")).toHaveCount(1);
   expect(await files()).toEqual(before);
   await page.reload();
-  await page.getByRole("button", { name: "See all my homes" }).click();
+  await page.getByRole("button", { name: /^All homes/ }).click();
   await expect(switcher(page).getByRole("listitem")).toHaveCount(1);
 });
 
@@ -306,7 +306,7 @@ test("a single home saved by an earlier version appears in the list", async ({
   });
   expect(hadList).toBe(true);
   await page.reload();
-  await page.getByRole("button", { name: "See all my homes" }).click();
+  await page.getByRole("button", { name: /^All homes/ }).click();
   await expect(switcher(page).getByRole("listitem")).toHaveCount(1);
   await expect(rowOf(page, "Work Designs")).toContainText("D:\\Work Designs");
   await switcher(page)
@@ -384,4 +384,50 @@ test("every action in the desktop list shares the same edges", async ({
       path: `artifacts/screenshots/homes-aligned-${width}.png`,
     });
   }
+});
+
+test("starred homes persist across reload, show up to 4 cards on the welcome page, and open directly", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const names = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"];
+  await prepare(page, names);
+  for (const [index, name] of names.entries()) {
+    await pickNext(page, name);
+    if (index) {
+      await openSwitcher(page);
+      await switcher(page)
+        .getByRole("button", { name: "Start a new home", exact: true })
+        .click();
+    } else {
+      await page.getByRole("button", { name: "Start my Cadtree home" }).click();
+    }
+    await page.getByRole("button", { name: "Choose folder" }).click();
+    await finishSetup(page, `D:\\Homes\\${name}`);
+  }
+
+  await page.getByRole("button", { name: "cAdtree introduction", exact: true }).click();
+  await page.getByRole("button", { name: /^All homes/ }).click();
+  await expect(switcher(page).getByRole("listitem")).toHaveCount(5);
+
+  for (const name of names) {
+    await switcher(page).getByRole("button", { name: `Star ${name}`, exact: true }).click();
+    await expect(
+      switcher(page).getByRole("button", { name: `Unstar ${name}`, exact: true }),
+    ).toBeVisible();
+  }
+  await page.keyboard.press("Escape");
+
+  const starred = page.getByRole("region", { name: "Starred homes" });
+  await expect(starred.getByRole("listitem")).toHaveCount(4);
+  await expect(starred.getByRole("button", { name: /View all 5 starred homes/ })).toBeVisible();
+
+  await page.reload();
+  await expect(starred.getByRole("listitem")).toHaveCount(4);
+  await starred.getByRole("button", { name: "Open Delta", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "My workspaces." })).toBeVisible();
+  await expect(page.locator(".page-heading p", { hasText: "Delta" })).toBeVisible();
+  expect(errors).toEqual([]);
 });

@@ -218,8 +218,8 @@ for (const width of [1366, 390]) {
     await expect(returning).toHaveAttribute("title", rootName);
     const firstChapter = await page.locator(".welcome-new").boundingBox();
     const welcomeHome = await page.locator(".welcome-return").boundingBox();
-    expect(width > 600 ? firstChapter!.x : firstChapter!.y).toBeLessThan(
-      width > 600 ? welcomeHome!.x : welcomeHome!.y,
+    expect(width > 900 ? welcomeHome!.x : welcomeHome!.y).toBeLessThan(
+      width > 900 ? firstChapter!.x : firstChapter!.y,
     );
     await expect(page.getByText("Home options", { exact: true })).toHaveCount(
       0,

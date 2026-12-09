@@ -5,7 +5,8 @@ import {
   type HomeState,
   type HomeWorkspaceEntry,
 } from "../engine/home-service";
-import type { RememberedHome } from "../engine/idb-store";
+import type { KnownHome, RememberedHome } from "../engine/idb-store";
+import type { HomeRow } from "../app/useHomes";
 import type { ProgressUpdate } from "../engine/types";
 import { MessageLines, Modal, Notice, OperationProgress } from "./ui";
 import { pathBudgetBlockSentence, workspaceNameHint } from "../utils/path-budget-message";
@@ -38,9 +39,14 @@ export function HomeWorkspacesView(props: {
   homeAddress?: string;
   intro?: boolean;
   remembered: RememberedHome | null;
+  homeRows?: HomeRow[];
   busy: boolean;
   progress: ProgressUpdate | null;
   onConnect: (create: boolean) => Promise<void>;
+  /** Opens a specific remembered home without choosing a folder again unless permission is needed. */
+  onOpenHome?: (home: KnownHome) => Promise<void>;
+  /** Stars or unstars a remembered home locally. */
+  onToggleStar?: (row: HomeRow) => Promise<void>;
   /** Opens the list of remembered homes. */
   onShowHomes: () => void;
   onReconnect: () => Promise<void>;
@@ -207,10 +213,13 @@ export function HomeWorkspacesView(props: {
       {!props.home || props.intro ? (
         <HomeWelcome
           remembered={props.remembered}
+          homeRows={props.homeRows}
           busy={props.busy}
           onStart={() => chooseHome("start")}
           onOpen={() => chooseHome("open")}
           onReturn={() => void run(props.onReconnect)}
+          onOpenHome={props.onOpenHome ? (saved) => void run(() => props.onOpenHome!(saved)) : undefined}
+          onToggleStar={props.onToggleStar ? (row) => void props.onToggleStar!(row) : undefined}
           onShowHomes={props.onShowHomes}
           driveBackupAvailable={props.driveBackupAvailable}
           signedIn={props.signedIn}

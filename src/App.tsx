@@ -1018,7 +1018,7 @@ export default function App({
     setCheckFailed,
     setStatusBanner,
   });
-  const homes = useHomes({ home, setRememberedHome });
+  const homes = useHomes({ home, rememberedHome, setRememberedHome });
   const driveBackup = useDriveBackup({
     authUser: authState.user,
     signInAvailable,
@@ -1515,9 +1515,18 @@ export default function App({
                 homeAddress={budgetHomeAddress()}
                 intro={introView}
                 remembered={rememberedHome}
+                homeRows={homes.rows ?? []}
                 busy={busy}
                 progress={progress}
                 onConnect={connectHome}
+                onOpenHome={async (saved) => {
+                  if (home && (await home.root.isSameEntry(new RealFileSystemAdapter(saved.rootHandle)))) {
+                    allWorkspaces();
+                    return;
+                  }
+                  await connectHome(false, saved);
+                }}
+                onToggleStar={homes.toggleStar}
                 onShowHomes={homes.showHomes}
                 onReconnect={async () => {
                   if (home) {
@@ -1612,7 +1621,7 @@ export default function App({
           </main>
           {homes.homesOpen ? (
             <HomeSwitcher
-              rows={homes.rows}
+              rows={homes.loading ? null : homes.rows}
               message={homes.message}
               atHome={homeView && !introView}
               busy={busy}
@@ -1620,6 +1629,7 @@ export default function App({
                 homes.closeHomes();
                 void connectHome(false, saved);
               }}
+              onToggleStar={(row) => void homes.toggleStar(row)}
               onForget={(row) => void homes.forget(row)}
               onAdd={(create) => {
                 homes.closeHomes();

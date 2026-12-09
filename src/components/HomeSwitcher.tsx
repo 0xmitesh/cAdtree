@@ -1,19 +1,12 @@
 import { useId, useState } from "react";
-import { Cloud, FolderOpen, Plus } from "lucide-react";
-import type { HomeRow, HomeStatus } from "../app/useHomes";
+import { Cloud, FolderOpen, Plus, Star } from "lucide-react";
+import { HOME_STATUS_WORDS, type HomeRow, type HomeStatus } from "../app/useHomes";
 import type { KnownHome } from "../engine/idb-store";
 import { folderAccessBlock } from "../utils/folder-access";
 import { ChooseFolderPrompt } from "./ChooseFolderPrompt";
 import { homeFolderPrompts } from "./HomeWorkspacesView";
 import { Modal, Notice } from "./ui";
 
-const words: Record<HomeStatus, string> = {
-  ready: "Ready",
-  "needs-access": "Needs access",
-  unavailable: "Unavailable",
-  unreadable: "Cannot read",
-  "different-home": "Different home",
-};
 const action: Record<HomeStatus, string> = {
   ready: "Open",
   "needs-access": "Allow access and open",
@@ -38,6 +31,7 @@ export function HomeSwitcher({
   atHome,
   busy,
   onOpen,
+  onToggleStar,
   onForget,
   onAdd,
   onRestoreFromDrive,
@@ -49,6 +43,7 @@ export function HomeSwitcher({
   atHome: boolean;
   busy: boolean;
   onOpen: (home: KnownHome) => void;
+  onToggleStar?: (row: HomeRow) => void;
   onForget: (row: HomeRow) => void;
   onAdd: (create: boolean) => void;
   onRestoreFromDrive?: () => void;
@@ -74,16 +69,33 @@ export function HomeSwitcher({
             {rows.map((row, index) => {
               const { entry, address, status, connected } = row;
               const open = connected && atHome;
+              const isStarred = entry.starredAt !== undefined;
               const where = `${id}-${index}`;
               return (
                 <li key={entry.key} aria-current={open ? "true" : undefined}>
                   <div className="home-list-copy">
-                    <h3>
-                      <span>{entry.name}</span>
-                      <span className={`home-state ${connected ? "open" : status}`}>
-                        {connected ? "Open now" : words[status]}
-                      </span>
-                    </h3>
+                    <div className="home-list-title-row">
+                      <h3>
+                        <span>{entry.name}</span>
+                        <span className={`home-state ${connected ? "open" : status}`}>
+                          {connected ? "Open now" : HOME_STATUS_WORDS[status]}
+                        </span>
+                      </h3>
+                      {onToggleStar ? (
+                        <button
+                          type="button"
+                          className={`icon-button home-star-button${isStarred ? " is-starred" : ""}`}
+                          disabled={busy}
+                          aria-pressed={isStarred}
+                          aria-label={`${isStarred ? "Unstar" : "Star"} ${entry.name}`}
+                          aria-describedby={where}
+                          title={isStarred ? "Unpin from Welcome page" : "Pin to Welcome page"}
+                          onClick={() => onToggleStar(row)}
+                        >
+                          <Star size={15} fill={isStarred ? "currentColor" : "none"} aria-hidden="true" />
+                        </button>
+                      ) : null}
+                    </div>
                     <p className="home-list-address" id={where}>
                       {address || `Folder "${entry.rootHandle.name}" (address not saved yet)`}
                     </p>

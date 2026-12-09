@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { RealFileSystemAdapter } from "../engine/fs-adapter";
 import { checkHomeFolder, type HomeFolderState, type HomeState } from "../engine/home-service";
 import {
@@ -6,11 +6,20 @@ import {
   getRememberedHome,
   getWorkspacePath,
   listRememberedHomes,
+  setHomeStarred,
   type KnownHome,
   type RememberedHome,
 } from "../engine/idb-store";
 
 export type HomeStatus = HomeFolderState | "needs-access";
+export const HOME_STATUS_WORDS: Record<HomeStatus, string> = {
+  ready: "Ready",
+  "needs-access": "Needs access",
+  unavailable: "Unavailable",
+  unreadable: "Cannot read",
+  "different-home": "Different home",
+};
+
 export interface HomeRow {
   entry: KnownHome;
   address: string;
@@ -38,32 +47,42 @@ async function describe(entry: KnownHome, current: HomeState | null): Promise<Ho
   return { entry, address, status, connected };
 }
 
-/** The list of remembered homes behind the home switcher. Opening one stays with App's connectHome. */
+/** The list of remembered homes behind the home switcher and welcome page. Opening one stays with App's connectHome. */
 export function useHomes({
   home,
+  rememberedHome,
   setRememberedHome,
 }: {
   home: HomeState | null;
+  rememberedHome: RememberedHome | null;
   setRememberedHome: (home: RememberedHome | null) => void;
 }) {
   const [homesOpen, setHomesOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [rows, setRows] = useState<HomeRow[] | null>(null);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const latest = useRef(0);
-  const load = async () => {
+  const load = useCallback(async () => {
     const request = ++latest.current;
     try {
       const next = await Promise.all((await listRememberedHomes()).map((entry) => describe(entry, home)));
-      if (request === latest.current) setRows(next);
+      if (request === latest.current) {
+        setRows(next);
+        setLoading(false);
+      }
     } catch {
       if (request !== latest.current) return;
       setRows([]);
+      setLoading(false);
       setMessage({ type: "error", text: "This browser could not read its list of homes. You can still choose a home folder." });
     }
-  };
+  }, [home]);
+  useEffect(() => {
+    void load();
+  }, [load, rememberedHome]);
   const showHomes = () => {
     setMessage(null);
-    setRows(null);
+    setLoading(true);
     setHomesOpen(true);
     void load();
   };
@@ -77,5 +96,14 @@ export function useHomes({
     }
     await load();
   };
-  return { homesOpen, rows, message, showHomes, closeHomes: () => setHomesOpen(false), forget };
+  const toggleStar = async (row: HomeRow) => {
+    const nextStarred = row.entry.starredAt === undefined;
+    try {
+      await setHomeStarred(row.entry.key, nextStarred);
+    } catch {
+      setMessage({ type: "error", text: `This browser could not save your star for "${row.entry.name}".` });
+    }
+    await load();
+  };
+  return { homesOpen, loading, rows, message, showHomes, closeHomes: () => setHomesOpen(false), forget, toggleStar };
 }

@@ -11,6 +11,7 @@ import {
   listRememberedHomes,
   rememberHome,
   saveWorkspacePath,
+  setHomeStarred,
 } from "./idb-store";
 
 beforeEach(clearAllConvenienceMetadata);
@@ -144,4 +145,39 @@ test("saving a home waits while another tab is changing the list", async () => {
   release();
   await Promise.all([otherTab, save]);
   assert.deepEqual(await names(), ["Cadtree"]);
+});
+
+test("home stars persist locally across rememberHome updates and disappear on forget or clear", async () => {
+  const first = folder("First");
+  const second = folder("Second");
+  await saveSingleHome(binding(first));
+  await rememberHome(binding(second));
+
+  const listed = await listRememberedHomes();
+  assert.equal(listed.length, 2);
+  await setHomeStarred(listed[0].key, true);
+  await setHomeStarred(listed[1].key, true);
+
+  let after = await listRememberedHomes();
+  assert.ok(after[0].starredAt !== undefined);
+  assert.ok(after[1].starredAt !== undefined);
+
+  // Re-remembering a home (e.g. reopening or saving a project) preserves its star.
+  await rememberHome({ ...binding(first), workspaceId: "workspace-1" });
+  after = await listRememberedHomes();
+  assert.ok(after[0].starredAt !== undefined);
+  assert.equal(after[0].workspaceId, "workspace-1");
+
+  // Unstarring only removes the star from that home.
+  await setHomeStarred(after[0].key, false);
+  after = await listRememberedHomes();
+  assert.equal(after[0].starredAt, undefined);
+  assert.ok(after[1].starredAt !== undefined);
+
+  // Forgetting or clearing convenience data clears stars locally without touching disk.
+  await forgetHome(after[1].key);
+  assert.deepEqual(await names(), ["First"]);
+  await setHomeStarred(after[0].key, true);
+  await clearAllConvenienceMetadata();
+  assert.deepEqual(await listRememberedHomes(), []);
 });

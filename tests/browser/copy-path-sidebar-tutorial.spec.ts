@@ -31,10 +31,23 @@ test("sidebar tutorial entry, home copy-path, and Main working folder copy-path 
   });
 
   const nav = page.getByRole("navigation", { name: "Primary navigation" });
-  const learnButton = nav.getByRole("button", { name: "Learn cAdtree", exact: true });
+  const rail = page.getByRole("complementary");
+  const learnButton = rail.getByRole("button", { name: "Learn cAdtree", exact: true });
 
-  // Visible on welcome screen too.
+  // Visible on welcome screen too, right below Account and above Local by design.
   await expect(learnButton).toBeVisible();
+  const orderCheck = await page.evaluate(() => {
+    const account = document.querySelector(".rail-account")?.getBoundingClientRect();
+    const learn = document.querySelector(".rail-learn")?.getBoundingClientRect();
+    const bottom = document.querySelector(".rail-bottom")?.getBoundingClientRect();
+    return Boolean(
+      learn &&
+      bottom &&
+      (!account || account.bottom <= learn.top + 0.5) &&
+      learn.bottom <= bottom.top + 0.5,
+    );
+  });
+  expect(orderCheck).toBe(true);
 
   // Before the folder window opens, say how to copy the path while it is open.
   await page.getByRole("button", { name: "Start my Cadtree home", exact: true }).click();

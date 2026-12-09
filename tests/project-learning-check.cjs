@@ -86,7 +86,7 @@ async function start(){const s=await compareApplyRecoverSample();const caseBytes
       const createCase=page.getByRole('dialog',{name:'Create design case',exact:true});
       assert.equal(await createCase.getByRole('textbox',{name:'Case name',exact:true}).count(),1);
       await createCase.getByRole('button',{name:'Cancel',exact:true}).click();
-      const learn=nav.getByRole('button',{name:'Learn cAdtree',exact:true});await learn.focus();await learn.press('Enter');
+      const learn=page.getByRole('complementary').getByRole('button',{name:'Learn cAdtree',exact:true});await learn.focus();await learn.press('Enter');
       const chooser=page.getByRole('dialog',{name:'Learn cAdtree',exact:true});assert.equal(await chooser.getByRole('article').count(),5);
       await page.screenshot({path:path.join(artifacts,`chooser-${viewport.width}.png`)});
       assert.equal(await chooser.evaluate(e=>e.scrollWidth>e.clientWidth),false);
