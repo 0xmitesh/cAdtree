@@ -188,7 +188,7 @@ let count = 0;
       const { page } = ui;
       const start = ui.button('Start my cAdtree home');
       await ui.mark(start);
-      await ui.shot('start-with-cadtree/step-2-start-home', page.locator('main .panel, main section').filter({ has: start }).last());
+      await ui.shot('start-with-cadtree/step-2-start-home', page.locator('.welcome-return'), page.locator('.welcome-new'));
       await start.click();
       await ui.button('Choose folder').click();
       const setup = ui.dialog('Complete home setup');
