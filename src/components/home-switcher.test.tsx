@@ -218,3 +218,23 @@ test("switching away from a project keeps its typed note, and a copy of the home
   await openProject();
   assert.equal(note().value, "Note for the original");
 });
+
+test("a browser that cannot open folders says so from the list, without the folder instructions", async () => {
+  const [first] = await homes("First");
+  const ui = render(<App />);
+  await addAll(ui, [first]);
+  const picker = (window as unknown as { showDirectoryPicker: unknown }).showDirectoryPicker;
+  Object.assign(window, { showDirectoryPicker: undefined });
+  try {
+    for (const name of ["Start a new home", "Add existing home"]) {
+      await showHomes(ui);
+      fireEvent.click(switcher(ui).getByRole("button", { name }));
+      await waitFor(() => assert.match(ui.container.textContent!, /This browser cannot connect local folders/));
+      await idle(ui);
+      assert.ok(!ui.queryByRole("dialog"), "neither the list nor the instructions stay open");
+      assert.ok(ui.getByText("First", { selector: ".page-heading p" }), "the open home stays");
+    }
+  } finally {
+    Object.assign(window, { showDirectoryPicker: picker });
+  }
+});
