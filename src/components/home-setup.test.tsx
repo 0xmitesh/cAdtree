@@ -80,6 +80,10 @@ test("native folder selection precedes required address; invalid, empty and canc
   await waitFor(() =>
     assert.ok(ui.getByRole("dialog", { name: "Complete home setup" })),
   );
+  assert.equal(
+    ui.getByText("How to copy and use a folder address").closest("details")?.open,
+    true,
+  );
   assert.equal(picked.calls(), 1);
   assert.equal((await first.listEntries()).length, 0);
   const field = ui.getByRole("textbox", {
@@ -166,6 +170,10 @@ test("two homes retain isolated addresses; saved paths reconnect without a promp
       "D:\\Home A",
     ),
   );
+  assert.equal(
+    ui.getByText("How to copy and use a folder address").closest("details")?.open,
+    false,
+  );
   fireEvent.click(ui.getByRole("button", { name: "Cancel" }));
   const c = new InMemoryFileSystemAdapter("Cadtree C");
   await createHome(c);
@@ -174,6 +182,10 @@ test("two homes retain isolated addresses; saved paths reconnect without a promp
   fireEvent.click(ui.getByRole("button", { name: "Switch Cadtree home" }));
   await waitFor(() =>
     assert.ok(ui.getByRole("dialog", { name: "Complete home setup" })),
+  );
+  assert.equal(
+    ui.getByText("How to copy and use a folder address").closest("details")?.open,
+    true,
   );
   fireEvent.click(ui.getByRole("button", { name: "Cancel" }));
   assert.ok(ui.getByText("Cadtree A", { exact: true }));
@@ -305,6 +317,10 @@ test("unexpectedly missing home configuration uses the same required dialog and 
   await waitFor(() =>
     assert.ok(ui.getByRole("dialog", { name: "Complete home setup" })),
   );
+  assert.equal(
+    ui.getByText("How to copy and use a folder address").closest("details")?.open,
+    true,
+  );
   fireEvent.change(
     ui.getByRole("textbox", { name: "Cadtree home folder address" }),
     { target: { value: "D:\\Cadtree" } },
@@ -361,6 +377,10 @@ test("home identity is rechecked after address entry before saving or completing
   fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
   await waitFor(() =>
     assert.ok(ui.getByRole("dialog", { name: "Complete home setup" })),
+  );
+  assert.equal(
+    ui.getByText("How to copy and use a folder address").closest("details")?.open,
+    true,
   );
   await root.writeFileText(
     [".cadtree-home.json"],

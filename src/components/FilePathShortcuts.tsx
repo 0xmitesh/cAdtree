@@ -284,30 +284,7 @@ export function FilePathShortcutsProvider({
         />
       ) : null}
       {manualPath !== null ? (
-        <Modal title="Copy path manually" onClose={() => setManualPath(null)}>
-          <p>
-            Clipboard access was denied or is unavailable. Select the plain path
-            below and press Ctrl+C (Windows/Linux) or Command+C (macOS). No clipboard success has been confirmed.
-          </p>
-          <label className="field">
-            <span>Path to copy</span>
-            <textarea
-              autoFocus
-              readOnly
-              rows={4}
-              value={manualPath}
-              onFocus={(event) => event.target.select()}
-              onClick={(event) => event.currentTarget.select()}
-              spellCheck={false}
-            />
-          </label>
-          <button
-            className="button secondary"
-            onClick={() => setManualPath(null)}
-          >
-            Close
-          </button>
-        </Modal>
+        <ManualCopyModal path={manualPath} onClose={() => setManualPath(null)} />
       ) : null}
       {warning && !editing ? (
         <div className="path-storage-warning">
@@ -318,7 +295,48 @@ export function FilePathShortcutsProvider({
   );
 }
 
-/** Generic path-copy control for a Cadtree home, folder, or file (prompts for home address if unknown). */
+function ManualCopyModal({
+  path,
+  onClose,
+}: {
+  path: string;
+  onClose: () => void;
+}) {
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
+  // Runs after Modal's showModal() effect so focus lands on the path field instead of Close.
+  useEffect(() => {
+    const field = fieldRef.current;
+    if (!field) return;
+    field.focus();
+    field.select();
+  }, []);
+  return (
+    <Modal title="Copy path manually" onClose={onClose}>
+      <p>
+        Clipboard access was denied or is unavailable. Select the plain path
+        below and press Ctrl+C (Windows/Linux) or Command+C (macOS). No clipboard success has been confirmed.
+      </p>
+      <label className="field">
+        <span>Path to copy</span>
+        <textarea
+          ref={fieldRef}
+          autoFocus
+          readOnly
+          rows={4}
+          value={path}
+          onFocus={(event) => event.target.select()}
+          onClick={(event) => event.currentTarget.select()}
+          spellCheck={false}
+        />
+      </label>
+      <button className="button secondary" onClick={onClose}>
+        Close
+      </button>
+    </Modal>
+  );
+}
+
+/** Generic path-copy control for a Cadtree home or folder (prompts for home address if unknown). */
 export function CopyPathButton({
   target = "folder",
   resolve,
@@ -326,56 +344,34 @@ export function CopyPathButton({
   feedback,
   className = "button secondary",
   disabled = false,
-  showIcon = true,
-  ariaLabel,
 }: {
-  target?: "home" | "folder" | "file";
+  target?: "home" | "folder";
   resolve?: ResolveFilePath;
   label?: string;
   feedback?: string;
   className?: string;
   disabled?: boolean;
-  showIcon?: boolean;
-  ariaLabel?: string;
 }) {
   const context = useContext(Shortcuts);
   if (!context) return null;
-  if (target === "home") {
-    if (!context.home) return null;
-    return (
-      <button
-        type="button"
-        className={className}
-        disabled={disabled}
-        aria-label={ariaLabel}
-        onClick={() => context.copy({ kind: "home", feedback })}
-      >
-        {showIcon ? (
-          <Copy
-            size={className.includes("text-button") ? 14 : 15}
-            aria-hidden="true"
-          />
-        ) : null}
-        <span>{label}</span>
-      </button>
-    );
-  }
-  if (!resolve) return null;
-  const containingFolder = target === "folder";
+  if (target === "home" ? !context.home : !resolve) return null;
   return (
     <button
       type="button"
       className={className}
       disabled={disabled}
-      aria-label={ariaLabel}
-      onClick={() => context.copy({ resolve, containingFolder, feedback })}
+      onClick={() =>
+        context.copy(
+          target === "home"
+            ? { kind: "home", feedback }
+            : { resolve: resolve!, containingFolder: true, feedback },
+        )
+      }
     >
-      {showIcon ? (
-        <Copy
-          size={className.includes("text-button") ? 14 : 15}
-          aria-hidden="true"
-        />
-      ) : null}
+      <Copy
+        size={className.includes("text-button") ? 14 : 15}
+        aria-hidden="true"
+      />
       <span>{label}</span>
     </button>
   );

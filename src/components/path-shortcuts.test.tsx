@@ -247,7 +247,8 @@ test("clipboard feedback waits for success; denied or unavailable access offers 
     const field = ui.getByRole("textbox", {
       name: "Path to copy",
     }) as HTMLTextAreaElement;
-    fireEvent.focus(field);
+    assert.ok(document.activeElement === field);
+    assert.equal(field.selectionStart, 0);
     assert.equal(field.selectionEnd, field.value.length);
     cleanup();
   }

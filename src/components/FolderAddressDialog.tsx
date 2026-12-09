@@ -54,6 +54,7 @@ export function FolderAddressDialog({
   onBack?: () => void;
 }) {
   const [input, setInput] = useState(initialValue);
+  const [helpOpen, setHelpOpen] = useState(home && !initialValue);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const id = useId();
@@ -133,7 +134,11 @@ export function FolderAddressDialog({
               Paste the full address of the selected folder. Use an absolute address; ~ and environment variables are not expanded.
             </span>
           </label>
-          <details className="disclosure">
+          <details
+            className="disclosure"
+            open={helpOpen}
+            onToggle={(event) => setHelpOpen(event.currentTarget.open)}
+          >
             <summary>How to copy and use a folder address</summary>
             <p><strong>Windows:</strong> In File Explorer, select the folder address bar (Ctrl+L), then copy. Paste a copied folder path into that bar and press Enter.</p>
             <p><strong>macOS:</strong> In Finder, select the folder and press Option+Command+C to copy its pathname. To use a copied folder path, press Shift+Command+G, paste and press Return.</p>

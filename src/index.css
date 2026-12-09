@@ -648,6 +648,22 @@ h3 {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.notice .text-button {
+  display: inline;
+  padding: 0 2px;
+  line-height: inherit;
+  vertical-align: baseline;
+  border-radius: 3px;
+}
+.notice .text-button svg {
+  display: inline;
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+.notice .text-button:focus-visible {
+  outline-width: 2px;
+  outline-offset: 0;
+}
 .icon-button {
   padding: 6px;
   display: inline-flex;
@@ -1942,10 +1958,11 @@ input::placeholder {
   border-bottom: 1px solid #e1e9d9;
 }
 .modal {
+  --modal-pad: 25px;
   border: 1px solid #d9e3d4;
   border-radius: 12px;
   background: #fff;
-  padding: 25px;
+  padding: var(--modal-pad);
   width: min(540px, calc(100vw - 32px));
   max-height: calc(100vh - 40px);
   overflow: auto;
@@ -1986,6 +2003,18 @@ input::placeholder {
   justify-content: flex-end;
   gap: 10px;
   margin-top: 25px;
+}
+/* The address dialog can be taller than the window with its help open: keep the actions in reach. */
+.modal:has(.folder-path-field) {
+  scroll-padding-bottom: 80px;
+}
+.modal:has(.folder-path-field) .modal-actions {
+  position: sticky;
+  bottom: calc(-1 * var(--modal-pad));
+  margin: 12px calc(-1 * var(--modal-pad)) calc(-1 * var(--modal-pad));
+  padding: 14px var(--modal-pad) 20px;
+  background: #fff;
+  border-top: 1px solid #e4eae3;
 }
 @media (min-width: 1400px) {
   .page {
@@ -2237,7 +2266,7 @@ input::placeholder {
     margin-right: 12px;
   }
   .modal {
-    padding: 20px;
+    --modal-pad: 20px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2812,7 +2841,7 @@ input::placeholder {
   gap: 6px 14px;
   margin-top: 8px;
 }
-.home-identity-meta p {
+.home-identity-meta p:not(.eyebrow) {
   margin-top: 0;
 }
 .home-copy-path {
