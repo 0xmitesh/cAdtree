@@ -552,7 +552,7 @@ test("folder browser opens in a dialog, supports keyboard traversal, and closes 
   fireEvent.click(ui.getByRole("button", { name: "Browse folders" }));
   const dialog = within(ui.getByRole("dialog", { name: "Browse folders" }));
   const tree = within(dialog.getByRole("tree"));
-  const root = tree.getByRole("treeitem", { name: "Cadtree home" });
+  const root = tree.getByRole("treeitem", { name: "Cadtree" });
   act(() => root.focus());
   fireEvent.keyDown(root, { key: "ArrowDown" });
   const client = tree.getByRole("treeitem", { name: "Client ABC" });

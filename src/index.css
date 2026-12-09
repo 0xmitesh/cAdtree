@@ -492,6 +492,7 @@ h3 {
 .welcome-action svg { flex-shrink: 0; }
 .welcome-path .welcome-path-hint { font-size: 11px; color: #6b7e75; margin-top: 12px; }
 .welcome-open-another { margin-top: 12px; font-size: 11px; }
+.welcome-more-homes { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 16px; }
 .welcome-benefits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px; padding: 28px 3px 0; margin-top: 40px; border-top: 1px solid #dfe5df; }
 .welcome-benefits svg { color: #4d8b7e; margin-bottom: 8px; }
 .welcome-benefits h3 { font-size: 13px; font-weight: 600; margin-bottom: 5px; }
@@ -2340,6 +2341,10 @@ input::placeholder {
   gap: 14px;
   border-bottom: 0;
 }
+/* These cards have no icon column, so the phone indent for project rows does not apply. */
+.home-workspaces .project-row .button {
+  margin-left: 0;
+}
 .home-workspaces .disclosure {
   margin-top: 0;
   padding: 14px 22px;
@@ -2895,6 +2900,88 @@ input::placeholder {
 .home-options .workspace-menu-content {
   min-width: 240px;
 }
+.home-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+/* One fixed action column, so every row's buttons share the same edges. */
+.home-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px;
+  align-items: start;
+  gap: 10px 16px;
+  padding: 14px;
+}
+.home-list li + li {
+  border-top: 1px solid var(--border);
+}
+.home-list li[aria-current] {
+  background: #f3f8f5;
+}
+.home-list-copy {
+  min-width: 0;
+}
+.home-list h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.modal .home-list p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.home-list-address {
+  overflow-wrap: anywhere;
+}
+.home-state {
+  font-size: 11px;
+  font-weight: 550;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: #eef2ed;
+  color: #4d6450;
+  white-space: nowrap;
+}
+.home-state.open {
+  background: #ddf0ea;
+  color: #075f60;
+}
+.home-state.needs-access {
+  background: #f5edd9;
+  color: #755b14;
+}
+.home-state.unavailable,
+.home-state.unreadable,
+.home-state.different-home {
+  background: #fae9e3;
+  color: #98493a;
+}
+.home-list-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.home-list-actions .button {
+  align-self: stretch;
+  white-space: nowrap;
+}
+.modal p.home-list-note {
+  font-size: 12px;
+  color: var(--muted);
+}
+.home-list-add {
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
 @media (max-width: 700px) {
   .home-heading-actions {
     width: 100%;
@@ -2902,6 +2989,17 @@ input::placeholder {
   }
   .home-options {
     margin-left: auto;
+  }
+  .home-list li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .home-list-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+  }
+  .home-list-actions .button {
+    align-self: auto;
   }
   .home-options .workspace-menu-content {
     right: 0;

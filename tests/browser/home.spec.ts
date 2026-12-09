@@ -170,7 +170,7 @@ test("Cadtree home: create, import, capture, switch, reopen and rediscover in Ch
     name: "Workspace explorer",
   });
   await expect(explorer).toBeVisible();
-  await explorer.getByRole("treeitem", { name: "Cadtree home" }).focus();
+  await explorer.locator('[role="treeitem"].home').focus();
   await page.keyboard.press("ArrowDown");
   await expect(
     explorer.getByRole("treeitem", { name: "AutoCAD", exact: true }),
@@ -221,8 +221,10 @@ test("Cadtree home: create, import, capture, switch, reopen and rediscover in Ch
     home,
   );
   // Returning home with no remembered binding must discover using one explicit selection.
-  await page.getByText("Home options", { exact: true }).click();
-  await page.getByRole("button", { name: "Switch Cadtree home" }).click();
+  await page.getByRole("button", { name: "Switch home", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Add existing home", exact: true })
+    .click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   await expect(
     page.getByRole("button", { name: "Open workspace", exact: true }),

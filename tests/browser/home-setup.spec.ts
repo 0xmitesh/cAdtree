@@ -87,7 +87,7 @@ test("required home address and compact Home options support cancel, keyboard ac
     }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Switch Cadtree home", exact: true }),
+    page.getByRole("button", { name: "Switch home", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", {

@@ -17,7 +17,7 @@ for (const width of [1366, 390]) {
       0,
     );
     await expect(
-      page.getByRole("button", { name: "Switch Cadtree home", exact: true }),
+      page.getByRole("button", { name: "Switch home", exact: true }),
     ).toHaveCount(0);
     await expect(
       page.getByRole("button", {

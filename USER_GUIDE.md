@@ -26,7 +26,7 @@ Open `http://127.0.0.1:2501/`. The build is written to `dist/` (`index.html` and
 
 The hierarchy is **Cadtree home → Workspaces → Projects → Design cases and versions**. Workspaces can represent clients, CAD tools, organisations, or other groups. They are organisational folders; no accounts, collaboration roles, or access controls are added. You do not need to sign in to use cAdtree: everything on your own computer works without an account. The **Account** control at the bottom of the left navigation lets you sign in anyway, for features that may come later (sharing, cloud storage, an AI knowledge base); none of these are available yet.
 
-1. The welcome screen introduces saved design history, separate cases and recovery. Choose **Start my Cadtree home** for a new beginning. cAdtree first says what to do in the folder window; choose **Choose folder** to open it. In the native folder picker, create/select a dedicated empty folder, suggested name **Cadtree**, and copy its path before selecting it (on Windows, right-click the folder and choose **Copy as path**, or press Ctrl+Shift+C). Unrelated populated storage is rejected. **Open my Cadtree home** opens an existing recognized home; it, **Switch Cadtree home** and **Import existing workspace** show the same kind of note first. Home management options appear after connecting a home.
+1. The welcome screen introduces saved design history, separate cases and recovery. Choose **Start my Cadtree home** for a new beginning. cAdtree first says what to do in the folder window; choose **Choose folder** to open it. In the native folder picker, create/select a dedicated empty folder, suggested name **Cadtree**, and copy its path before selecting it (on Windows, right-click the folder and choose **Copy as path**, or press Ctrl+Shift+C). Unrelated populated storage is rejected. **Open my Cadtree home** opens an existing recognized home; it and **Import existing workspace** show the same kind of note first. Once this browser remembers a home, the same two choices read **Start another home** and **Add existing home**. Home management options appear after connecting a home.
 2. In **Complete home setup**, enter the selected folder’s full **Cadtree home folder address**, for example `D:\Cadtree`. Paste the path you copied; surrounding quotes are removed for you. This is required before the home is connected. Cancel or Back leaves the selected folder untouched; Back lets you choose a different folder, which clears the address. The browser grants folder access but does not share its full absolute address, so cAdtree cannot compare your entry with the selected folder.
 3. On **My workspaces**, **Copy home path** copies the Cadtree home folder's full address. Choose **Create workspace** and enter a readable name. cAdtree creates a folder with that name inside the home automatically (characters a folder name can't hold become `-`). No second parent picker is needed. A repeated name gets its own identity and a folder with a counter, such as `Client ABC (2)`.
 4. **Open workspace** opens its projects. Use **Explorer** to move between connected workspaces, or **My workspaces** to return home. Switching never removes another workspace's registration.
@@ -115,9 +115,28 @@ Afterwards Changes is checked again and the message says, for example, **Discard
 
 Discard does not save a version. Disabled Discard buttons show why when you point at them. It is not offered for a hidden case, while an earlier Bring back, Copy or Discard on the case is unfinished. An interrupted discard shows **Put files back as they were**, which works like the one for an interrupted Bring back or Copy.
 
+## Use more than one home
+
+You can keep several Cadtree homes, for example one for work and one for your own projects, or one on an external drive. cAdtree remembers every home you start or open in this browser.
+
+Choose **Switch home** beside **Create workspace**, or **See all my homes** on the welcome screen. **Your Cadtree homes** lists each home with its folder name, its saved address and its state:
+
+- **Open now:** the home you are working in.
+- **Ready:** choose **Open** to switch to it.
+- **Needs access:** your browser wants your permission again, usually after it was closed. Choose **Allow access and open** and accept the browser's question.
+- **Unavailable:** cAdtree cannot find the folder. It may have been moved, renamed or deleted, or its drive is not connected. Reconnect the drive and choose **Try again**. If you moved the folder, choose **Add existing home** and select it in its new place, then forget the old entry.
+- **Cannot read:** the folder is there, but its home record is missing or damaged. cAdtree changes nothing. Restore the record, for example from a backup, then choose **Try again**.
+- **Different home:** the folder now holds another home. To use that one, choose **Add existing home** and select the folder; it replaces this entry.
+
+**Add existing home** adds a home you already have. **Start a new home** sets one up in an empty folder. Both first say what to do in the folder window; choose **Choose folder** to open it, or **Cancel** to go back to the list. Copy the folder's path there (on Windows, right-click the folder and choose **Copy as path**, or press Ctrl+Shift+C) and paste it if cAdtree asks for the address. Adding a folder that is already listed does not list it twice. A copy of a home is a different folder, so it is listed separately with its own address.
+
+**Forget** only removes a home from this list. It never changes, moves or deletes anything in the folder, and you can add the home again at any time. You cannot forget the home you have open.
+
+Switching homes saves no version and changes no files. Edits in your working folders stay where they are. Notes you have typed but not saved are kept for their own home while this tab stays open; as before, closing or reloading the tab loses them.
+
 ## Reopen and reconnect
 
-Choose **Return to <home folder name>** (for example **Return to Cadtree**), or **Open my Cadtree home** and select the home once. cAdtree reads its on-disk workspace catalogue, projects, and all intact case locations. Renew browser permission when requested. The saved home address is reused only for the same selected directory entry. A copied home with the same portable ID needs its own address; an older unbound Windows setting is reused only when remembered access proves the original location. Otherwise the required address step appears, while the old preference text is retained. If it is missing, complete the required address step before connecting; cancelling leaves the on-disk home untouched. IndexedDB remembers handles, local addresses and last context; it is not the authoritative catalogue.
+Choose **Return to <home folder name>** (for example **Return to Cadtree**), or **Add existing home** and select the home once. **See all my homes** lists every remembered home (see **Use more than one home**). Return goes to the home you used last. cAdtree reads its on-disk workspace catalogue, projects, and all intact case locations. Renew browser permission when requested. The saved home address is reused only for the same selected directory entry. A copied home with the same portable ID needs its own address; an older unbound Windows setting is reused only when remembered access proves the original location. Otherwise the required address step appears, while the old preference text is retained. If it is missing, complete the required address step before connecting; cancelling leaves the on-disk home untouched. IndexedDB remembers handles, local addresses and last context; it is not the authoritative catalogue.
 
 After clearing browser convenience data, select the home again. Do not locate each workspace, project, or case separately. Missing, moved, inaccessible, or invalidly mapped folders remain unavailable; cAdtree never recreates or rebinds them by name. Restore the recorded location or permission, then return to cAdtree (it re-reads the home and workspace by itself) or use **Reconnect workspace**. Usable history remains inspectable while writes are blocked.
 
@@ -200,7 +219,7 @@ Settings is short. **Folder connections** lists a working folder only when a con
 
 ### Home options
 
-After connecting a home, **Home options** appears beside **Create workspace** and provides **Edit home folder address**, **Import existing workspace**, and **Switch Cadtree home**. It is absent from the welcome screen. Import-specific copy and original-file protections are explained inside the import flow. Switching homes moves no files and deletes no home. Each home retains its own address. There is no permanent management block beneath the workspace cards.
+After connecting a home, **Home options** appears beside **Create workspace** and provides **Edit home folder address** and **Import existing workspace**. **Switch home** is the button next to it. It is absent from the welcome screen. Import-specific copy and original-file protections are explained inside the import flow. Switching homes moves no files and deletes no home. Each home retains its own address. There is no permanent management block beneath the workspace cards.
 
 ### File history
 

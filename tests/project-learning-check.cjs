@@ -46,9 +46,9 @@ async function start(){const s=await compareApplyRecoverSample();const caseBytes
       await nav.getByRole('button',{name:'Changes',exact:true}).click();
       // The case switch already scanned; Changes shows its result without any button.
       await page.waitForSelector('[data-scanned-at]');
-      await page.getByRole('textbox',{name:'Revision summary'}).fill('Keep pending notes');
-      await page.getByRole('button',{name:/Add a description/}).click();
-      await page.getByRole('textbox',{name:'Overall: Description',exact:true}).fill('Keep intent');
+      await page.getByRole('textbox',{name:'What changed'}).fill('Keep pending notes');
+      await page.getByText('More detail',{exact:true}).first().click();
+      await page.getByRole('textbox',{name:'Overall: Why',exact:true}).fill('Keep intent');
       await nav.getByRole('button',{name:'History',exact:true}).click();
       await page.getByRole('button',{name:/V4: Reduced bracket thickness/}).click();
       const before=await page.evaluate(()=>window.sample.signature());
@@ -66,7 +66,7 @@ async function start(){const s=await compareApplyRecoverSample();const caseBytes
           assert.equal(await page.getByRole('checkbox',{name:'Show removed references',exact:true}).count(),0);
         }
         if(view==='Settings') {
-          await page.getByText('Troubleshooting',{exact:true}).click();
+          await page.locator('.settings-page').getByText('Troubleshooting',{exact:true}).click();
           await page.getByText('Reset folder connections',{exact:true}).click();
           await page.getByRole('button',{name:'Reset all remembered folder connections in this browser',exact:true}).click();
           const reset=page.getByRole('dialog',{name:'Reset all remembered folder connections?',exact:true});
@@ -82,7 +82,7 @@ async function start(){const s=await compareApplyRecoverSample();const caseBytes
       assert.equal(await page.getByRole('checkbox',{name:'Show hidden cases',exact:true}).count(),0);
       assert.equal(await page.locator('.detail-tabs').getByRole('button',{name:'Changed files',exact:true}).count(),1);
       assert.equal(await page.locator('.detail-tabs').getByRole('button',{name:'Saved references',exact:true}).count(),1);
-      await page.getByRole('button',{name:'Create design case from this revision',exact:true}).click();
+      await page.getByRole('button',{name:'Create design case from this version',exact:true}).click();
       const createCase=page.getByRole('dialog',{name:'Create design case',exact:true});
       assert.equal(await createCase.getByRole('textbox',{name:'Case name',exact:true}).count(),1);
       await createCase.getByRole('button',{name:'Cancel',exact:true}).click();
@@ -108,8 +108,8 @@ async function start(){const s=await compareApplyRecoverSample();const caseBytes
       assert.equal(await page.locator('.revision-detail').innerText(),selected);
       assert.equal(await page.locator('.project-context-header').getAttribute('data-branch-id'),await page.evaluate(()=>window.sample.caseId));
       await nav.getByRole('button',{name:'Changes',exact:true}).click();
-      assert.equal(await page.getByRole('textbox',{name:'Revision summary'}).inputValue(),'Keep pending notes');
-      assert.equal(await page.getByRole('textbox',{name:'Overall: Description',exact:true}).inputValue(),'Keep intent');
+      assert.equal(await page.getByRole('textbox',{name:'What changed'}).inputValue(),'Keep pending notes');
+      assert.equal(await page.getByRole('textbox',{name:'Overall: Why',exact:true}).inputValue(),'Keep intent');
       // Main-view history is separate from dialogs and retains the loaded project.
       const logo=page.getByRole('button',{name:'cAdtree introduction',exact:true});
       assert.equal(await logo.getAttribute('href'),null);
@@ -117,8 +117,8 @@ async function start(){const s=await compareApplyRecoverSample();const caseBytes
       await logo.focus();await page.keyboard.press('Enter');
       await page.getByRole('heading',{name:'Welcome to cAdtree',exact:true}).waitFor();
       await page.goBack();await changes.waitFor();
-      assert.equal(await page.getByRole('textbox',{name:'Revision summary'}).inputValue(),'Keep pending notes');
-      assert.equal(await page.getByRole('textbox',{name:'Overall: Description',exact:true}).inputValue(),'Keep intent');
+      assert.equal(await page.getByRole('textbox',{name:'What changed'}).inputValue(),'Keep pending notes');
+      assert.equal(await page.getByRole('textbox',{name:'Overall: Why',exact:true}).inputValue(),'Keep intent');
       await page.goForward();await page.getByRole('heading',{name:'Welcome to cAdtree',exact:true}).waitFor();
       await nav.getByRole('button',{name:'My workspaces',exact:true}).click();
       await page.getByRole('button',{name:'Open workspace',exact:true}).click();
@@ -126,7 +126,7 @@ async function start(){const s=await compareApplyRecoverSample();const caseBytes
       assert.equal(await page.getByRole('button',{name:'Back to My workspaces',exact:true}).isVisible(),viewport.width<=960);
       if(viewport.width<=960)await nav.getByRole('button',{name:'Browse folders',exact:true}).click();
       const tree=viewport.width<=960?page.getByRole('dialog',{name:'Browse folders'}):page.locator('.desktop-workspace-tree');
-      const rootNode=tree.getByRole('treeitem',{name:'Cadtree home',exact:true});
+      const rootNode=tree.getByRole('treeitem',{name:'Cadtree',exact:true});
       const expanded=await rootNode.getAttribute('aria-expanded');await rootNode.click();
       assert.notEqual(await rootNode.getAttribute('aria-expanded'),expanded);
       await rootNode.press('Enter');assert.equal(await rootNode.getAttribute('aria-expanded'),expanded);
@@ -154,7 +154,7 @@ async function start(){const s=await compareApplyRecoverSample();const caseBytes
       assert.equal(await cases.getByRole('button',{name:'Hide case Main',exact:true}).count(),0);
       assert.equal(await cases.getByLabel('Saved activity and divergence for Lightweight bracket',{exact:true}).count(),0);
       await cases.getByRole('button',{name:'Compare Lightweight bracket with Main',exact:true}).click();
-      const comparison=page.getByRole('dialog',{name:'Compare saved revisions',exact:true});
+      const comparison=page.getByRole('dialog',{name:'Compare saved versions',exact:true});
       assert.match(await comparison.innerText(),/All project files/);
       await comparison.getByRole('button',{name:'Close comparison',exact:true}).click();
       assert.equal(await page.evaluate(()=>window.sample.signature()),reviewBefore);

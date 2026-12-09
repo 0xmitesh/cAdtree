@@ -78,7 +78,7 @@ test("Cadtree home is a hierarchy toggle, not a second workspace-list command", 
   fireEvent.click(workspace);
   await waitFor(()=>assert.ok(ui.getByRole('heading',{name:'Tutorial Workspace.'})));
   const index=window.history.state.cadtreeView.index;
-  const root=ui.getByRole('treeitem',{name:'Cadtree home'});
+  const root=ui.container.querySelector('[role="treeitem"].home') as HTMLElement;
   assert.equal(root.getAttribute('aria-expanded'),'true');
   fireEvent.click(root);assert.equal(root.getAttribute('aria-expanded'),'false');
   fireEvent.keyDown(root,{key:'Enter'});assert.equal(root.getAttribute('aria-expanded'),'true');

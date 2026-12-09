@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { FolderOpen, Plus } from "lucide-react";
+import { ArrowLeftRight, FolderOpen, Plus } from "lucide-react";
 import {
   homeWorkspaceGroups,
   type HomeState,
@@ -14,7 +14,8 @@ import { HomeWelcome } from "./HomeWelcome";
 import { ChooseFolderPrompt } from "./ChooseFolderPrompt";
 import { folderAccessBlock } from "../utils/folder-access";
 
-const homeFolderPrompts = {
+/** What to say before the folder window opens, here and in the home list. */
+export const homeFolderPrompts = {
   start: {
     create: true,
     title: "Choose your new home folder",
@@ -24,11 +25,6 @@ const homeFolderPrompts = {
     create: false,
     title: "Open your Cadtree home",
     text: "Choose your existing Cadtree home folder.",
-  },
-  switch: {
-    create: false,
-    title: "Switch Cadtree home",
-    text: "Choose the other Cadtree home folder.",
   },
 };
 
@@ -45,6 +41,8 @@ export function HomeWorkspacesView(props: {
   busy: boolean;
   progress: ProgressUpdate | null;
   onConnect: (create: boolean) => Promise<void>;
+  /** Opens the list of remembered homes. */
+  onShowHomes: () => void;
   onReconnect: () => Promise<void>;
   onCreate: (name: string) => Promise<void>;
   /** Resolves to false when the folder window was closed without a choice. */
@@ -117,6 +115,14 @@ export function HomeWorkspacesView(props: {
                 Create workspace
               </button>
             ) : null}
+            <button
+              className="button secondary"
+              disabled={props.busy}
+              onClick={props.onShowHomes}
+            >
+              <ArrowLeftRight size={15} aria-hidden="true" />
+              Switch home
+            </button>
             <details className="workspace-menu home-options" ref={options}>
               <summary
                 onClick={(event) => {
@@ -153,13 +159,6 @@ export function HomeWorkspacesView(props: {
                     </button>
                   </>
                 ) : null}
-                <button
-                  className="text-button"
-                  disabled={props.busy}
-                  onClick={() => chooseHome("switch")}
-                >
-                  Switch Cadtree home
-                </button>
               </div>
             </details>
           </div>
@@ -173,12 +172,14 @@ export function HomeWorkspacesView(props: {
           onStart={() => chooseHome("start")}
           onOpen={() => chooseHome("open")}
           onReturn={() => void run(props.onReconnect)}
+          onShowHomes={props.onShowHomes}
         />
       ) : (
         <>
           <div className="section-heading">
             <p>
-              {homeWorkspaceGroups(props.home.workspaces).length} workspaces
+              {homeWorkspaceGroups(props.home.workspaces).length} workspace
+              {homeWorkspaceGroups(props.home.workspaces).length === 1 ? "" : "s"}
             </p>
           </div>
           {!props.home.workspaces.length ? (
