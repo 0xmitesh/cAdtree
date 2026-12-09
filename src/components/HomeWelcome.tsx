@@ -276,18 +276,9 @@ export function HomeWelcome({
                         } as CSSProperties
                       }
                     >
-                      <p>Star the homes you use most to pin them here.</p>
-                      {onShowHomes ? (
-                        <button
-                          type="button"
-                          className="button secondary welcome-secondary-action"
-                          disabled={busy}
-                          onClick={onShowHomes}
-                        >
-                          <LayoutGrid size={14} aria-hidden="true" />
-                          All homes
-                        </button>
-                      ) : null}
+                      <p>
+                        Star the homes you use most to pin them here. Every home is in <strong>All homes</strong>.
+                      </p>
                     </li>
                   ) : null}
                 </ul>

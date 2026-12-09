@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { FolderOpen, GitBranch } from "lucide-react";
 import type { CSSProperties } from "react";
 
@@ -12,10 +12,32 @@ const milestones = [
   { code: "V4", x: 860, y: 60, branch: "Main", title: "Your next breakthrough", note: "Room to explore. A way back.", color: main, below: true },
 ];
 
+const MIN_TEXT_PX = 10.6;
+const SMALLEST_TEXT = 11;
+/** Above this growth the one-line notes no longer fit between milestones, so they are left out. */
+const COMPACT_GROWTH = 1.15;
+
 /** Static artwork using the History graph's canvas, legends and visual grammar.
  * These labels are not manifests, saved records or interactive revision controls. */
 export function WelcomeGraphPreview() {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const plotRef = useRef<HTMLDivElement>(null);
+  // Text grows in drawing units as the drawing shrinks, so labels never render below MIN_TEXT_PX.
+  const [growth, setGrowth] = useState(1);
+  useLayoutEffect(() => {
+    const plot = plotRef.current;
+    if (!plot) return;
+    const measure = () => {
+      const width = plot.querySelector("svg")?.getBoundingClientRect().width ?? 0;
+      if (width <= 0) return;
+      setGrowth(Math.max(1, Math.round((MIN_TEXT_PX / (SMALLEST_TEXT * (width / 1000))) * 100) / 100));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(plot);
+    return () => observer.disconnect();
+  }, []);
   return (
     <div
       className="history-canvas welcome-graph-preview"
@@ -44,8 +66,13 @@ export function WelcomeGraphPreview() {
           ))}
         </div>
       </div>
-      <div className="graph-viewport welcome-preview-plot">
-        <svg viewBox="0 0 1000 215" aria-hidden="true">
+      <div ref={plotRef} className="graph-viewport welcome-preview-plot">
+        <svg
+          viewBox="0 0 1000 215"
+          aria-hidden="true"
+          data-compact={growth > COMPACT_GROWTH ? "true" : undefined}
+          style={{ "--welcome-growth": growth } as CSSProperties}
+        >
           <defs>
             {[main, alternative].map((color, index) => (
               <marker

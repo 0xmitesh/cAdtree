@@ -49,10 +49,10 @@ const states: { label: string; stars: number | null }[] = [
   { label: "5-stars", stars: 5 },
 ];
 
-for (const width of [1440, 390]) {
+for (const width of [1440, 1200, 1100, 1000, 390]) {
   for (const state of states) {
     test(`welcome layout has no gaps at ${width}px: ${state.label}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+      await page.setViewportSize({ width, height: width >= 1000 ? 900 : 844 });
       if (state.stars === null) await page.goto("/");
       else await seed(page, state.stars);
       await expect(page.getByRole("heading", { name: "Welcome home." })).toBeVisible();
@@ -101,7 +101,9 @@ for (const width of [1440, 390]) {
         const graph = showcase ? box(showcase) : null;
         const texts = Array.from(
           document.querySelectorAll<SVGTextElement>(".welcome-preview-plot text"),
-        ).map((text) => {
+        )
+          .filter((text) => text.getClientRects().length > 0)
+          .map((text) => {
           const scale = text.getScreenCTM()?.a ?? 0;
           return parseFloat(getComputedStyle(text).fontSize) * scale;
         });
@@ -130,10 +132,10 @@ for (const width of [1440, 390]) {
       // No empty horizontal slot at the right of the starred row (hint tile or cards fill every column).
       if (geometry.slots) expect(geometry.slots.emptyRight, "starred row right gap").toBeLessThanOrEqual(2);
       // Primary buttons of the two cards share a top edge when the cards sit side by side.
-      if (width === 1440)
+      if (width >= 1000)
         expect(Math.abs(geometry.primary[0]! - geometry.primary[1]!), "primary buttons align").toBeLessThanOrEqual(1);
       for (const card of geometry.cards) expect(card.emptyBelow, card.selector).toBeLessThanOrEqual(40);
-      if (width === 1440) {
+      if (width >= 1000) {
         const [welcome, start] = geometry.cards;
         expect(Math.abs(welcome.bottom - start.bottom), "card bottoms align").toBeLessThanOrEqual(2);
         expect(Math.abs(welcome.top - start.top)).toBeLessThanOrEqual(2);
