@@ -516,6 +516,7 @@ test("CopyPathButton copies the Cadtree home path on creating or opening a home 
   });
   const ui = render(<App />);
   fireEvent.click(ui.getByRole("button", { name: "Start my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, "D:\\Engineering\\Cadtree");
   await idle(ui);
   await waitFor(() =>
@@ -566,6 +567,7 @@ test("creating a project offers Main working folder copy actions in the landing 
   });
   const ui = render(<App />);
   fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, "D:\\Cadtree");
   await idle(ui);
   await waitFor(() =>

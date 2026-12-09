@@ -21,6 +21,7 @@ for (const address of ['/Users/you/Documents/Cadtree', '/home/you/工程/Cadtree
   Object.assign(window, { showDirectoryPicker: async () => nativeDirectory(folder) });
   let ui = render(<App />);
   fireEvent.click(ui.getByRole('button', { name: 'Start my Cadtree home' }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await waitFor(() => assert.ok(ui.getByRole('dialog')));
   assert.ok(ui.getByText(/cannot compare it with the selected folder/));
   assert.ok(ui.getByText(/How to copy and use a folder address/));
@@ -47,6 +48,7 @@ test('a relocated copy of the same home requires a new address instead of reusin
   Object.assign(window, { showDirectoryPicker: async () => nativeDirectory(relocated) });
   const ui = render(<App />);
   fireEvent.click(ui.getByRole('button', { name: 'Open my Cadtree home' }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await waitFor(() => assert.ok(ui.getByRole('dialog', { name: 'Complete home setup' })));
   assert.equal((ui.getByRole('textbox', { name: 'Cadtree home folder address' }) as HTMLInputElement).value, '');
   await completeHomeAddress(ui, '/home/you/Relocated');

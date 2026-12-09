@@ -73,6 +73,7 @@ test("creating a home writes its Readme and Index; opening a writable home does 
   Object.assign(window, { showDirectoryPicker: async () => nativeDirectory(created) });
   let ui = render(<App />);
   fireEvent.click(ui.getByRole("button", { name: "Start my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, "D:\\Fresh Cadtree");
   await idle(ui);
   await waitFor(async () => assert.equal(await hasFile(created, [INDEX]), true));

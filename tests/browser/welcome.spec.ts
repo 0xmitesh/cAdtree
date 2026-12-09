@@ -63,6 +63,7 @@ for (const width of [1366, 390]) {
     });
     const contentBeforeWarning = await page.locator(".welcome-paths").boundingBox();
     await start.click();
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
     const cancelled = page.getByRole("alert");
     await expect(cancelled).toHaveCount(1);
     await expect(cancelled).toHaveClass(/error/);
@@ -119,6 +120,7 @@ for (const width of [1366, 390]) {
       await writer.close();
     });
     await start.click();
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
     await expect(page.getByRole("alert")).toHaveCount(1);
     await expect(page.getByRole("alert")).toContainText("Choose an empty dedicated folder");
     expect(await entries()).toEqual(["Existing-part.SLDPRT"]);
@@ -133,11 +135,13 @@ for (const width of [1366, 390]) {
     // Both existing native picker routes stay distinct; opening an empty folder
     // reports the existing error rather than silently creating a home.
     await open.click();
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
     await expect(page.getByRole("alert")).toHaveCount(1);
     await expect(page.getByRole("alert")).toBeVisible();
     expect(await entries()).toEqual([]);
     await start.focus();
     await start.press("Enter");
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
     const setup = page.getByRole("dialog", {
       name: "Complete home setup",
       exact: true,
@@ -153,6 +157,7 @@ for (const width of [1366, 390]) {
       0,
     );
     await start.click();
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
     await setup
       .getByRole("textbox", {
         name: "Cadtree home folder address",

@@ -91,6 +91,7 @@ test("cancelled home folder selection shows one red warning and leaves the welco
   });
   const ui = render(<App />);
   fireEvent.click(ui.getByRole("button", { name: "Start my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await waitFor(() => assert.ok(ui.getByRole("alert")));
   await idle(ui);
   const alert = ui.getByRole("alert");
@@ -103,6 +104,7 @@ test("cancelled home folder selection shows one red warning and leaves the welco
   fireEvent.click(within(alert).getByRole("button", { name: "Dismiss message" }));
   assert.equal(ui.queryByRole("alert"), null);
   fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await waitFor(() => assert.match(ui.getByRole("alert").textContent!, /Choose your existing Cadtree home folder/));
   assert.equal(ui.getAllByRole("alert").length, 1);
 });
@@ -115,6 +117,7 @@ test("rejecting a populated new-home folder shows one warning and retry clears i
   picker.queue.push(nativeDirectory(occupied), nativeDirectory(empty));
   const ui = render(<App />);
   fireEvent.click(ui.getByRole("button", { name: "Start my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await waitFor(() => assert.equal(ui.getAllByRole("alert").length, 1));
   await idle(ui);
   assert.equal(ui.getAllByRole("alert").length, 1);
@@ -124,6 +127,7 @@ test("rejecting a populated new-home folder shows one warning and retry clears i
   assert.equal((await occupied.listEntries()).length, 1);
   assert.equal(ui.queryByRole("dialog"), null);
   fireEvent.click(ui.getByRole("button", { name: "Start my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await waitFor(() => assert.ok(ui.getByRole("dialog", { name: "Complete home setup" })));
   assert.equal(ui.queryByRole("alert"), null);
   assert.equal((await empty.listEntries()).length, 0);
@@ -137,6 +141,7 @@ test("home creation uses one picker, workspace allocation uses names, and all th
   assert.equal(ui.queryByRole("button", { name: "History" }), null);
   assert.equal(ui.queryByRole("combobox", { name: "Working case" }), null);
   fireEvent.click(ui.getByRole("button", { name: "Start my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui);
   await ready(ui, "Create workspace");
   assert.equal(ui.queryByRole("dialog"), null);
@@ -169,6 +174,7 @@ test("home creation uses one picker, workspace allocation uses names, and all th
   picker.queue.push(nativeDirectory(root));
   ui = render(<App />);
   fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui);
   await waitFor(() =>
     assert.equal(
@@ -220,6 +226,7 @@ test("workspace switching isolates scans, cases and project/branch drafts withou
   picker.queue.push(nativeDirectory(root));
   const ui = render(<App />);
   fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui);
   await waitFor(() =>
     assert.equal(
@@ -332,6 +339,7 @@ test("guided whole-workspace migration identifies managed location and never reu
   picker.queue.push(nativeDirectory(home), nativeDirectory(original));
   const ui = render(<App />);
   fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui);
   await ready(ui, 'Create workspace');
   fireEvent.click(ui.getByText("Home options"));
@@ -389,6 +397,7 @@ test("home groups retained migration attempts and opens the managed workspace wh
   picker.queue.push(nativeDirectory(home), nativeDirectory(original));
   const ui = render(<App />);
   fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui);
   await ready(ui, "Open workspace");
   assert.equal(ui.getAllByRole("article").length, 2);
@@ -443,6 +452,7 @@ test("sidebar explorer expands independently, navigates projects and cases acros
   picker.queue.push(nativeDirectory(home));
   const ui = render(<App />);
   fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui);
   await ready(ui, "Open workspace");
   const tree = within(ui.getByRole("tree", { name: "Workspace explorer" }));
@@ -535,6 +545,7 @@ test("folder browser opens in a dialog, supports keyboard traversal, and closes 
   picker.queue.push(nativeDirectory(home));
   const ui = render(<App />);
   fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui);
   await ready(ui, "Open workspace");
   fireEvent.click(ui.getByRole("button", { name: "Browse folders" }));

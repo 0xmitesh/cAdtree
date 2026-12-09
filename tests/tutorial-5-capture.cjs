@@ -57,6 +57,7 @@ start().catch(e=>{document.body.textContent=String(e.stack||e);console.error(e);
     await page.goto(pathToFileURL(html).href);
     await page.addStyleTag({ content: '.modal, .panel, .history-canvas, .revision-detail { box-shadow: none !important; }' });
     await page.getByRole('button', { name: 'Open my Cadtree home', exact: true }).click();
+    await page.getByRole("button", { name: "Choose folder" }).click();
     await page.getByRole('textbox', { name: 'Cadtree home folder address' }).fill('D:\\Cadtree');
     await page.getByRole('button', { name: 'Complete setup', exact: true }).click(); await idle();
     await page.getByRole('button', { name: 'Open workspace', exact: true }).click(); await idle();

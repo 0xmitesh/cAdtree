@@ -36,13 +36,18 @@ test("sidebar tutorial entry, home copy-path, and Main working folder copy-path 
   // Visible on welcome screen too.
   await expect(learnButton).toBeVisible();
 
-  // Start home setup: copy-path guidance is expanded by default right at step 1.
+  // Before the folder window opens, say how to copy the path while it is open.
   await page.getByRole("button", { name: "Start my Cadtree home", exact: true }).click();
+  const chooseDialog = page.getByRole("dialog", { name: "Choose your new home folder", exact: true });
+  await expect(chooseDialog.getByRole("listitem")).toHaveCount(3);
+  await expect(chooseDialog).toContainText("Copy as path, or press Ctrl+Shift+C");
+  await page.getByRole("button", { name: "Choose folder" }).click();
+  // The address step repeats the guidance, expanded by default.
   const setupDialog = page.getByRole("dialog", { name: "Complete home setup", exact: true });
   await expect(setupDialog).toBeVisible();
   const helpDisclosure = setupDialog.locator("details.disclosure");
   await expect(helpDisclosure).toHaveAttribute("open", "");
-  await expect(setupDialog.getByText(/select the folder address bar/i)).toBeVisible();
+  await expect(setupDialog.getByText(/Copy as path, or press Ctrl\+Shift\+C/)).toBeVisible();
 
   await page.getByRole("textbox", { name: "Cadtree home folder address" }).fill("D:\\Cadtree");
   await page.getByRole("button", { name: "Complete setup", exact: true }).click();
@@ -244,6 +249,7 @@ test("short windows: home setup actions stay reachable and a new project's Main 
     Object.assign(window, { showDirectoryPicker: async () => home });
   });
   await page.getByRole("button", { name: "Start my Cadtree home", exact: true }).click();
+  await page.getByRole("button", { name: "Choose folder" }).click();
   const complete = page.getByRole("button", { name: "Complete setup", exact: true });
   // The expanded address help makes the dialog scroll; its actions must not need scrolling.
   await expect(complete).toBeInViewport({ ratio: 1 });
@@ -260,6 +266,21 @@ test("short windows: home setup actions stay reachable and a new project's Main 
   await page.getByRole("textbox", { name: "Project name" }).fill("Bracket");
   await page.getByRole("dialog").getByRole("button", { name: "Create project", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Ready for your first version", exact: true })).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const items = document.querySelector(".desktop-workspace-tree .tree-items")!.getBoundingClientRect();
+        const main = document
+          .querySelector('.desktop-workspace-tree [role="treeitem"][data-branch-id="branch-main"]')!
+          .getBoundingClientRect();
+        return main.top >= items.top - 1.5 && main.bottom <= items.bottom + 1.5;
+      }),
+    )
+    .toBe(true);
+
+  // Shrinking the window with the project open keeps the selected row in view.
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.setViewportSize({ width: 1366, height: 500 });
   await expect
     .poll(() =>
       page.evaluate(() => {

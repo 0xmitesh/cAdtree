@@ -134,23 +134,24 @@ export function FolderAddressDialog({
               Paste the full address of the selected folder. Use an absolute address; ~ and environment variables are not expanded.
             </span>
           </label>
-          <details
-            className="disclosure"
-            open={helpOpen}
-            onToggle={(event) => setHelpOpen(event.currentTarget.open)}
-          >
-            <summary>How to copy and use a folder address</summary>
-            <p><strong>Windows:</strong> In File Explorer, select the folder address bar (Ctrl+L), then copy. Paste a copied folder path into that bar and press Enter.</p>
-            <p><strong>macOS:</strong> In Finder, select the folder and press Option+Command+C to copy its pathname. To use a copied folder path, press Shift+Command+G, paste and press Return.</p>
-            <p><strong>Linux:</strong> In your file manager, open the folder, select the location bar (usually Ctrl+L) and copy. Paste a copied folder path into the location bar to open it.</p>
-            <p>Examples: {"C:\\Users\\you\\Documents\\Cadtree, \\\\server\\share\\Cadtree, /Users/you/Documents/Cadtree, /home/you/Documents/Cadtree"}. Moving this folder may require updating this local address.</p>
-          </details>
+          {/* Above the help, so they are not hidden behind the actions when the help is open. */}
           {longHome ? (
             <Notice type="info">
               This address is long: with typical workspace and project names, projects here would need {longHome.length} characters (limit {BLOCK_PATH_CHARS}). A shorter home such as {longHome.example} leaves more room.
             </Notice>
           ) : null}
           {error ? <Notice type="error">{error}</Notice> : null}
+          <details
+            className="disclosure"
+            open={helpOpen}
+            onToggle={(event) => setHelpOpen(event.currentTarget.open)}
+          >
+            <summary>How to copy and use a folder address</summary>
+            <p><strong>Windows:</strong> In File Explorer or the folder window, right-click the folder and choose Copy as path, or press Ctrl+Shift+C. To open a copied path, paste it into the File Explorer address bar and press Enter.</p>
+            <p><strong>macOS:</strong> In Finder, select the folder and press Option+Command+C to copy its pathname. To use a copied folder path, press Shift+Command+G, paste and press Return.</p>
+            <p><strong>Linux:</strong> In your file manager, open the folder, select the location bar (usually Ctrl+L) and copy. Paste a copied folder path into the location bar to open it.</p>
+            <p>Examples: {"C:\\Users\\you\\Documents\\Cadtree, \\\\server\\share\\Cadtree, /Users/you/Documents/Cadtree, /home/you/Documents/Cadtree"}. Moving this folder may require updating this local address.</p>
+          </details>
           <div className="modal-actions">
             {onBack ? (
               <button

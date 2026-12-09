@@ -1,6 +1,7 @@
-import type { Dispatch, SetStateAction } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { AccountModal } from "../components/AccountControls";
 import { FolderAddressDialog } from "../components/FolderAddressDialog";
+import { ChooseFolderPrompt } from "../components/ChooseFolderPrompt";
 import { ProjectLearningModal } from "../components/ProjectLearningModal";
 import { Modal } from "../components/ui";
 import {
@@ -74,16 +75,15 @@ export function AppDialogs({
   handleSubmitEmailAuth,
   handleForgotPassword,
 }: AppDialogsProps) {
+  // Back from the address step shows the folder instructions again before the picker.
+  const [rechoosing, setRechoosing] = useState("");
   return (
     <>
-      {pendingHome ? (
-        <FolderAddressDialog
-          key={pendingHome.requestId}
-          home
-          folderName={pendingHome.root.name}
-          onSave={onCompleteHomeSetup}
-          onCancel={() => setPendingHome(null)}
-          onBack={() => {
+      {pendingHome && rechoosing === pendingHome.requestId ? (
+        <ChooseFolderPrompt
+          title="Choose a different folder"
+          onCancel={() => setRechoosing("")}
+          onChoose={() => {
             const create = pendingHome.create;
             setPendingHome(null);
             void connectHome(create).catch((error) => {
@@ -91,6 +91,21 @@ export function AppDialogs({
               setStatusBanner({ type: "error", message: String(error) });
             });
           }}
+        >
+          <p>
+            {pendingHome.create
+              ? "Use a dedicated empty folder, for example a new folder named Cadtree."
+              : "Choose your existing Cadtree home folder."}
+          </p>
+        </ChooseFolderPrompt>
+      ) : pendingHome ? (
+        <FolderAddressDialog
+          key={pendingHome.requestId}
+          home
+          folderName={pendingHome.root.name}
+          onSave={onCompleteHomeSetup}
+          onCancel={() => setPendingHome(null)}
+          onBack={() => setRechoosing(pendingHome.requestId)}
         />
       ) : null}
       {addressPrompt && home ? (

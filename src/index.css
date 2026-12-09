@@ -2004,6 +2004,17 @@ input::placeholder {
   gap: 10px;
   margin-top: 25px;
 }
+.modal .choose-folder-lead {
+  margin-bottom: 6px;
+}
+.choose-folder-steps {
+  list-style: decimal;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.7;
+}
 /* The address dialog can be taller than the window with its help open: keep the actions in reach. */
 .modal:has(.folder-path-field) {
   scroll-padding-bottom: 80px;
