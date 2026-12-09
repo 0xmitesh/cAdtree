@@ -9,9 +9,9 @@ import {
   Plus,
 } from "lucide-react";
 import type { RememberedHome } from "../engine/idb-store";
-import { BROWSER_SUPPORT, folderAccessBlock } from "../utils/folder-access";
 import { LearnCadtree } from "./LearnCadtree";
 import { WelcomeGraphPreview } from "./WelcomeGraphPreview";
+import { BROWSER_SUPPORT, folderAccessBlock } from "../utils/folder-access";
 
 /** Introduction only. The illustration is not a project or a saved revision. */
 export function HomeWelcome({
