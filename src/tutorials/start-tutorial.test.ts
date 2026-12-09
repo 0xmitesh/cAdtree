@@ -17,10 +17,12 @@ test("Tutorial 1 has six steps with distinct home creation and path-copy instruc
   assert.match(steps[0].points.join(" "), /Start my Cadtree home.*Open my Cadtree home/);
   assert.match(steps[1].note!, /cannot read or check its full path/);
   assert.match(steps[1].points[0], /cAdtree removes them/);
-  assert.equal(normalizeFolderPath('"D:\\Cadtree"'), "D:\\Cadtree", "the wording matches the existing path parser");
+  assert.equal(normalizeFolderPath('"C:\\Users\\you\\Documents\\Cadtree"'), "C:\\Users\\you\\Documents\\Cadtree", "the wording matches the existing path parser");
   assert.ok(!JSON.stringify(steps[3]).toLowerCase().includes("vault"));
   assert.match(steps[4].summary, /Right after you create a project, copy the path of its Main folder/);
-  assert.match(steps[4].points[0], /Settings: Working folder, then Copy path/);
+  assert.match(steps[4].points.join(" "), /Copy Main folder path.*Copy working folder path.*Settings: Working folder, then Copy path/);
+  assert.match(steps[0].points.join(" "), /Return to Cadtree/);
+  assert.doesNotMatch(JSON.stringify(steps), /D:|copy path action/);
   assert.equal(steps[5].nextHint, "Next: save your first version.");
   for (const step of steps) for (const visual of step.visuals ?? []) {
     assert.ok(visual.alt && visual.caption);

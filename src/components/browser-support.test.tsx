@@ -26,11 +26,31 @@ test("an unsupported browser gets a prominent notice above the home actions with
   assert.match(reason!, /This browser cannot connect local folders/);
   const ui = welcome();
   const notice = ui.getByRole("note", { name: "Browser support" });
-  assert.ok(within(notice).getByText(BROWSER_SUPPORT));
+  assert.ok(within(notice).getByText("Folders can't be opened here"));
   assert.ok(within(notice).getByText(reason!));
   assert.ok(notice.compareDocumentPosition(ui.getByRole("button", { name: "Start my Cadtree home" })) & window.Node.DOCUMENT_POSITION_FOLLOWING);
-  assert.equal(ui.getAllByText(BROWSER_SUPPORT).length, 1, "the quiet line is not repeated");
+  assert.equal(ui.queryByText(BROWSER_SUPPORT), null, "the quiet line is not repeated");
 });
+
+for (const [name, property, value, expected] of [
+  ["an insecure address", "isSecureContext", false, /requires HTTPS or localhost/],
+  ["an embedded frame", "self", {}, /its own desktop Chrome or Edge tab/],
+] as const) {
+  test(`Chrome on ${name} is told what is missing, not that the browser is wrong`, () => {
+    Object.assign(window, { showDirectoryPicker: async () => {} });
+    const original = Object.getOwnPropertyDescriptor(window, property);
+    Object.defineProperty(window, property, { configurable: true, get: () => value });
+    try {
+      const notice = welcome().getByRole("note", { name: "Browser support" });
+      assert.ok(within(notice).getByText("Folders can't be opened here"));
+      assert.ok(within(notice).getByText(expected));
+      assert.doesNotMatch(notice.textContent!, /works only in/);
+    } finally {
+      if (original) Object.defineProperty(window, property, original);
+      else Reflect.deleteProperty(window, property);
+    }
+  });
+}
 
 test("the first tutorial pane says which browsers work", () => {
   const ui = render(<TutorialViewerModal onClose={() => {}} />);

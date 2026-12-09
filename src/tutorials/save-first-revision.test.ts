@@ -11,7 +11,7 @@ test("Tutorial 2 describes the actual first-revision workflow and ships every vi
     "Review the changes", "Say what changed", "Save the version", "Keep reference files",
   ]);
   assert.deepEqual(tutorial.steps.map(s => s.visuals?.length), [1, 3, 1, 1, 2, 2, 1]);
-  assert.match(tutorial.steps[1].points.join(" "), /copy path action for its Main folder.*Settings/);
+  assert.match(tutorial.steps[1].points.join(" "), /Copy working folder path.*Copy Main folder path.*Settings: Working folder, then Copy path/);
   assert.match(tutorial.steps[1].points.join(" "), /Copy folder path/);
   assert.match(tutorial.steps[3].points.join(" "), /does not say what changed inside it/);
   assert.match(tutorial.steps[3].note!, /whole project/);

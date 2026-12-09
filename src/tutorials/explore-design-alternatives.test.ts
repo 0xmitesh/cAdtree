@@ -7,7 +7,7 @@ test("Tutorial 4 ships distinct accessible real captures and exact concept diagr
   assert.equal(tutorial.steps.length, 6);
   assert.equal(new Set(tutorial.steps.map(s => s.id)).size, 6);
   const copy = JSON.stringify(tutorial.steps);
-  for (const action of ["Create design case from this version", "Explorer", "Compare with Main", "Hide case", "Unhide"]) assert.ok(copy.includes(action), action);
+  for (const action of ["Create design case from this version", "Explorer", "Compare with Main", "Hide case", "Unhide", "Copy working folder path", "Settings: Working folder, then Copy path"]) assert.ok(copy.includes(action), action);
   const visuals = tutorial.steps.flatMap(s => s.visuals ?? []);
   assert.equal(visuals.filter(v => v.kind === "cadtree").length, 9);
   assert.equal(visuals.filter(v => v.kind === "concept").length, 3);

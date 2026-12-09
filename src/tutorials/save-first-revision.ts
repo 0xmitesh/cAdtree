@@ -26,14 +26,15 @@ export const SAVE_FIRST_REVISION_TUTORIAL: TutorialDefinition = {
       title: "Find your Main folder",
       summary: "Copy the Main folder path and open it on your computer. Your files go there.",
       points: [
-        "After you create a project, use the copy path action for its Main folder, or Settings: Working folder, then Copy path.",
+        "At the top of Changes, click Copy working folder path. Right after you create a project, the message also offers Copy Main folder path.",
+        "You can also use Settings: Working folder, then Copy path.",
         "For a file already listed in Changes, open its menu and choose Copy folder path.",
       ],
       visuals: [
         {
           src: "/tutorials/save-first-revision/step-2-main-folder-path.png",
-          alt: "Project Settings with the Working folder path and Copy path highlighted",
-          caption: "1. Copy the Main folder path.",
+          alt: "Changes page with Copy working folder path highlighted",
+          caption: "1. Click Copy working folder path.",
           kind: "cadtree",
         },
         {

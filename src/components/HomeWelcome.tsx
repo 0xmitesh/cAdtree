@@ -35,7 +35,7 @@ export function HomeWelcome({
         <div className="notice error" role="note" aria-label="Browser support">
           <AlertCircle size={17} aria-hidden="true" />
           <div>
-            <strong>{BROWSER_SUPPORT}</strong>
+            <strong>Folders can't be opened here</strong>
             <p>{blocked}</p>
           </div>
         </div>

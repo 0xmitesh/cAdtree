@@ -119,7 +119,8 @@ export const BRING_EXISTING_WORK_TUTORIAL: TutorialDefinition = {
       title: "Copy the Main folder path now",
       summary: "The imported project opens. Copy its Main folder path so you can find the files you will edit.",
       points: [
-        "Use the copy path action for the Main folder, or Settings: Working folder, then Copy path.",
+        "Click Copy Main folder path in the message, or Copy working folder path at the top of Changes.",
+        "You can also use Settings: Working folder, then Copy path.",
         "Open that folder on your computer, then save your first version.",
       ],
       nextHint: "Next: save your first version.",
@@ -132,8 +133,8 @@ export const BRING_EXISTING_WORK_TUTORIAL: TutorialDefinition = {
         },
         {
           src: "/tutorials/bring-existing-work/step-6-main-folder-path.png",
-          alt: "Project Settings with the Working folder ending in working/main and Copy path highlighted",
-          caption: "2. Copy the Main folder path.",
+          alt: "Message after the import with Copy Main folder path highlighted",
+          caption: "2. Click Copy Main folder path.",
           kind: "cadtree",
         },
       ],

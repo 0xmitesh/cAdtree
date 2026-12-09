@@ -45,9 +45,10 @@ export const START_TUTORIAL: TutorialDefinition = {
       requirement: `${BROWSER_SUPPORT} Safari and Firefox do not work.`,
       summary: "Cadtree Home is one folder on your computer that holds your workspaces and projects. Copy its folder path now, before you select it.",
       points: [
-        "New here: make an empty folder, for example Documents\\Cadtree. Coming back: find the home folder you already use.",
+        "New here: make an empty folder named Cadtree in Documents.",
         "Copy the path now. Windows: right-click the folder and choose Copy as path. macOS: right-click, hold Option and choose Copy as Pathname.",
         "Then click Start my Cadtree home for a new folder, or Open my Cadtree home for an existing one, and select that folder.",
+        "Coming back on this computer: click Return to Cadtree (the button shows your home's name). You paste the path again only if cAdtree asks.",
       ],
       visuals: [
         {
@@ -76,13 +77,13 @@ export const START_TUTORIAL: TutorialDefinition = {
       summary: "When cAdtree asks you to complete home setup, paste the path you just copied.",
       points: [
         "Windows may add quotation marks around the path. Paste it as it is; cAdtree removes them.",
-        "D:\\Cadtree is only an example. Use the path of your own folder.",
+        "Example: C:\\Users\\you\\Documents\\Cadtree. Use the path of your own folder.",
       ],
-      note: "The browser can use the folder you select but cannot read or check its full path. cAdtree uses what you paste for its copy path actions.",
+      note: "The browser can use the folder you select but cannot read or check its full path. cAdtree uses what you paste when its buttons copy a path, such as Copy home path.",
       visuals: [
         {
           src: "/tutorials/start-with-cadtree/step-2-complete-home-setup.png",
-          alt: "Complete home setup dialog with D:\\Cadtree in Cadtree home folder address and Complete setup highlighted",
+          alt: "Complete home setup dialog with C:\\Users\\you\\Documents\\Cadtree in Cadtree home folder address and Complete setup highlighted",
           caption: "Paste the folder path and click Complete setup.",
           kind: "cadtree",
         },
@@ -137,15 +138,16 @@ export const START_TUTORIAL: TutorialDefinition = {
       title: "Copy the Main folder path now",
       summary: "Right after you create a project, copy the path of its Main folder so you can find it and put your files there.",
       points: [
-        "Use the copy path action for the Main folder. You can always find it again in Settings: Working folder, then Copy path.",
+        "Click Copy Main folder path in the message that appears after you create the project.",
+        "To find it again, use Copy working folder path at the top of Changes, or Settings: Working folder, then Copy path.",
         "In File Explorer press Ctrl+L, paste the path and press Enter. In Finder use Go, then Go to Folder.",
         "Put your files in this folder. These are the files you will edit.",
       ],
       visuals: [
         {
           src: "/tutorials/start-with-cadtree/step-5-main-folder-path.png",
-          alt: "Project Settings page showing the Working folder ending in working/main with Copy path highlighted",
-          caption: "Copy the Main folder path, then open it on your computer.",
+          alt: "New project with Copy Main folder path highlighted in the message that appears after creating it",
+          caption: "Click Copy Main folder path, then open the folder on your computer.",
           kind: "cadtree",
         },
       ],
@@ -160,7 +162,7 @@ export const START_TUTORIAL: TutorialDefinition = {
       hierarchy: [
         {
           label: "Cadtree Home",
-          detail: "D:\\Cadtree",
+          detail: "C:\\Users\\you\\Documents\\Cadtree",
           depth: 0,
         },
         {

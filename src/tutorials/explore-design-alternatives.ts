@@ -64,7 +64,8 @@ export const EXPLORE_DESIGN_ALTERNATIVES_TUTORIAL: TutorialDefinition = {
       title: "Each case has its own folder",
       summary: "Main uses working/main. A case uses working/ followed by its name.",
       points: [
-        "Open the case folder in your app before you edit. Copy folder path in a file's menu takes you there.",
+        "With the case open, click Copy working folder path at the top of Changes, or use Settings: Working folder, then Copy path.",
+        "Open that folder in your app before you edit.",
       ],
       visuals: [
         {
@@ -74,9 +75,9 @@ export const EXPLORE_DESIGN_ALTERNATIVES_TUTORIAL: TutorialDefinition = {
           kind: "concept",
         },
         {
-          src: "/tutorials/explore-design-alternatives/step-4-copy-folder-path.png",
-          alt: "File menu in a design case with Copy folder path highlighted",
-          caption: "Copy the case folder path from a file's menu.",
+          src: "/tutorials/explore-design-alternatives/step-4-case-folder-path.png",
+          alt: "Changes page of the Lightweight bracket case with Copy working folder path highlighted",
+          caption: "Copy the case folder path at the top of Changes.",
           kind: "cadtree",
         },
       ],

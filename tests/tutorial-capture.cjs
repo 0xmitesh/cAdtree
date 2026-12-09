@@ -57,6 +57,13 @@ async function start() {
     },
     project: () => ordinaryFolder('Bracket Assembly'),
   };
+  // The stand-in folders cannot be stored by the browser, which real folder handles can. Skip that
+  // write, so the pictures do not show a storage warning that a real user would not see.
+  const put = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = function (value, key) {
+    try { return put.call(this, value, key); }
+    catch (error) { if (error.name !== 'DataCloneError') throw error; return this.delete(key); }
+  };
   window.nextPick = null;
   window.showDirectoryPicker = async () => {
     const kind = window.nextPick;
@@ -92,9 +99,10 @@ let count = 0;
       button: (label, scope = page) => scope.getByRole('button', { name: label, exact: true }),
       dialog: (label) => page.getByRole('dialog', { name: label }),
       nav: (label) => page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('button', { name: label, exact: true }),
-      async idle() {
+      async idle({ keepMessage = false } = {}) {
         await page.waitForFunction(() => document.querySelector('main')?.getAttribute('aria-busy') !== 'true');
         await page.waitForTimeout(150);
+        if (keepMessage) return;
         const dismiss = page.getByRole('button', { name: 'Dismiss message', exact: true });
         while (await dismiss.count()) await dismiss.first().click();
       },
@@ -104,6 +112,9 @@ let count = 0;
       },
       /** Screenshot of one element, or of the box that holds several, with a small margin. */
       async shot(file, ...locators) {
+        // Smaller top margins where the usual one would catch the bottom of the content above.
+        const top = file.endsWith('step-6-get-version') ? 0
+          : /(start-with-cadtree\/step-5|bring-existing-work\/step-6)-main-folder-path$/.test(file) ? 6 : 8;
         await page.mouse.move(0, 0);
         // Start from the top of the page so a heading is never cut off; scroll only for what is further down.
         await page.evaluate(() => window.scrollTo(0, 0));
@@ -115,7 +126,7 @@ let count = 0;
         const main = await page.locator('main').boundingBox();
         const left = Math.min(...boxes.map((b) => b.x));
         const x = Math.max(0, left - 8, main && left >= main.x ? main.x : 0);
-        const y = Math.max(0, Math.min(...boxes.map((b) => b.y)) - 8);
+        const y = Math.max(0, Math.min(...boxes.map((b) => b.y)) - top);
         const right = Math.max(...boxes.map((b) => b.x + b.width)) + 8;
         const bottom = Math.max(...boxes.map((b) => b.y + b.height)) + 8;
         const size = page.viewportSize();
@@ -126,7 +137,7 @@ let count = 0;
       },
       async openHome(label = 'Open my Cadtree home') {
         await ui.button(label).click();
-        await page.getByRole('textbox', { name: 'Cadtree home folder address' }).fill('D:\\Cadtree');
+        await page.getByRole('textbox', { name: 'Cadtree home folder address' }).fill('C:\\Users\\you\\Documents\\Cadtree');
         await ui.button('Complete setup').click();
         await ui.idle();
       },
@@ -141,11 +152,22 @@ let count = 0;
         await ui.idle();
       },
       version: (label) => page.getByRole('button', { name: new RegExp('^' + label + ':') }).first(),
-      /** The Main folder and its Copy path button in project Settings. */
-      async mainFolderPath(file) {
-        await ui.nav('Settings').click(); await ui.idle();
-        await ui.mark(ui.button('Copy path').first());
-        await ui.shot(file, page.locator('.project-context-header'), page.locator('.settings-page'));
+      /** The message shown after a project is created or imported, with Copy Main folder path. */
+      async mainFolderMessage(file) {
+        const copy = ui.button('Copy Main folder path');
+        await copy.waitFor();
+        await ui.mark(copy);
+        // This button sits inside a line of text: draw its ring inwards so it does not cross the line above.
+        await copy.evaluate((node) => { node.style.outlineWidth = '2px'; node.style.outlineOffset = '-2px'; node.style.paddingInline = '7px'; });
+        const message = page.locator('.app-status-feedback-inner');
+        await ui.shot(file, message);
+        await page.getByRole('button', { name: 'Dismiss message', exact: true }).first().click();
+      },
+      /** The page heading with Copy working folder path, on the Changes page. */
+      async workingFolderButton(file) {
+        const copy = ui.button('Copy working folder path');
+        await ui.mark(copy);
+        await ui.shot(file, page.locator('.project-context-header'), page.locator('.changes-page:visible').first());
       },
     };
     try {
@@ -168,7 +190,7 @@ let count = 0;
       await ui.shot('start-with-cadtree/step-2-start-home', page.locator('main .panel, main section').filter({ has: start }).last());
       await start.click();
       const setup = ui.dialog('Complete home setup');
-      await setup.getByRole('textbox', { name: 'Cadtree home folder address' }).fill('D:\\Cadtree');
+      await setup.getByRole('textbox', { name: 'Cadtree home folder address' }).fill('C:\\Users\\you\\Documents\\Cadtree');
       await ui.mark(ui.button('Complete setup', setup));
       await ui.shot('start-with-cadtree/step-2-complete-home-setup', setup);
       await ui.button('Complete setup', setup).click(); await ui.idle();
@@ -192,18 +214,17 @@ let count = 0;
       const project = ui.dialog('Create project');
       await project.getByRole('textbox').first().fill('My Project');
       await ui.shot('start-with-cadtree/step-4-create-project-dialog', project);
-      await ui.button('Create project', project).click(); await ui.idle();
-      if (await ui.button('Open project').count()) { await ui.button('Open project').click(); await ui.idle(); }
-      await ui.mainFolderPath('start-with-cadtree/step-5-main-folder-path');
+      await ui.button('Create project', project).click(); await ui.idle({ keepMessage: true });
+      await ui.mainFolderMessage('start-with-cadtree/step-5-main-folder-path');
     });
 
     // Tutorial 2: the first version and its references.
     await scenario('save', async (ui) => {
       const { page } = ui;
       await ui.openProject();
-      await ui.mainFolderPath('save-first-revision/step-2-main-folder-path');
       await ui.nav('Changes').click(); await ui.idle();
       await page.waitForSelector('[data-scanned-at]');
+      await ui.workingFolderButton('save-first-revision/step-2-main-folder-path');
       await page.getByLabel(/^File actions.*Bracket\.SLDPRT/).click();
       await ui.mark(page.getByRole('button', { name: /Copy folder path.*Bracket\.SLDPRT/ }));
       await ui.shot('save-first-revision/step-2-copy-folder-path', page.locator('.changes-files:visible'), page.getByRole('button', { name: /Copy folder path.*Bracket\.SLDPRT/ }));
@@ -261,11 +282,11 @@ let count = 0;
       await ui.mark(project.getByRole('button', { name: 'Choose project folder' }));
       await ui.shot('bring-existing-work/step-4-import-dialog', project);
       await page.evaluate(() => { window.nextPick = 'project'; });
-      await project.getByRole('button', { name: 'Choose project folder' }).click(); await ui.idle();
+      await project.getByRole('button', { name: 'Choose project folder' }).click(); await ui.idle({ keepMessage: true });
+      await ui.mainFolderMessage('bring-existing-work/step-6-main-folder-path');
       await ui.nav('Changes').click(); await ui.idle();
       await page.waitForSelector('[data-scanned-at]');
       await ui.shot('bring-existing-work/step-6-managed-main', page.locator('.project-context-header'), page.locator('.changes-page:visible').first());
-      await ui.mainFolderPath('bring-existing-work/step-6-main-folder-path');
     });
 
     // Tutorials 4 and 5: design cases, compare, copy, bring back, get a file, export.
@@ -290,12 +311,7 @@ let count = 0;
       await ui.nav('Changes').click(); await ui.idle();
       await page.setViewportSize({ width: 1100, height: 1000 });
       await ui.shot('explore-design-alternatives/step-5-case-active', page.locator('.project-context-header'), page.locator('.changes-page .page-heading:visible').first());
-      await page.getByRole('button', { name: /unchanged file/ }).first().click();
-      await page.getByLabel(/^File actions.*Bracket\.SLDPRT/).click();
-      const copyPath = page.getByRole('button', { name: /Copy folder path.*Bracket\.SLDPRT/ });
-      await ui.mark(copyPath);
-      await ui.shot('explore-design-alternatives/step-4-copy-folder-path', page.locator('.changes-files:visible'), copyPath);
-      await page.keyboard.press('Escape');
+      await ui.workingFolderButton('explore-design-alternatives/step-4-case-folder-path');
       await page.setViewportSize({ width: 1280, height: 1000 });
       await ui.switchCase('Main');
       await ui.shot('explore-design-alternatives/step-5-main-active', page.locator('.project-context-header'), page.locator('.changes-page .page-heading:visible').first());
@@ -353,7 +369,10 @@ let count = 0;
       await ui.version('V1').click();
       const get = page.getByRole('button', { name: 'Get this version' }).first();
       await ui.mark(get);
+      await page.setViewportSize({ width: 1280, height: 1700 });
+      await page.locator('.history-layout:visible').first().evaluate((layout) => layout.querySelectorAll('*').forEach((node) => { node.scrollTop = 0; }));
       await ui.shot('compare-apply-recover/step-6-get-version', page.locator('.history-layout:visible').first());
+      await page.setViewportSize({ width: 1280, height: 1000 });
       await get.click();
       const getDialog = ui.dialog('Get this version');
       await getDialog.getByRole('button', { name: 'Get this version' }).click(); await ui.idle();
