@@ -246,7 +246,13 @@ test("a focus soon after the last run is postponed to the end of the interval, n
   const { sample, ui } = await openSample();
   const saved = autoRefreshTiming.minIntervalMs;
   autoRefreshTiming.minIntervalMs = 600;
+  // The interval is measured with Date.now(). Freeze it so the result does not depend on how long the
+  // machine takes between the last run and the focus (a loaded machine can take longer than the interval).
+  // Only Date.now is replaced: scan timestamps still come from `new Date()` and keep changing.
+  let clock = Date.now();
+  const now = mock.method(Date, "now", () => clock);
   try {
+    clock += 600; // the scan from opening the project is long enough ago, so this one may run
     await waitForScan(ui);
     const first = scannedAt(ui);
     await sample.main.writeFileText(["Postponed.txt"], "later");
@@ -254,8 +260,10 @@ test("a focus soon after the last run is postponed to the end of the interval, n
     await sleep(200);
     assert.equal(scannedAt(ui), first, "still inside the interval: nothing has run yet");
     assert.equal(ui.queryByText("Postponed.txt"), null);
+    clock += 600;
     await waitFor(() => assert.ok(ui.getByText("Postponed.txt")), { timeout: 3000 });
   } finally {
+    now.mock.restore();
     autoRefreshTiming.minIntervalMs = saved;
   }
 });
