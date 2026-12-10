@@ -43,10 +43,10 @@ test("Google Drive backup is hidden cleanly when client ID is not configured", a
   await expect(page.getByRole("button", { name: /Restore a home from Google Drive/i })).toHaveCount(0);
 
   await setupOpfsPicker(page, "drive-hidden-home");
-  await page.getByRole("button", { name: "Start my Cadtree home" }).click();
+  await page.getByRole("button", { name: "Start my cAdtree home" }).click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   const setup = page.getByRole("dialog", { name: "Complete home setup" });
-  await setup.getByLabel("Cadtree home folder address").fill("D:\\HiddenHome");
+  await setup.getByLabel("cAdtree home folder address").fill("D:\\HiddenHome");
   await setup.getByRole("button", { name: "Complete setup" }).click();
   await expect(page.getByRole("heading", { name: "My workspaces." })).toBeVisible();
   await expect(page.getByRole("button", { name: "Google Drive backup" })).toHaveCount(0);
@@ -82,10 +82,10 @@ for (const width of [1366, 390]) {
 
     // Create a local home, workspace, project, and saved V1 while signed out
     await setupOpfsPicker(page, `drive-src-home-${width}`);
-    await page.getByRole("button", { name: "Start my Cadtree home" }).click();
+    await page.getByRole("button", { name: "Start my cAdtree home" }).click();
     await page.getByRole("button", { name: "Choose folder" }).click();
     const setup = page.getByRole("dialog", { name: "Complete home setup" });
-    await setup.getByLabel("Cadtree home folder address").fill(`D:\\DriveSrc-${width}`);
+    await setup.getByLabel("cAdtree home folder address").fill(`D:\\DriveSrc-${width}`);
     await setup.getByRole("button", { name: "Complete setup" }).click();
     await expect(page.getByRole("heading", { name: "My workspaces." })).toBeVisible();
 
@@ -211,10 +211,10 @@ test("A Save that waits on a running Drive backup says so, then completes", asyn
   });
 
   await setupOpfsPicker(page, "drive-wait-home");
-  await page.getByRole("button", { name: "Start my Cadtree home" }).click();
+  await page.getByRole("button", { name: "Start my cAdtree home" }).click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   const setup = page.getByRole("dialog", { name: "Complete home setup" });
-  await setup.getByLabel("Cadtree home folder address").fill("D:\\DriveWait");
+  await setup.getByLabel("cAdtree home folder address").fill("D:\\DriveWait");
   await setup.getByRole("button", { name: "Complete setup" }).click();
   await page.getByRole("button", { name: "Create workspace" }).click();
   await page.getByLabel("Workspace name").fill("Client Demo");

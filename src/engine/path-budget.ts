@@ -328,7 +328,7 @@ export interface PathBudgetReport {
 
 /** Engine option: the absolute addresses the user told cAdtree about. Both are optional. */
 export interface PathBudgetInput {
-  /** Absolute address of the Cadtree home (used when creating or bringing in a workspace). */
+  /** Absolute address of the cAdtree home (used when creating or bringing in a workspace). */
   homeAddress?: string;
   /** Absolute address of the workspace folder (used for projects and design cases). */
   workspaceAddress?: string;

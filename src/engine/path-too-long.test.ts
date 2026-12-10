@@ -187,7 +187,7 @@ test('message helper words the failure for both platforms and keeps the cause', 
   const win = new PathTooLongError('C:\\a\\b', 300, 247, 'folder', cause);
   assert.equal(
     pathTooLongMessage(win),
-    "Path too long: C:\\a\\b (300 characters; this computer's limit is 247). Shorten the folder or file names along this path, or move your Cadtree home closer to the drive (e.g. C:\\Cadtree).",
+    "Path too long: C:\\a\\b (300 characters; this computer's limit is 247). Shorten the folder or file names along this path, or move your cAdtree home closer to the drive (e.g. C:\\Cadtree).",
   );
   assert.equal(pathTooLongMessage(win), win.message);
   const posix = new PathTooLongError('/a/b', 1100, 1023, 'folder', cause);

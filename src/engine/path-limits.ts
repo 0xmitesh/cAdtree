@@ -47,7 +47,7 @@ export class PathTooLongError extends Error {
   ) {
     super(
       `Path too long: ${fullPath} (${length} characters; this computer's limit is ${maxAllowed}). ` +
-      `Shorten the folder or file names along this path, or move your Cadtree home closer to the drive ` +
+      `Shorten the folder or file names along this path, or move your cAdtree home closer to the drive ` +
       `(e.g. ${addressSeparator(fullPath) === '/' ? '/Users/<you>/Cadtree' : 'C:\\Cadtree'}).`,
       { cause },
     );

@@ -130,7 +130,7 @@ async function identity(
   root: FileSystemDirectoryAdapter,
 ): Promise<HomeIdentity> {
   const value: unknown = JSON.parse(await root.readFileText([IDENTITY]));
-  validate(value, ["homeId", "name", "createdAt"], "Cadtree home");
+  validate(value, ["homeId", "name", "createdAt"], "cAdtree home");
   segment(value.homeId);
   return value as unknown as HomeIdentity;
 }
@@ -153,10 +153,10 @@ export async function createHome(
 ): Promise<HomeState> {
   return withProjectWriterLock("home-initialization", async () => {
     if ((await root.queryPermission("readwrite")) !== "granted")
-      throw new Error("Grant write access to the Cadtree home.");
+      throw new Error("Grant write access to the cAdtree home.");
     if (!isEffectivelyEmpty(await root.listEntries()))
       throw new Error(
-        "Choose an empty dedicated folder, suggested name Cadtree. Use Open Cadtree home for a recognized existing home.",
+        "Choose an empty dedicated folder, suggested name Cadtree. Use Open cAdtree home for a recognized existing home.",
       );
     await writeVerified(
       root,
@@ -363,7 +363,7 @@ export async function openHome(
       );
     }
   if ((await identity(root)).homeId !== home.homeId)
-    throw new Error("The Cadtree home changed during discovery.");
+    throw new Error("The cAdtree home changed during discovery.");
   return { root, identity: home, workspaces };
 }
 /** Read-only map of workspace identity to the child folders whose metadata carries it. */
@@ -392,7 +392,7 @@ export async function resolveHomeWorkspace(
   directory: string,
 ) {
   if ((await identity(root)).homeId !== homeId)
-    throw new Error("The Cadtree home changed. Reconnect it.");
+    throw new Error("The cAdtree home changed. Reconnect it.");
   segment(directory);
   const child = await root.getDirectory([directory], { create: false });
   if ((await root.resolveRelativePath(child))?.join("/") !== directory)
@@ -464,7 +464,7 @@ async function register(
   const first = await identity(root);
   if (options.expectedHomeId && first.homeId !== options.expectedHomeId)
     throw new Error(
-      "The Cadtree home changed. Reopen the intended home before writing.",
+      "The cAdtree home changed. Reopen the intended home before writing.",
     );
   if (!name.trim()) throw new Error("Workspace name is required.");
   options.onProgress?.({
@@ -480,7 +480,7 @@ async function register(
       source,
       root,
       "Existing workspace",
-      "Cadtree home",
+      "cAdtree home",
     );
   return withProjectWriterLock(`home:${first.homeId}`, async () => {
     const home = await openHome(root);

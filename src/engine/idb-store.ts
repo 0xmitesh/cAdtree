@@ -139,6 +139,8 @@ export interface KnownHome extends RememberedHome {
   key: string;
   /** This folder's own address, kept apart from other copies of the same home. */
   address?: string;
+  /** Local timestamp (ms) when starred for quick access on the welcome page. */
+  starredAt?: number;
 }
 const HOMES = "homes";
 /** The key given to the single home remembered before there was a list. */
@@ -218,7 +220,7 @@ const inTurn = <T>(task: () => Promise<T>): Promise<T> => withProjectWriterLock(
 export async function rememberHome(binding: RememberedHome): Promise<void> {
   if (!isIndexedDbAvailable())
     throw new Error(
-      "Browser convenience storage is unavailable. Select the Cadtree home again after reopening.",
+      "Browser convenience storage is unavailable. Select the cAdtree home again after reopening.",
     );
   return inTurn(async () => {
     const known = await findRememberedHome(binding.rootHandle);
@@ -230,8 +232,14 @@ export async function rememberHome(binding: RememberedHome): Promise<void> {
       (homes) =>
         homes.some((home) => home.key === key)
           ? homes.map((home) =>
-              // An address saved meanwhile is the newer one.
-              home.key === key ? (home.address ? { ...entry, address: home.address } : entry) : home,
+              // An address saved meanwhile is the newer one; keep any local star.
+              home.key === key
+                ? {
+                    ...entry,
+                    ...(home.address ? { address: home.address } : {}),
+                    ...(home.starredAt !== undefined ? { starredAt: home.starredAt } : {}),
+                  }
+                : home,
             )
           : [...homes, entry],
       binding,
@@ -257,7 +265,24 @@ export async function forgetHome(key: string): Promise<void> {
     );
   });
 }
-const withoutListFields = ({ key: _key, address: _address, ...binding }: KnownHome): RememberedHome => binding;
+/** Stars or unstars one remembered home locally in this browser. */
+export async function setHomeStarred(key: string, starred: boolean): Promise<void> {
+  if (!isIndexedDbAvailable())
+    throw new Error("Browser convenience storage is unavailable. Stars cannot be saved here.");
+  return inTurn(async () => {
+    const homes = await listRememberedHomes();
+    if (!homes.some((home) => home.key === key)) return;
+    await updateHomes((current) =>
+      current.map((home) => {
+        if (home.key !== key) return home;
+        if (starred) return { ...home, starredAt: home.starredAt ?? Date.now() };
+        const { starredAt: _starredAt, ...rest } = home;
+        return rest;
+      }),
+    );
+  });
+}
+const withoutListFields = ({ key: _key, address: _address, starredAt: _starredAt, ...binding }: KnownHome): RememberedHome => binding;
 async function readPref<T>(key: string): Promise<T | null> {
   if (!isIndexedDbAvailable()) return null;
   const db = await openDatabase();

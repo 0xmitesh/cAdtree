@@ -23,7 +23,7 @@ const TUTORIAL_CARDS: TutorialCard[] = [
   {
     id: "start-with-cadtree",
     title: START_TUTORIAL.title,
-    description: "Set up Cadtree Home, create a workspace and create your first project.",
+    description: "Set up cAdtree home, create a workspace and create your first project.",
     preview: "home",
     category: "primary",
     status: "available",
@@ -71,7 +71,7 @@ const TUTORIAL_CARDS: TutorialCard[] = [
 function TutorialPreview({ kind }: { kind: Preview }) {
   if (kind === "home" || kind === "existing") {
     const nodes = kind === "home"
-      ? ["Cadtree Home", "Workspace", "Project"]
+      ? ["cAdtree home", "Workspace", "Project"]
       : ["Existing workspace", "Project folder"];
     return (
       <div className="learn-folder-preview">

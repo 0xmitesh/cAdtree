@@ -7,13 +7,13 @@ import { normalizeFolderPath } from "../utils/folder-path";
 test("Tutorial 1 has six steps with distinct home creation and path-copy instructions", () => {
   const steps = START_TUTORIAL.steps;
   assert.equal(START_TUTORIAL.id, "start-with-cadtree");
-  assert.deepEqual(steps.map(s => s.title), ["Create or open your Cadtree Home", "Paste the home path", "Create a workspace", "Create a project", "Copy the Main folder path now", "Ready to work"]);
+  assert.deepEqual(steps.map(s => s.title), ["Create or open your cAdtree home", "Paste the home path", "Create a workspace", "Create a project", "Copy the Main folder path now", "Ready to work"]);
   assert.deepEqual(steps.map(s => s.visuals?.length ?? 0), [3, 1, 2, 2, 1, 0]);
   assert.deepEqual(steps[0].visuals?.map(v => v.kind), ["cadtree", "os", "os"]);
   assert.match(steps[0].requirement!, /only in desktop browsers like Chrome and Edge/);
   // The home path is copied at step 1, before the folder is selected, for new and existing homes.
   assert.match(steps[0].summary, /copy the folder's path in the window that opens, before you select the folder/);
-  assert.match(steps[0].points.join(" "), /Start my Cadtree home.*Open my Cadtree home.*Click Choose folder to open it.*create or select the folder.*Right-click the folder and copy its path\. Windows: Copy as path, or Ctrl\+Shift\+C\..*Then select the folder\. Paste the address when cAdtree asks/);
+  assert.match(steps[0].points.join(" "), /Start my cAdtree home.*Open my cAdtree home.*Click Choose folder to open it.*create or select the folder.*Right-click the folder and copy its path\. Windows: Copy as path, or Ctrl\+Shift\+C\..*Then select the folder\. Paste the address when cAdtree asks/);
   assert.doesNotMatch(steps[0].points.join(" "), /File Explorer|Finder/);
   assert.match(steps[0].visuals![1].caption, /^2\. In that window, right-click the folder and choose Copy as path/);
   assert.match(steps[1].summary, /paste the path you copied/);

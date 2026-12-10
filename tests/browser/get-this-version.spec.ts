@@ -25,7 +25,7 @@ test("actual App: Get this version puts one older file into the working folder a
   await fixtureCall(page, fixture, "cleanFixtureMain");
   await page.reload();
   await page.getByRole("button", { name: /Return to Synthetic application preview/ }).click();
-  await page.getByRole("textbox", { name: "Cadtree home folder address" }).fill("D:\\Synthetic application");
+  await page.getByRole("textbox", { name: "cAdtree home folder address" }).fill("D:\\Synthetic application");
   await page.getByRole("button", { name: "Complete setup", exact: true }).click();
   const tree = page.getByRole("tree", { name: "Workspace explorer" });
   await tree.getByRole("treeitem", { name: "Application preview review", exact: true }).click();

@@ -24,7 +24,7 @@ import { FolderAccessError, isFolderAccessError, isPermissionDomError } from '..
 export { FolderAccessError, isFolderAccessError };
 
 export function folderPermissionError(error: unknown): unknown {
-  if (isPermissionDomError(error)) return new FolderAccessError('Folder access was denied or revoked. Allow local folder access in your browser site settings, then reconnect the Cadtree home or choose the folder again.', { cause: error });
+  if (isPermissionDomError(error)) return new FolderAccessError('Folder access was denied or revoked. Allow local folder access in your browser site settings, then reconnect the cAdtree home or choose the folder again.', { cause: error });
   return error;
 }
 

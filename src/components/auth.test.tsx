@@ -73,7 +73,7 @@ test("signing in as another account while the workspace import picker is open ch
   Object.assign(window, { showDirectoryPicker: async () => nativeDirectory(home) });
   const auth = createTestAuthController({ ready: true, user: DEFAULT_TEST_USER });
   const ui = render(<App auth={auth.adapter} />);
-  fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Open my cAdtree home" }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, "D:\\Account A home");
   await waitFor(() => assert.equal(ui.container.querySelector("main")?.getAttribute("aria-busy"), "false"));
@@ -188,7 +188,7 @@ test("a signed-out visitor creates a home, a workspace and a project with no sig
   const ui = render(<App auth={auth.adapter} />);
   const noSignInDialog = () => assert.equal(ui.queryByRole("dialog", { name: "Account" }), null);
 
-  fireEvent.click(ui.getByRole("button", { name: "Start my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Start my cAdtree home" }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, "D:\\Cadtree");
   await waitFor(() => assert.ok(ui.getByRole("heading", { name: "My workspaces." })));
@@ -241,7 +241,7 @@ test("the app is usable while the sign-in service never answers", async () => {
     signOut: async () => {},
   };
   const ui = render(<App auth={silent} />);
-  fireEvent.click(ui.getByRole("button", { name: "Start my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Start my cAdtree home" }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, "D:\\Cadtree");
   await waitFor(() => assert.ok(ui.getByRole("heading", { name: "My workspaces." })));
@@ -266,7 +266,7 @@ test("a signed-out visitor creates a home with no sign-in dialog; the Account si
   const auth = createTestAuthController({ ready: true, user: null });
   const ui = render(<App auth={auth.adapter} />);
 
-  fireEvent.click(ui.getByRole("button", { name: "Start my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Start my cAdtree home" }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await waitFor(() =>
     assert.ok(ui.getByRole("dialog", { name: "Complete home setup" })),
@@ -388,7 +388,7 @@ async function saveRevisionOffline(user: AccountUser | null) {
   const auth = createTestAuthController({ ready: true, user });
   const ui = render(<App auth={auth.adapter} />);
 
-  fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Open my cAdtree home" }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, "D:\\Cadtree");
   await waitFor(() =>
@@ -450,7 +450,7 @@ async function saveRevisionOffline(user: AccountUser | null) {
     (ui.getByRole("button", { name: "History" }) as HTMLButtonElement).disabled,
     false,
   );
-  assert.equal(ui.queryByRole("button", { name: "Start my Cadtree home" }), null);
+  assert.equal(ui.queryByRole("button", { name: "Start my cAdtree home" }), null);
   assert.equal(ui.queryByRole("dialog", { name: "Account" }), null);
 
   // Reopen the actual managed vault and verify the completed save.
@@ -482,7 +482,7 @@ test("signing out and signing in as another account keeps the open home, its wor
   });
   const ui = render(<App auth={auth.adapter} />);
 
-  fireEvent.click(ui.getByRole("button", { name: "Open my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Open my cAdtree home" }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, "D:\\AliceSecretPath\\Cadtree");
   await waitFor(() =>

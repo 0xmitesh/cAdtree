@@ -17,7 +17,7 @@ test("actual App: file history follows parents across cases, retains deleted pat
     .getByRole("button", { name: /Return to Synthetic file history/ })
     .click();
   await page
-    .getByRole("textbox", { name: "Cadtree home folder address" })
+    .getByRole("textbox", { name: "cAdtree home folder address" })
     .fill("D:\\Synthetic");
   await page
     .getByRole("button", { name: "Complete setup", exact: true })

@@ -428,7 +428,7 @@ export function buildHomeReadme(input: HomeReadmeInput): string {
       'interpret them.',
   );
   doc.line().para(
-    `This folder is the Cadtree home "${oneLine(input.homeName)}". It holds everything cAdtree knows about your ` +
+    `This folder is the cAdtree home "${oneLine(input.homeName)}". It holds everything cAdtree knows about your ` +
       'projects. You do not need cAdtree, an account or an internet connection to read this file or to get your files back.',
   );
 
@@ -446,11 +446,11 @@ export function buildHomeReadme(input: HomeReadmeInput): string {
       'Read section 7 first: it lists what must never be changed.',
   );
 
-  doc.heading('3. Folder layout of a Cadtree home');
+  doc.heading('3. Folder layout of a cAdtree home');
   doc.para('Open _INDEX cAdtree.txt (next to this file) to find your workspaces and projects and their folders.');
   doc.line();
   const tree: [string, string][] = [
-    ['<home>/', 'this folder, a Cadtree home'],
+    ['<home>/', 'this folder, a cAdtree home'],
     ['  _README cAdtree.txt', 'this file'],
     ['  _INDEX cAdtree.txt', 'your workspaces and projects, and where they are'],
     ['  .cadtree-home.json', "the home's identity record (leave alone)"],
@@ -570,7 +570,7 @@ export function buildHomeReadme(input: HomeReadmeInput): string {
 
   doc.heading('8. Short tutorials (when cAdtree is available)');
   doc.para(
-    'Open cAdtree in Google Chrome or Microsoft Edge and open your Cadtree home, then the workspace and the project. ' +
+    'Open cAdtree in Google Chrome or Microsoft Edge and open your cAdtree home, then the workspace and the project. ' +
       'Button names are shown as they appear on screen.',
   );
   steps(doc, 'Save a version', [

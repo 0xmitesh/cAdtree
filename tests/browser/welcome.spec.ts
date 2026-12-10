@@ -26,15 +26,18 @@ for (const width of [1366, 390]) {
       }),
     ).toHaveCount(0);
     const start = page.getByRole("button", {
-      name: "Start my Cadtree home",
+      name: "Start my cAdtree home",
       exact: true,
     });
     const open = page.getByRole("button", {
-      name: "Open my Cadtree home",
+      name: "Open my cAdtree home",
       exact: true,
     });
     await expect(start).toBeEnabled();
     await expect(open).toBeEnabled();
+    // Someone with no homes sees a clear open-or-create choice, not returning-user copy or an unused section.
+    await expect(page.getByRole("region", { name: "Starred homes" })).toHaveCount(0);
+    await expect(page.getByText("Pick up where you left off")).toHaveCount(0);
     // The rail caption is hidden on narrow screens on purpose (index.css).
     if (width >= 1000)
       await expect(
@@ -160,7 +163,7 @@ for (const width of [1366, 390]) {
     await page.getByRole("button", { name: "Choose folder", exact: true }).click();
     await setup
       .getByRole("textbox", {
-        name: "Cadtree home folder address",
+        name: "cAdtree home folder address",
         exact: true,
       })
       .fill("D:\\Cadtree");
@@ -218,8 +221,8 @@ for (const width of [1366, 390]) {
     await expect(returning).toHaveAttribute("title", rootName);
     const firstChapter = await page.locator(".welcome-new").boundingBox();
     const welcomeHome = await page.locator(".welcome-return").boundingBox();
-    expect(width > 600 ? firstChapter!.x : firstChapter!.y).toBeLessThan(
-      width > 600 ? welcomeHome!.x : welcomeHome!.y,
+    expect(width > 900 ? welcomeHome!.x : welcomeHome!.y).toBeLessThan(
+      width > 900 ? firstChapter!.x : firstChapter!.y,
     );
     await expect(page.getByText("Home options", { exact: true })).toHaveCount(
       0,

@@ -49,7 +49,7 @@ export function pathBudgetBlockSentence(block: PathBudgetBlock): string {
   return (
     `This location would need a ${block.requiredLength}-character path; the limit is ${BLOCK_PATH_CHARS}. ` +
     `Shorten the ${SHORTEN_LABEL[block.shorten]} name by ${block.excess} ${block.excess === 1 ? "character" : "characters"}, ` +
-    `or move your Cadtree home closer to the drive (e.g. ${example}).` +
+    `or move your cAdtree home closer to the drive (e.g. ${example}).` +
     (posix ? " Windows can't open longer paths." : "")
   );
 }
@@ -59,7 +59,7 @@ export function pathBudgetBlockMessage(block: PathBudgetBlock): string {
   return [
     pathBudgetBlockSentence(block),
     block.worstPath,
-    "If your Cadtree home has moved, update its address in Home options.",
+    "If your cAdtree home has moved, update its address in Home options.",
   ].join("\n");
 }
 
@@ -74,7 +74,7 @@ export function presentPathBudgetError(error: unknown): unknown {
 export function pathTooLongMessage(error: Pick<PathTooLongError, "fullPath" | "length" | "maxAllowed">): string {
   return (
     `Path too long: ${error.fullPath} (${error.length} characters; this computer's limit is ${error.maxAllowed}). ` +
-    `Shorten the folder or file names along this path, or move your Cadtree home closer to the drive (e.g. ${shortHomeExample(error.fullPath)}).`
+    `Shorten the folder or file names along this path, or move your cAdtree home closer to the drive (e.g. ${shortHomeExample(error.fullPath)}).`
   );
 }
 

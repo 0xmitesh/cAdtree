@@ -116,7 +116,7 @@ export function FolderAddressDialog({
         <fieldset disabled={busy}>
           <label className="field folder-path-field">
             <span id={`${id}-label`}>
-              {home ? "Cadtree home folder address" : "Workspace folder path"}
+              {home ? "cAdtree home folder address" : "Workspace folder path"}
             </span>
             <input
               ref={inputRef}

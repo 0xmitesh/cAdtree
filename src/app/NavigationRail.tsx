@@ -124,17 +124,6 @@ export function NavigationRail({
             <span>Browse folders</span>
           </button>
         ) : null}
-        <button
-          type="button"
-          aria-label="Learn cAdtree"
-          aria-haspopup="dialog"
-          title="Learn cAdtree"
-          disabled={busy}
-          onClick={onLearn}
-        >
-          <GraduationCap size={18} />
-          <span>Learn cAdtree</span>
-        </button>
         <div className="desktop-workspace-tree">
           <WorkspaceTree {...treeProps} />
         </div>
@@ -200,6 +189,18 @@ export function NavigationRail({
           </span>
         </button>
       )}
+      <button
+        type="button"
+        className="rail-learn"
+        aria-label="Learn cAdtree"
+        aria-haspopup="dialog"
+        title="Learn cAdtree"
+        disabled={busy}
+        onClick={onLearn}
+      >
+        <GraduationCap size={18} />
+        <span>Learn cAdtree</span>
+      </button>
       <div className="rail-bottom">
         <HardDrive size={17} />
         <div>

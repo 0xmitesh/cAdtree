@@ -387,7 +387,7 @@ export function useDriveBackup({
       }
       if (!isEffectivelyEmpty(await adapter.listEntries())) {
         throw new Error(
-          `Folder "${adapter.name}" is not empty. Choose a new empty folder for the restored Cadtree home.`,
+          `Folder "${adapter.name}" is not empty. Choose a new empty folder for the restored cAdtree home.`,
         );
       }
       setRestoreFolder(adapter);
@@ -459,7 +459,7 @@ export function useDriveBackup({
         await rememberHome(binding);
       } catch {
         notice =
-          "This browser could not save the restored home in your remembered list. Use \"Open my Cadtree home\" if needed later.";
+          "This browser could not save the restored home in your remembered list. Use \"Open my cAdtree home\" if needed later.";
       }
 
       if (!mountedRef.current) return;

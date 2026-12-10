@@ -20,7 +20,7 @@ for (const address of ['/Users/you/Documents/Cadtree', '/home/you/工程/Cadtree
   const folder = new InMemoryFileSystemAdapter('Cadtree');
   Object.assign(window, { showDirectoryPicker: async () => nativeDirectory(folder) });
   let ui = render(<App />);
-  fireEvent.click(ui.getByRole('button', { name: 'Start my Cadtree home' }));
+  fireEvent.click(ui.getByRole('button', { name: 'Start my cAdtree home' }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await waitFor(() => assert.ok(ui.getByRole('dialog')));
   assert.ok(ui.getByText(/cannot compare it with the selected folder/));
@@ -47,10 +47,10 @@ test('a relocated copy of the same home requires a new address instead of reusin
   await copyVerifiedTree(original, relocated);
   Object.assign(window, { showDirectoryPicker: async () => nativeDirectory(relocated) });
   const ui = render(<App />);
-  fireEvent.click(ui.getByRole('button', { name: 'Open my Cadtree home' }));
+  fireEvent.click(ui.getByRole('button', { name: 'Open my cAdtree home' }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await waitFor(() => assert.ok(ui.getByRole('dialog', { name: 'Complete home setup' })));
-  assert.equal((ui.getByRole('textbox', { name: 'Cadtree home folder address' }) as HTMLInputElement).value, '');
+  assert.equal((ui.getByRole('textbox', { name: 'cAdtree home folder address' }) as HTMLInputElement).value, '');
   await completeHomeAddress(ui, '/home/you/Relocated');
   await ready(ui);
   assert.equal(await getWorkspacePath(home.identity.homeId, nativeDirectory(relocated)), '/home/you/Relocated');
@@ -60,7 +60,7 @@ test('a relocated copy of the same home requires a new address instead of reusin
 test('unsupported browsers and insecure contexts stop setup with actionable guidance before any picker or disk access', async () => {
   Object.assign(window, { showDirectoryPicker: undefined });
   let ui = render(<App />);
-  fireEvent.click(ui.getByRole('button', { name: 'Start my Cadtree home' }));
+  fireEvent.click(ui.getByRole('button', { name: 'Start my cAdtree home' }));
   await waitFor(() => assert.match(ui.getByRole('alert').textContent!, /desktop Chrome or Edge.*Windows, macOS or Linux.*Safari and Firefox/));
   assert.equal(ui.queryByRole('dialog'), null);
   cleanup();
@@ -68,7 +68,7 @@ test('unsupported browsers and insecure contexts stop setup with actionable guid
   Object.assign(window, { showDirectoryPicker: async () => { picks++; throw new Error('Must not pick'); } });
   Object.defineProperty(window, 'isSecureContext', { configurable: true, value: false });
   ui = render(<App />);
-  fireEvent.click(ui.getByRole('button', { name: 'Open my Cadtree home' }));
+  fireEvent.click(ui.getByRole('button', { name: 'Open my cAdtree home' }));
   await waitFor(() => assert.match(ui.getByRole('alert').textContent!, /HTTPS or localhost/));
   assert.equal(picks, 0);
 });

@@ -97,7 +97,7 @@ export function AppDialogs({
           <p>
             {pendingHome.create
               ? "Use a dedicated empty folder, for example a new folder named Cadtree."
-              : "Choose your existing Cadtree home folder."}
+              : "Choose your existing cAdtree home folder."}
           </p>
         </ChooseFolderPrompt>
       ) : pendingHome ? (
@@ -114,7 +114,7 @@ export function AppDialogs({
         <FolderAddressDialog
           home
           folderName={home.root.name}
-          title="Add your Cadtree home address"
+          title="Add your cAdtree home address"
           intro="cAdtree needs the full address to keep paths within Windows' limit; the browser can't read it."
           onSave={onSaveHomeAddressFromPrompt}
           onCancel={() => {

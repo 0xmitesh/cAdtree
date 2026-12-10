@@ -41,7 +41,7 @@ for (const width of [1366, 390])
       .getByRole("button", { name: /Return to Synthetic application preview/ })
       .click();
     await page
-      .getByRole("textbox", { name: "Cadtree home folder address" })
+      .getByRole("textbox", { name: "cAdtree home folder address" })
       .fill("D:\\Synthetic lifecycle");
     await page
       .getByRole("button", { name: "Complete setup", exact: true })

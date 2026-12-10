@@ -45,7 +45,8 @@ test("Project Learn preserves the working case, inspected version, scan and all 
   let picks = 0;
   Object.assign(window, { showDirectoryPicker: async () => { picks++; throw Error("Learn must not reconnect folders"); } });
   const user = userEvent.setup({ document });
-  const trigger = nav.getByRole("button", { name: "Learn cAdtree" });
+  const rail = within(ui.container.querySelector(".navigation-rail") as HTMLElement);
+  const trigger = rail.getByRole("button", { name: "Learn cAdtree" });
   trigger.focus(); await user.keyboard("{Enter}");
   const chooser = within(ui.getByRole("dialog", { name: "Learn cAdtree" }));
   assert.equal(chooser.getAllByRole("article").length, 5);
@@ -98,12 +99,18 @@ test("Sidebar Learn cAdtree is visible and opens tutorials before any workspace 
   const ui = render(<App />);
   const nav = within(ui.getByRole("navigation", { name: "Primary navigation" }));
 
-  // Available on the Welcome screen.
-  const trigger = nav.getByRole("button", { name: "Learn cAdtree" });
+  const rail = within(ui.container.querySelector(".navigation-rail") as HTMLElement);
+
+  // Available on the Welcome screen, below Primary navigation and above Local by design.
+  const trigger = rail.getByRole("button", { name: "Learn cAdtree" });
   assert.ok(trigger);
+  const navEl = ui.getByRole("navigation", { name: "Primary navigation" });
+  const localBadge = rail.getByText("Local by design");
+  assert.ok(navEl.compareDocumentPosition(trigger) & window.Node.DOCUMENT_POSITION_FOLLOWING);
+  assert.ok(trigger.compareDocumentPosition(localBadge) & window.Node.DOCUMENT_POSITION_FOLLOWING);
 
   // Available right after creating a new home before any workspace or project exists.
-  fireEvent.click(ui.getByRole("button", { name: "Start my Cadtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Start my cAdtree home" }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await completeHomeAddress(ui, "D:\\Cadtree");
   await waitFor(() => assert.ok(ui.getByRole("heading", { name: "My workspaces." })));

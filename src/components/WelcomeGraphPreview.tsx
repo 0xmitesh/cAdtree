@@ -1,52 +1,43 @@
-import { useId } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { FolderOpen, GitBranch } from "lucide-react";
 import type { CSSProperties } from "react";
 
 const main = "#087f80",
   alternative = "#7060b8";
+/** Laid out left to right. The SVG is drawn at its real size (viewBox 1000 wide, scaled by at most ~1.2). */
 const milestones = [
-  {
-    code: "V1",
-    x: 56,
-    y: 54,
-    branch: "Main",
-    title: "The first idea",
-    note: "A starting point worth keeping",
-    color: main,
-  },
-  {
-    code: "V2",
-    x: 56,
-    y: 154,
-    branch: "Main",
-    title: "A better fit",
-    note: "The change, and the reason behind it",
-    color: main,
-  },
-  {
-    code: "V3",
-    x: 132,
-    y: 252,
-    branch: "Design case",
-    title: "A different direction",
-    note: "",
-    color: alternative,
-  },
-  {
-    code: "V4",
-    x: 56,
-    y: 354,
-    branch: "Main",
-    title: "Your next breakthrough",
-    note: "Room to explore. A way back.",
-    color: main,
-  },
+  { code: "V1", x: 110, y: 60, branch: "Main", title: "The first idea", note: "A starting point worth keeping", color: main, below: true },
+  { code: "V2", x: 340, y: 60, branch: "Main", title: "A better fit", note: "The change, and the reason behind it", color: main, below: true },
+  { code: "V3", x: 560, y: 170, branch: "Design case", title: "A different direction", note: "", color: alternative, below: false },
+  { code: "V4", x: 860, y: 60, branch: "Main", title: "Your next breakthrough", note: "Room to explore. A way back.", color: main, below: true },
 ];
+
+const MIN_TEXT_PX = 10.6;
+const SMALLEST_TEXT = 11;
+/** Above this growth the one-line notes no longer fit between milestones, so they are left out. */
+const COMPACT_GROWTH = 1.15;
 
 /** Static artwork using the History graph's canvas, legends and visual grammar.
  * These labels are not manifests, saved records or interactive revision controls. */
 export function WelcomeGraphPreview() {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const plotRef = useRef<HTMLDivElement>(null);
+  // Text grows in drawing units as the drawing shrinks, so labels never render below MIN_TEXT_PX.
+  const [growth, setGrowth] = useState(1);
+  useLayoutEffect(() => {
+    const plot = plotRef.current;
+    if (!plot) return;
+    const measure = () => {
+      const width = plot.querySelector("svg")?.getBoundingClientRect().width ?? 0;
+      if (width <= 0) return;
+      setGrowth(Math.max(1, Math.round((MIN_TEXT_PX / (SMALLEST_TEXT * (width / 1000))) * 100) / 100));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(plot);
+    return () => observer.disconnect();
+  }, []);
   return (
     <div
       className="history-canvas welcome-graph-preview"
@@ -75,8 +66,13 @@ export function WelcomeGraphPreview() {
           ))}
         </div>
       </div>
-      <div className="graph-viewport welcome-preview-plot">
-        <svg viewBox="0 0 440 430" aria-hidden="true">
+      <div ref={plotRef} className="graph-viewport welcome-preview-plot">
+        <svg
+          viewBox="0 0 1000 215"
+          aria-hidden="true"
+          data-compact={growth > COMPACT_GROWTH ? "true" : undefined}
+          style={{ "--welcome-growth": growth } as CSSProperties}
+        >
           <defs>
             {[main, alternative].map((color, index) => (
               <marker
@@ -95,31 +91,15 @@ export function WelcomeGraphPreview() {
             ))}
           </defs>
           <g fill="none" strokeWidth="2.25" opacity="0.7">
+            <path d="M132 60 H314" stroke={main} markerEnd={`url(#${id}-parent-0)`} />
+            <path d="M362 60 H836" stroke={main} markerEnd={`url(#${id}-parent-0)`} />
             <path
-              d="M56 130 V84"
-              stroke={main}
-              markerEnd={`url(#${id}-parent-0)`}
-            />
-            <path
-              d="M56 330 V184"
-              stroke={main}
-              markerEnd={`url(#${id}-parent-0)`}
-            />
-            <path
-              d="M132 228 V218 C132 196 56 202 56 184"
+              d="M360 68 C 500 74 560 90 560 146"
               stroke={alternative}
               markerEnd={`url(#${id}-parent-1)`}
             />
           </g>
-          <rect
-            x="172"
-            y="321"
-            width="250"
-            height="76"
-            rx="7"
-            fill="#e8f3ec"
-            stroke="#d2e6d9"
-          />
+          <rect x="734" y="92" width="252" height="70" rx="7" fill="#e8f3ec" stroke="#d2e6d9" />
           {milestones.map((node) => (
             <g key={node.code}>
               {node.code === "V4" ? (
@@ -150,55 +130,30 @@ export function WelcomeGraphPreview() {
               >
                 {node.code}
               </text>
-              <text x="184" y={node.y - 18} className="welcome-preview-branch">
-                {node.branch}
-              </text>
-              <text x="184" y={node.y + 3} className="welcome-preview-title">
-                {node.title}
-              </text>
-              <text x="184" y={node.y + 24} className="welcome-preview-caption">
-                {node.note}
-              </text>
+              {node.below ? (
+                <>
+                  <text x={node.x} y={node.y + 54} textAnchor="middle" className="welcome-preview-branch">
+                    {node.branch}
+                  </text>
+                  <text x={node.x} y={node.y + 74} textAnchor="middle" className="welcome-preview-title">
+                    {node.title}
+                  </text>
+                  <text x={node.x} y={node.y + 94} textAnchor="middle" className="welcome-preview-caption">
+                    {node.note}
+                  </text>
+                </>
+              ) : (
+                <>
+                  <text x={node.x + 34} y={node.y - 8} className="welcome-preview-branch">
+                    {node.branch}
+                  </text>
+                  <text x={node.x + 34} y={node.y + 12} className="welcome-preview-title">
+                    {node.title}
+                  </text>
+                </>
+              )}
             </g>
           ))}
-          <g fill={main}>
-            <rect
-              x="27"
-              y="391"
-              width="58"
-              height="22"
-              rx="4"
-              fill="#fcfdfb"
-              stroke={main}
-            />
-            <text
-              x="56"
-              y="406"
-              textAnchor="middle"
-              className="welcome-preview-chip"
-            >
-              Main
-            </text>
-          </g>
-          <g fill={alternative}>
-            <rect
-              x="92"
-              y="290"
-              width="98"
-              height="22"
-              rx="4"
-              fill="#fcfdfb"
-              stroke={alternative}
-            />
-            <text
-              x="141"
-              y="305"
-              textAnchor="middle"
-              className="welcome-preview-chip"
-            >
-              Design case
-            </text>
-          </g>
         </svg>
       </div>
       <div className="welcome-preview-foot">

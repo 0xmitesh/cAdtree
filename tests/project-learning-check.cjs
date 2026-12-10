@@ -31,9 +31,9 @@ async function start(){const s=await compareApplyRecoverSample();const caseBytes
     for(const viewport of [{width:1366,height:900},{width:1100,height:1244},{width:390,height:844}]){
       const page=await browser.newPage({viewport});const errors=[];page.on('pageerror',e=>errors.push(e.message));
       await page.goto(pathToFileURL(html).href);
-      await page.getByRole('button',{name:'Open my Cadtree home',exact:true}).click();
+      await page.getByRole('button',{name:'Open my cAdtree home',exact:true}).click();
       await page.getByRole("button", { name: "Choose folder" }).click();
-      await page.getByRole('textbox',{name:'Cadtree home folder address'}).fill('D:\\Cadtree');
+      await page.getByRole('textbox',{name:'cAdtree home folder address'}).fill('D:\\Cadtree');
       await page.getByRole('button',{name:'Complete setup',exact:true}).click();
       await page.getByRole('button',{name:'Open workspace',exact:true}).click();
       await page.getByRole('button',{name:'Open project',exact:true}).click();
@@ -86,7 +86,7 @@ async function start(){const s=await compareApplyRecoverSample();const caseBytes
       const createCase=page.getByRole('dialog',{name:'Create design case',exact:true});
       assert.equal(await createCase.getByRole('textbox',{name:'Case name',exact:true}).count(),1);
       await createCase.getByRole('button',{name:'Cancel',exact:true}).click();
-      const learn=nav.getByRole('button',{name:'Learn cAdtree',exact:true});await learn.focus();await learn.press('Enter');
+      const learn=page.getByRole('complementary').getByRole('button',{name:'Learn cAdtree',exact:true});await learn.focus();await learn.press('Enter');
       const chooser=page.getByRole('dialog',{name:'Learn cAdtree',exact:true});assert.equal(await chooser.getByRole('article').count(),5);
       await page.screenshot({path:path.join(artifacts,`chooser-${viewport.width}.png`)});
       assert.equal(await chooser.evaluate(e=>e.scrollWidth>e.clientWidth),false);

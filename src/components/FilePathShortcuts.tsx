@@ -118,7 +118,7 @@ export function FilePathShortcutsProvider({
     if (request.kind === "home") {
       if (!home || !workspaceId)
         throw new Error(
-          "Cadtree home path unavailable. Open a Cadtree home first.",
+          "cAdtree home path unavailable. Open a cAdtree home first.",
         );
     } else {
       location = await request.resolve();
@@ -236,7 +236,7 @@ export function FilePathShortcutsProvider({
           submitLabel={pending ? "Save and copy" : "Save"}
           note={
             home && !pending && input
-              ? "Is this still where your Cadtree home is? Update it if you moved the folder."
+              ? "Is this still where your cAdtree home is? Update it if you moved the folder."
               : undefined
           }
           onCancel={() => {
@@ -336,7 +336,7 @@ function ManualCopyModal({
   );
 }
 
-/** Generic path-copy control for a Cadtree home or folder (prompts for home address if unknown). */
+/** Generic path-copy control for a cAdtree home or folder (prompts for home address if unknown). */
 export function CopyPathButton({
   target = "folder",
   resolve,

@@ -31,13 +31,26 @@ test("sidebar tutorial entry, home copy-path, and Main working folder copy-path 
   });
 
   const nav = page.getByRole("navigation", { name: "Primary navigation" });
-  const learnButton = nav.getByRole("button", { name: "Learn cAdtree", exact: true });
+  const rail = page.getByRole("complementary");
+  const learnButton = rail.getByRole("button", { name: "Learn cAdtree", exact: true });
 
-  // Visible on welcome screen too.
+  // Visible on welcome screen too, right below Account and above Local by design.
   await expect(learnButton).toBeVisible();
+  const orderCheck = await page.evaluate(() => {
+    const account = document.querySelector(".rail-account")?.getBoundingClientRect();
+    const learn = document.querySelector(".rail-learn")?.getBoundingClientRect();
+    const bottom = document.querySelector(".rail-bottom")?.getBoundingClientRect();
+    return Boolean(
+      learn &&
+      bottom &&
+      (!account || account.bottom <= learn.top + 0.5) &&
+      learn.bottom <= bottom.top + 0.5,
+    );
+  });
+  expect(orderCheck).toBe(true);
 
   // Before the folder window opens, say how to copy the path while it is open.
-  await page.getByRole("button", { name: "Start my Cadtree home", exact: true }).click();
+  await page.getByRole("button", { name: "Start my cAdtree home", exact: true }).click();
   const chooseDialog = page.getByRole("dialog", { name: "Choose your new home folder", exact: true });
   await expect(chooseDialog.getByRole("listitem")).toHaveCount(3);
   await expect(chooseDialog).toContainText("Copy as path, or press Ctrl+Shift+C");
@@ -51,7 +64,7 @@ test("sidebar tutorial entry, home copy-path, and Main working folder copy-path 
   await expect(helpDisclosure).toHaveAttribute("open", "");
   await expect(setupDialog.getByText(/Copy as path, or press Ctrl\+Shift\+C/)).toBeVisible();
 
-  await page.getByRole("textbox", { name: "Cadtree home folder address" }).fill("D:\\Cadtree");
+  await page.getByRole("textbox", { name: "cAdtree home folder address" }).fill("D:\\Cadtree");
   await page.getByRole("button", { name: "Complete setup", exact: true }).click();
 
   await expect(page.getByRole("heading", { name: "My workspaces.", exact: true })).toBeVisible();
@@ -250,7 +263,7 @@ test("short windows: home setup actions stay reachable and a new project's Main 
     });
     Object.assign(window, { showDirectoryPicker: async () => home });
   });
-  await page.getByRole("button", { name: "Start my Cadtree home", exact: true }).click();
+  await page.getByRole("button", { name: "Start my cAdtree home", exact: true }).click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   const complete = page.getByRole("button", { name: "Complete setup", exact: true });
   // The expanded address help makes the dialog scroll; its actions must not need scrolling.
@@ -258,7 +271,7 @@ test("short windows: home setup actions stay reachable and a new project's Main 
   await page.setViewportSize({ width: 1366, height: 560 });
   await expect(complete).toBeInViewport({ ratio: 1 });
 
-  await page.getByRole("textbox", { name: "Cadtree home folder address" }).fill("D:\\Cadtree");
+  await page.getByRole("textbox", { name: "cAdtree home folder address" }).fill("D:\\Cadtree");
   await complete.click();
   await page.getByRole("button", { name: "Create workspace", exact: true }).click();
   await page.getByRole("textbox", { name: "Workspace name" }).fill("Designs");
