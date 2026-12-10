@@ -99,7 +99,7 @@ export function WelcomeGraphPreview() {
               markerEnd={`url(#${id}-parent-1)`}
             />
           </g>
-          <rect x="758" y="92" width="204" height="70" rx="7" fill="#e8f3ec" stroke="#d2e6d9" />
+          <rect x="734" y="92" width="252" height="70" rx="7" fill="#e8f3ec" stroke="#d2e6d9" />
           {milestones.map((node) => (
             <g key={node.code}>
               {node.code === "V4" ? (

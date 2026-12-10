@@ -105,9 +105,12 @@ export function HomeWelcome({
                 className="button primary welcome-action welcome-return-action"
                 disabled={busy}
                 onClick={onReturn}
+                aria-label={`Return to ${remembered.name}`}
                 title={remembered.name}
               >
-                Return to {remembered.name}
+                <span className="welcome-action-label">
+                  Return to {remembered.name}
+                </span>
                 <ArrowRight size={16} aria-hidden="true" />
               </button>
               <div className="welcome-path-foot welcome-return-actions">
@@ -307,13 +310,17 @@ export function HomeWelcome({
                   <>
                     <button
                       type="button"
-                      className="button secondary welcome-secondary-action"
+                      className="button secondary welcome-secondary-action welcome-quick-star"
                       disabled={busy}
+                      aria-label={`Star ${starCandidate.entry.name}`}
                       aria-describedby={`${ids}-candidate`}
+                      title={starCandidate.entry.name}
                       onClick={() => void toggleStar(starCandidate)}
                     >
                       <Star size={14} aria-hidden="true" />
-                      Star {starCandidate.entry.name}
+                      <span className="welcome-action-label">
+                        Star {starCandidate.entry.name}
+                      </span>
                     </button>
                     <span id={`${ids}-candidate`} className="sr-only">
                       {starCandidate.address || `Folder "${starCandidate.entry.rootHandle.name}"`}

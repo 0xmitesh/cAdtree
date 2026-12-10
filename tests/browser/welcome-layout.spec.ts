@@ -3,41 +3,44 @@ import { test, expect, type Page } from "@playwright/test";
 const SHOTS = process.env.CADTREE_WELCOME_SHOTS;
 
 /** Real OPFS folders plus remembered homes written straight to the convenience database. */
-async function seed(page: Page, stars: number) {
+async function seed(page: Page, stars: number, firstName = "Alpha") {
   await page.goto("/");
-  await page.evaluate(async (starCount) => {
-    const names = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"];
-    const storage = await navigator.storage.getDirectory();
-    const homes: Record<string, unknown>[] = [];
-    for (const [index, name] of names.entries()) {
-      const handle = await storage.getDirectoryHandle(name, { create: true });
-      homes.push({
-        key: `home-key-${index}`,
-        homeId: `home-${index}`,
-        name,
-        rootHandle: handle,
-        address: `D:\\Homes\\${name}`,
-        ...(index < starCount ? { starredAt: 1000 + index } : {}),
+  await page.evaluate(
+    async ({ starCount, leadName }) => {
+      const names = [leadName, "Beta", "Gamma", "Delta", "Epsilon"];
+      const storage = await navigator.storage.getDirectory();
+      const homes: Record<string, unknown>[] = [];
+      for (const [index, name] of names.entries()) {
+        const handle = await storage.getDirectoryHandle(name, { create: true });
+        homes.push({
+          key: `home-key-${index}`,
+          homeId: `home-${index}`,
+          name,
+          rootHandle: handle,
+          address: `D:\\Homes\\${name}`,
+          ...(index < starCount ? { starredAt: 1000 + index } : {}),
+        });
+      }
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open("cadtree_convenience_v1", 1);
+        request.onupgradeneeded = () => {
+          request.result.createObjectStore("project_bindings", { keyPath: "projectId" });
+          request.result.createObjectStore("ui_preferences");
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
       });
-    }
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("cadtree_convenience_v1", 1);
-      request.onupgradeneeded = () => {
-        request.result.createObjectStore("project_bindings", { keyPath: "projectId" });
-        request.result.createObjectStore("ui_preferences");
-      };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction("ui_preferences", "readwrite");
-      tx.objectStore("ui_preferences").put(homes, "homes");
-      tx.objectStore("ui_preferences").put(homes[0], "home");
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
-  }, stars);
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction("ui_preferences", "readwrite");
+        tx.objectStore("ui_preferences").put(homes, "homes");
+        tx.objectStore("ui_preferences").put(homes[0], "home");
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    },
+    { starCount: stars, leadName: firstName },
+  );
   await page.reload();
 }
 
@@ -160,5 +163,101 @@ for (const width of [1440, 1200, 1100, 1000, 390]) {
       if (SHOTS)
         await page.screenshot({ path: `${SHOTS}/${state.label}-${width}.png`, fullPage: true });
     });
+  }
+}
+
+const LONG_NAMES = [
+  { label: "53-chars", name: "Client ABC - Mechanical Prototypes and Design Archive" },
+  {
+    label: "77-chars",
+    name: "Client ABC - Mechanical Prototypes, Assemblies and Revisioned Design Archives",
+  },
+];
+
+for (const fixture of LONG_NAMES) {
+  for (const width of [1440, 1200, 1000, 390]) {
+    for (const stars of [0, 1, 3]) {
+      test(`welcome layout handles long home name (${fixture.label}, ${stars}-stars) at ${width}px`, async ({
+        page,
+      }) => {
+        expect(fixture.name.length).toBe(fixture.label === "53-chars" ? 53 : 77);
+        await page.setViewportSize({ width, height: width >= 1000 ? 900 : 844 });
+        await seed(page, stars, fixture.name);
+        await expect(page.getByRole("heading", { name: "Welcome home." })).toBeVisible();
+        await expect(page.getByRole("region", { name: "Starred homes" })).toBeVisible();
+
+        const returnBtn = page.getByRole("button", { name: `Return to ${fixture.name}`, exact: true });
+        await expect(returnBtn).toBeVisible();
+        await expect(returnBtn).toHaveAttribute("title", fixture.name);
+
+        if (stars === 0) {
+          const quickStar = page.getByRole("button", { name: `Star ${fixture.name}`, exact: true });
+          await expect(quickStar).toBeVisible();
+          await expect(quickStar).toHaveAttribute("title", fixture.name);
+        }
+
+        const metrics = await page.evaluate(() => {
+          const docScrollWidth = document.documentElement.scrollWidth;
+          const bodyScrollWidth = document.body.scrollWidth;
+          const returnPrimary = document.querySelector(".welcome-return .welcome-action")!;
+          const newPrimary = document.querySelector(".welcome-new .welcome-action")!;
+          const returnRect = returnPrimary.getBoundingClientRect();
+          const newRect = newPrimary.getBoundingClientRect();
+          const label = returnPrimary.querySelector(".welcome-action-label") ?? returnPrimary;
+          const labelStyle = getComputedStyle(label);
+          const highlightRect = document.querySelector(".welcome-preview-plot rect");
+          const breakthroughTitle = Array.from(
+            document.querySelectorAll<SVGTextElement>(".welcome-preview-title"),
+          ).find((el) => el.textContent?.trim() === "Your next breakthrough");
+          return {
+            docScrollWidth,
+            bodyScrollWidth,
+            returnTop: returnRect.top,
+            newTop: newRect.top,
+            returnHeight: returnRect.height,
+            newHeight: newRect.height,
+            returnTextFitsOneLine:
+              returnRect.height <= newRect.height + 1 && labelStyle.whiteSpace === "nowrap",
+            highlightBounds:
+              highlightRect && breakthroughTitle
+                ? {
+                    rectLeft: highlightRect.getBoundingClientRect().left,
+                    rectRight: highlightRect.getBoundingClientRect().right,
+                    textLeft: breakthroughTitle.getBoundingClientRect().left,
+                    textRight: breakthroughTitle.getBoundingClientRect().right,
+                  }
+                : null,
+          };
+        });
+
+        if (width === 390) {
+          expect(metrics.docScrollWidth, "document scrollWidth == viewport width").toBe(390);
+          expect(metrics.bodyScrollWidth, "body scrollWidth == viewport width").toBe(390);
+        }
+
+        if (width >= 1000) {
+          expect(
+            Math.abs(metrics.returnTop - metrics.newTop),
+            `primary buttons align (${metrics.returnTop} vs ${metrics.newTop})`,
+          ).toBeLessThanOrEqual(1);
+          expect(metrics.returnTextFitsOneLine, "Return to button stays on one line").toBe(true);
+          if (metrics.highlightBounds) {
+            expect(metrics.highlightBounds.textLeft).toBeGreaterThanOrEqual(
+              metrics.highlightBounds.rectLeft,
+            );
+            expect(metrics.highlightBounds.textRight).toBeLessThanOrEqual(
+              metrics.highlightBounds.rectRight,
+            );
+          }
+        }
+
+        if (SHOTS) {
+          await page.screenshot({
+            path: `${SHOTS}/long-${fixture.label}-${stars}stars-${width}.png`,
+            fullPage: true,
+          });
+        }
+      });
+    }
   }
 }
