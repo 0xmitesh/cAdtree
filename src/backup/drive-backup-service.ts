@@ -1082,7 +1082,7 @@ function assertSafeRestorePaths(
   const check = (relPath: string) => {
     const segs = splitAndValidatePath(relPath);
     for (let i = 0; i < segs.length; i++) {
-      if (segs[i] === "projects" && i + 2 < segs.length) {
+      if (segs[i].toLowerCase() === "projects" && i + 2 < segs.length) {
         const sub = segs[i + 2].toLowerCase();
         if (sub === "working" || sub === "discarded") {
           throw new Error(

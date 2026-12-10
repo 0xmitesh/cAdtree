@@ -992,6 +992,13 @@ test("M7: restoreHomeFromDrive rejects vault/staging, vault/cache, vault/quarant
     [["Client ABC", "projects", "Gripper", "vault", "Staging"], "leftover.tmp"],
     [["Client ABC", "projects", "Gripper", "vault", "CACHE"], "index.json"],
     [["Client ABC", "projects", "Gripper", "Vault", "Quarantine"], "bad.bin"],
+    // The projects segment itself matches case-insensitively too
+    [["Client ABC", "Projects", "Gripper", "working", "main"], "evil.txt"],
+    [["Client ABC", "PROJECTS", "Gripper", "vault", "staging"], "leftover.tmp"],
+    [["Client ABC", "Projects", "Gripper", "Discarded", "2026"], "evil.txt"],
+    // Odd separators inside a single Drive name are rejected as unsafe
+    [["Client ABC", "projects\\Gripper", "working"], "evil.txt"],
+    [["Client ABC", "projects/Gripper/working"], "evil.txt"],
   ] as [string[], string][]) {
     const poisoned = new InMemoryDriveAdapter();
     await backupHomeToDrive({ homeRoot, drive: poisoned });
