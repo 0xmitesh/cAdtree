@@ -169,7 +169,7 @@ Nothing was lost: your working files were not touched, and no saved version was 
 
 **Settings → Troubleshooting → Verify all file contents** (or **Verify file contents** on one version in History) reads the stored files and compares their checksums. If a stored file is missing or damaged, cAdtree names the version, the file and its place in the project folder. It remembers this: the next time you open the project it reads those files again and shows the same warning until they are correct. It does not check the other stored files on open, so run a check when you want to know about damage that has not been found yet.
 
-A version with a damaged file can't be exported or used to start a design case. You can still use **Get this version** for its other files, and you can keep saving. A save that needs a damaged stored file stops with an error.
+A version with a damaged file can't be exported or used to start a design case. **Bring back** or **Copy files** that needs the damaged file stops before it changes your working files, and cAdtree then asks you to put the files back as they were. You can still use **Get this version** for its other files, and you can keep saving. A save that needs a damaged stored file stops with an error.
 
 cAdtree does not repair saved files. If you have an exact copy of the file (for example in a backup), put it in the project folder at the path shown, under that exact name, and verify again. cAdtree confirms it is the same file by its checksum.
 

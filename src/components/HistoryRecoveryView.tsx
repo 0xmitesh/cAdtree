@@ -451,7 +451,7 @@ function ProjectHistoryRecoveryView(props: HistoryRecoveryViewProps) {
                   </time>
                 </div>
                 {damaged || rev.damagedFiles ? (
-                  <p className="damaged">
+                  <p className="integrity damaged">
                     <ShieldCheck size={14} />
                     {damaged ? "Damaged version" : "Damaged files"} · export blocked
                   </p>
