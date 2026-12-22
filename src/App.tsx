@@ -35,6 +35,7 @@ import { enableComponentTracking } from './engine/component-identity';
 import { requestApplicationWriteAccess } from "./engine/application-service";
 import { caseOpenBlock } from "./engine/case-lifecycle";
 import { type WorkingFolderBindings } from "./engine/branch-state";
+import { applyKnownDamage } from "./engine/content-check";
 import {
   MAIN_BRANCH_ID,
   type ScanResult,
@@ -240,15 +241,16 @@ export default function App({
   const applyVaultState = (next: VaultState) => {
     setVaultState((previous) => {
       if (previous?.project.projectId !== next.project.projectId) return next;
+      // Keeps a content check's result across a re-read. A damaged record is always taken from disk.
       return {
         ...next,
         revisions: next.revisions.map((revision) => {
           const checked = previous.revisions.find(
             (old) => old.manifest.revisionId === revision.manifest.revisionId,
           );
-          return revision.integrityStatus !== "corrupted" &&
+          return revision.integrityStatus === "manifest_verified" &&
             checked &&
-            checked.integrityStatus !== "manifest_verified" &&
+            (checked.integrityStatus === "objects_verified" || checked.damagedFiles) &&
             checked.manifest.manifestPayloadSha256 ===
               revision.manifest.manifestPayloadSha256 &&
             checked.completion.manifestSha256 ===
@@ -650,7 +652,7 @@ export default function App({
       const project = found.project;
       setManagedProject(project);
       setVaultDir(project.vaultDir);
-      setVaultState(project.vaultState);
+      applyVaultState(project.vaultState);
       setWorkingFolders(project.workingFolders);
       setWorkingDir(project.workingFolders[activeBranchId] ?? null);
       setScanResult(null);
@@ -692,7 +694,7 @@ export default function App({
         const found = await refindOpenProject(context, current);
         if (found?.kind === "ok" && context.current()) {
           setManagedProject(found.project);
-          setVaultState(found.project.vaultState);
+          applyVaultState(found.project.vaultState);
           setWorkingFolders(found.project.workingFolders);
           setWorkingDir(found.project.workingFolders[activeBranchId] ?? null);
           setScanResult(null);
@@ -1076,10 +1078,12 @@ export default function App({
     branchId: string,
     keepTab = false,
   ) => {
+    // Damage an earlier content check found is read again, so it doesn't open looking healthy.
+    const known = await applyKnownDamage(vault, state);
     setProjectSession((previous) => previous + 1);
     setCheckFailed(false);
     setVaultDir(vault);
-    setVaultState(state);
+    setVaultState(known);
     setWorkingFolders(folders);
     setActiveBranchId(branchId);
     setWorkingDir(folders[branchId] ?? null);
@@ -1203,6 +1207,8 @@ export default function App({
     workspace,
     homeAddressCache,
     perform,
+    assertProjectWritable,
+    applyVaultState,
     setHomeAddress,
     setConvenienceEpoch,
     setRememberedWorkspace,

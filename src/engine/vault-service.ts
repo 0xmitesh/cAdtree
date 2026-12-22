@@ -4,7 +4,7 @@ import {
 } from './fs-adapter';
 import { hashString } from './hash';
 import { compareSnapshotContents } from './snapshot-comparison';
-import { verifyStoredObject } from './object-store';
+import { getObjectPathSegments, verifyStoredObject } from './object-store';
 import { readApplicationOperations } from './application-records';
 import { readCaseLifecycles } from './case-lifecycle';
 import { readComponentEvidence, writeComponentBoundary } from './component-identity';
@@ -17,6 +17,7 @@ import {
   CADTREE_SCHEMA_VERSION,
   CompletionRecord,
   CorruptedVaultRecord,
+  DamagedFile,
   FileEntry,
   FileSpecificNote,
   IncompleteAttemptRecord,
@@ -956,23 +957,40 @@ export async function verifyRevisionObjects(
   revision: ReconstructedRevision,
   signal?: AbortSignal
 ): Promise<ReconstructedRevision> {
+  // A damaged record can't list its files truthfully.
   if (revision.integrityStatus === 'corrupted') {
     return revision;
   }
 
-  const errors: string[] = [...revision.integrityErrors];
+  const damaged: DamagedFile[] = [];
   for (const file of revision.manifest.files) {
     const res = await verifyStoredObject(vaultDir, file.sha256, file.size, signal);
-    if (!res.valid && res.reason) {
-      errors.push(`File "${file.path}": ${res.reason}`);
-    }
+    if (!res.valid) damaged.push({ path: file.path, sha256: file.sha256, missing: res.missing === true });
   }
 
+  return withContentResult(revision, damaged, new Date().toISOString());
+}
+
+/**
+ * The version as a content check leaves it: intact, or with the affected files named.
+ * Damaged stored files don't make the record damaged, so it stays `manifest_verified`
+ * and saving, comparing and History treat it as before.
+ */
+export function withContentResult(
+  revision: ReconstructedRevision,
+  damaged: DamagedFile[],
+  checkedAt: string
+): ReconstructedRevision {
   return {
     ...revision,
-    integrityStatus: errors.length > 0 ? 'corrupted' : 'objects_verified',
-    integrityErrors: errors,
+    integrityStatus: damaged.length > 0 ? 'manifest_verified' : 'objects_verified',
+    damagedFiles: damaged.length > 0 ? damaged : undefined,
+    checkedAt,
   };
+}
+
+export function describeDamagedFile(file: DamagedFile): string {
+  return `"${file.path}": the stored copy is ${file.missing ? 'missing' : 'damaged'} (vault/${getObjectPathSegments(file.sha256).join('/')}).`;
 }
 
 export function formatRevisionNumber(displayNumber: number): string {

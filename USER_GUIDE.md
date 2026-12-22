@@ -163,6 +163,14 @@ After a save, cAdtree can say **A damaged copy of a file was set aside in the sa
 
 Nothing was lost: your working files were not touched, and no saved version was changed. The new version is complete and verified. You do not need to do anything. cAdtree never deletes the set-aside copy. After you have confirmed that the new version is fine, you can delete the files in `vault/quarantine/` yourself, or keep them as evidence. If a damaged copy belongs to a saved version, cAdtree does not replace it: the save stops with an integrity error instead. If the notice appears again and again, check the disk that holds the project and your backups.
 
+### Troubleshooting: damaged or missing saved files
+
+**Settings → Troubleshooting → Verify all file contents** (or **Verify file contents** on one version in History) reads the stored files and compares their checksums. If a stored file is missing or damaged, cAdtree names the version, the file and its place in the project folder. It remembers this: the next time you open the project it reads those files again and shows the same warning until they are correct. It does not check the other stored files on open, so run a check when you want to know about damage that has not been found yet.
+
+A version with a damaged file can't be exported or used to start a design case. You can still use **Get this version** for its other files, and you can keep saving. A save that needs a damaged stored file stops with an error.
+
+cAdtree does not repair saved files. If you have an exact copy of the file (for example in a backup), put it in the project folder at the path shown, under that exact name, and verify again. cAdtree confirms it is the same file by its checksum.
+
 ## Path length limits
 
 Windows, and the browser's folder access on top of it, cannot open very long paths. cAdtree keeps every folder and file it creates under **240 characters** of full path, counted from the drive (for example `C:\Cadtree\Client ABC\projects\Packaging Gripper\...`). It measures the longest path that could appear later in that location: its own deepest internal files, and your longest CAD file path when it is known.

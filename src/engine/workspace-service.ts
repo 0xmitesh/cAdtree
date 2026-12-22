@@ -23,6 +23,7 @@ import {
   initializeProjectVault,
   openExistingVault,
   verifyRevisionObjects,
+  describeDamagedFile,
   formatRevisionNumber,
 } from "./vault-service";
 import { createDesignBranch } from "./branch-service";
@@ -627,9 +628,9 @@ export async function adoptProject(
             revision,
             options.signal,
           );
-          if (verified.integrityStatus === "corrupted")
+          if (verified.integrityStatus === "corrupted" || verified.damagedFiles)
             throw new Error(
-              `Copied vault has corrupt stored objects: ${verified.integrityErrors.join("; ")}`,
+              `Copied vault has corrupt stored objects: ${[...verified.integrityErrors, ...(verified.damagedFiles ?? []).map(describeDamagedFile)].join("; ")}`,
             );
         }
         const published = await publishProject(

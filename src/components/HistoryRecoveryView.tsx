@@ -16,6 +16,7 @@ import type {
 import {
   computeRevisionDiff,
   formatRevisionNumber,
+  describeDamagedFile,
 } from "../engine/vault-service";
 import { formatBytes, formatTimestamp } from "../utils/format";
 import { fileHistory, fileHistoryEntries } from "../history/file-history";
@@ -265,6 +266,7 @@ function ProjectHistoryRecoveryView(props: HistoryRecoveryViewProps) {
   /** Get this version is offered for every saved file except the one already in the working folder unchanged. */
   const offersGetVersion = (file: FileEntry, status: string) => {
     if (!props.getVersion || !rev || damaged || status === "Deleted" || activeHeadId === undefined) return false;
+    if (rev.damagedFiles?.some((bad) => bad.path === file.path)) return false;
     if (rev.manifest.revisionId !== activeHeadId) return true;
     const current = props.getVersion.workingFile(file.path);
     return !(current && current.sha256 === file.sha256 && current.size === file.size);
@@ -448,10 +450,10 @@ function ProjectHistoryRecoveryView(props: HistoryRecoveryViewProps) {
                     {formatTimestamp(rev.manifest.captureCompletedAt)}
                   </time>
                 </div>
-                {damaged ? (
+                {damaged || rev.damagedFiles ? (
                   <p className="damaged">
                     <ShieldCheck size={14} />
-                    Damaged version · export blocked
+                    {damaged ? "Damaged version" : "Damaged files"} · export blocked
                   </p>
                 ) : null}
                 {selected.warnings.length ? (
@@ -663,6 +665,7 @@ function ProjectHistoryRecoveryView(props: HistoryRecoveryViewProps) {
                     className="button secondary"
                     disabled={
                       damaged ||
+                      Boolean(rev.damagedFiles) ||
                       preparing ||
                       Boolean(props.operationsBlockedReason) ||
                       verifying ||
@@ -684,12 +687,12 @@ function ProjectHistoryRecoveryView(props: HistoryRecoveryViewProps) {
                     <GitBranch size={16} /> Create design case from this version
                   </button>
                 ) : null}
-                {props.onExportForReview ? <button className="button secondary" disabled={damaged || verifying || preparing || props.isExporting || Boolean(props.operationsBlockedReason)} onClick={() => setExportRevisionId(rev.manifest.revisionId)}>Export a copy</button> : null}
+                {props.onExportForReview ? <button className="button secondary" disabled={damaged || Boolean(rev.damagedFiles) || verifying || preparing || props.isExporting || Boolean(props.operationsBlockedReason)} onClick={() => setExportRevisionId(rev.manifest.revisionId)}>Export a copy</button> : null}
               </div>
               <details
                 className="disclosure revision-troubleshooting"
                 key={rev.manifest.revisionId}
-                open={Boolean(damaged || diff.status === "unavailable")}
+                open={Boolean(damaged || rev.damagedFiles || diff.status === "unavailable")}
               >
                 <summary>Troubleshooting</summary>
                 <AppliedFromDetails
@@ -724,6 +727,11 @@ function ProjectHistoryRecoveryView(props: HistoryRecoveryViewProps) {
                 {rev.integrityErrors.map((e) => (
                   <Notice key={e} type="error">
                     {e}
+                  </Notice>
+                ))}
+                {rev.damagedFiles?.map((file) => (
+                  <Notice key={file.path} type="error">
+                    {describeDamagedFile(file)}
                   </Notice>
                 ))}
                 {rev.integrityStatus === "objects_verified" ? (

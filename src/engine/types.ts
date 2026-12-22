@@ -113,6 +113,16 @@ export interface ReconstructedRevision {
   completion: CompletionRecord;
   integrityStatus: RevisionIntegrityStatus;
   integrityErrors: string[];
+  /** Stored files a content check found bad. Unset for a damaged record. */
+  damagedFiles?: DamagedFile[];
+  /** When this session last read the stored files behind the result above. */
+  checkedAt?: string;
+}
+
+export interface DamagedFile {
+  path: string;
+  sha256: string;
+  missing: boolean;
 }
 
 export interface RevisionDiffResult {

@@ -9,6 +9,11 @@ export function formatBytes(bytes: number): string {
   return `${val.toFixed(i === 0 ? 0 : val < 10 ? 2 : 1)} ${units[i]}`;
 }
 
+/** "V1", "V1 and V2", "V1, V2 and V3". */
+export function listNames(names: string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
 export function formatTimestamp(isoString: string): string {
   try {
     const d = new Date(isoString);
