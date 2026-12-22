@@ -282,6 +282,28 @@ test("time passing alone never marks the result as out of date", async () => {
   assert.doesNotMatch(strip(), /Not checked since/);
 });
 
+test("before the first check, Changes says when files are checked and never claims they are watched", () => {
+  const ui = render(
+    <ChangesCaptureView
+      vaultState={scenarioState("empty")}
+      activeBranchId="branch-main"
+      workingFolderName="CAD working"
+      vaultFolderName="Vault"
+      scanResult={null}
+      isScanning={false}
+      isCapturing={false}
+      progress={null}
+      statusBanner={null}
+      onScan={async () => {}}
+      onCapture={async () => {}}
+      onCancelOperation={() => {}}
+      onReattachWorkingFolder={async () => {}}
+    />,
+  );
+  assert.match(ui.container.textContent!, /checks your working folder when you come back to this tab or window/);
+  assert.doesNotMatch(ui.container.textContent!, /automatically/);
+});
+
 test("while a check is running the strip does not claim 'Up to date'", () => {
   const scan: ScanResult = { scannedAt: new Date(100_000).toISOString(), branchId: "branch-main", baselineRevisionId: null, baselineDisplayNumber: null, added: [], modified: [], deleted: [], unchanged: [], directories: [], addedDirectories: [], deletedDirectories: [], errors: [], hasChanges: false, canCapture: false, totalBytes: 0, changesSignature: "" };
   const ui = render(

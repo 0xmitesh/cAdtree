@@ -986,7 +986,7 @@ export default function App({
           context,
           (source
             ? `Continue working in this copy: ${current.root.name}/${project.workingPaths[MAIN_BRANCH_ID]}. The original "${source.name}" was left unchanged and is not tracked by this project. Open the new copy in the app you use and check its references. Save the first version yourself.`
-            : `Created project "${project.record.name}". Put your files in ${current.root.name}/${project.workingPaths[MAIN_BRANCH_ID]}/. cAdtree checks that folder for changes automatically; save your first version when you are ready.`) + (pathBudgetWarnSentence(project.pathBudget) ? ` ${pathBudgetWarnSentence(project.pathBudget)}` : ""),
+            : `Created project "${project.record.name}". Put your files in ${current.root.name}/${project.workingPaths[MAIN_BRANCH_ID]}/. cAdtree checks that folder when you come back to this tab or window; save your first version when you are ready.`) + (pathBudgetWarnSentence(project.pathBudget) ? ` ${pathBudgetWarnSentence(project.pathBudget)}` : ""),
           undefined,
           {
             label: "Copy Main folder path",

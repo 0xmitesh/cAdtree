@@ -574,7 +574,7 @@ export function buildHomeReadme(input: HomeReadmeInput): string {
       'Button names are shown as they appear on screen.',
   );
   steps(doc, 'Save a version', [
-    'Close your CAD documents, then choose Changes on the left. cAdtree checks your files by itself and lists what changed.',
+    'Close your CAD documents, then choose Changes on the left. cAdtree checks your files when you come back to its tab or window and lists what changed.',
     'Check the changed files. Enter What changed (required, one line). Optionally open More detail ' +
       '(Why and What you noticed) or choose + Attach reference files.',
     'Choose Save version. The new version appears in History.',

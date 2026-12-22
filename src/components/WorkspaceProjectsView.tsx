@@ -140,7 +140,7 @@ export function WorkspaceProjectsView(props: WorkspaceProjectsViewProps) {
                   {locations.length > 1 || locations[0].status !== "ready" ? (
                     <p className="small">
                       {locations.length > 1
-                        ? `${locations.length === 2 ? "Two" : locations.length} folders in this workspace are copies of the same project, so cAdtree opens ${locations.length === 2 ? "neither" : "none of them"} to keep them from getting mixed up. Keep the one you want here and move the other ${locations.length === 2 ? "copy" : "copies"} out of the workspace folder; cAdtree checks again automatically.`
+                        ? `${locations.length === 2 ? "Two" : locations.length} folders in this workspace are copies of the same project, so cAdtree opens ${locations.length === 2 ? "neither" : "none of them"} to keep them from getting mixed up. Keep the one you want here and move the other ${locations.length === 2 ? "copy" : "copies"} out of the workspace folder; cAdtree checks again when you come back to this tab or window.`
                         : locations[0].status === "incomplete"
                           ? "Unfinished copy · it was kept for inspection; a retry uses a fresh folder"
                           : "Connections or records need attention · Read-only inspection available"}

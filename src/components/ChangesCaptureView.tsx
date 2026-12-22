@@ -425,7 +425,7 @@ export function ChangesCaptureView({
             <p>
               {head
                 ? "Your working folder matches the saved project state."
-                : `Put your design files in ${workingFolderName ? `${caseLabel(vaultState, activeBranchId)}'s working folder` : "your working folder"}. cAdtree checks it automatically so you can save V1 here.`}
+                : `Put your design files in ${workingFolderName ? `${caseLabel(vaultState, activeBranchId)}'s working folder` : "your working folder"}. cAdtree checks it when you come back to this tab or window, so you can save V1 here.`}
               {hasDraft ? " Your draft is kept below." : ""}
             </p>
           </div>
@@ -464,7 +464,7 @@ export function ChangesCaptureView({
               <RefreshCw size={25} />
               <p>
                 Save and close your files in the app you use. cAdtree checks
-                your working folder for changes automatically.
+                your working folder when you come back to this tab or window.
               </p>
             </div>
           ) : (
