@@ -1,5 +1,6 @@
 import { pickFile, showAllFiles, fileInput } from "./file-picker";
 import { test, expect } from "@playwright/test";
+import { completeSetup } from "./complete-setup";
 test("actual App: file history follows parents across cases, retains deleted paths, and preserves working context", async ({
   page,
 }) => {
@@ -19,9 +20,7 @@ test("actual App: file history follows parents across cases, retains deleted pat
   await page
     .getByRole("textbox", { name: "cAdtree home folder address" })
     .fill("D:\\Synthetic");
-  await page
-    .getByRole("button", { name: "Complete setup", exact: true })
-    .click();
+  await completeSetup(page);
   const tree = page.getByRole("tree", { name: "Workspace explorer" });
   await tree
     .getByRole("treeitem", { name: "File history review", exact: true })

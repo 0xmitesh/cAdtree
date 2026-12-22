@@ -1,5 +1,6 @@
 import { waitForScan } from "./rescan";
 import { test, expect } from '@playwright/test';
+import { completeSetup } from './complete-setup';
 
 // These addresses simulate platform syntax. The browser runs on the host OS;
 // OPFS and substituted pickers do not qualify native macOS/Linux directories.
@@ -17,9 +18,9 @@ for (const rootAddress of ['D:\\Cadtree', '\\\\server\\share\\Cadtree', '/Users/
   await page.getByRole('button', { name: 'Start my cAdtree home', exact: true }).click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   const setup = page.getByRole('dialog', { name: 'Complete home setup' });
-  await expect(setup).toContainText('cannot compare it with the selected folder');
+  await expect(setup).toContainText('can compare only its last folder name with the selected folder');
   await setup.getByRole('textbox', { name: 'cAdtree home folder address' }).fill(rootAddress);
-  await setup.getByRole('button', { name: 'Complete setup', exact: true }).click();
+  await completeSetup(setup);
   await page.getByRole('button', { name: 'Create workspace', exact: true }).click();
   await page.getByRole('textbox', { name: 'Workspace name' }).fill('Engineering');
   await page.getByRole('dialog').getByRole('button', { name: 'Create workspace', exact: true }).click();

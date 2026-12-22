@@ -23,7 +23,7 @@ for (const address of ['/Users/you/Documents/Cadtree', '/home/you/工程/Cadtree
   fireEvent.click(ui.getByRole('button', { name: 'Start my cAdtree home' }));
   fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
   await waitFor(() => assert.ok(ui.getByRole('dialog')));
-  assert.ok(ui.getByText(/cannot compare it with the selected folder/));
+  assert.ok(ui.getByText(/can compare only its last folder name with the selected folder/));
   assert.ok(ui.getByText(/How to copy and use a folder address/));
   assert.equal((await folder.listEntries()).length, 0, 'address remains required before publication');
   await completeHomeAddress(ui, address);

@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { completeSetup } from "./complete-setup";
 
 for (const width of [1366, 390]) {
   test(`actual App: a welcoming first visit and a returning home at ${width}px`, async ({
@@ -167,9 +168,7 @@ for (const width of [1366, 390]) {
         exact: true,
       })
       .fill("D:\\Cadtree");
-    await setup
-      .getByRole("button", { name: "Complete setup", exact: true })
-      .click();
+    await completeSetup(setup);
     await expect(setup).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: "Create workspace", exact: true }),

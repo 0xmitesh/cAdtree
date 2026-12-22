@@ -1,5 +1,6 @@
 import { waitForScan } from "./rescan";
 import { test, expect, type Page } from "@playwright/test";
+import { completeSetup } from "./complete-setup";
 
 const fixtureCall = (page: Page, fixture: unknown, step: string) =>
   page.evaluate(
@@ -26,7 +27,7 @@ test("actual App: Get this version puts one older file into the working folder a
   await page.reload();
   await page.getByRole("button", { name: /Return to Synthetic application preview/ }).click();
   await page.getByRole("textbox", { name: "cAdtree home folder address" }).fill("D:\\Synthetic application");
-  await page.getByRole("button", { name: "Complete setup", exact: true }).click();
+  await completeSetup(page);
   const tree = page.getByRole("tree", { name: "Workspace explorer" });
   await tree.getByRole("treeitem", { name: "Application preview review", exact: true }).click();
   await tree.getByRole("treeitem", { name: "Actuator preview, Application preview review", exact: true }).click();

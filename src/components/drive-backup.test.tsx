@@ -299,6 +299,12 @@ test("unsaved changes block backup with Save a version first, token expiry promp
   await act(async () => {
     fireEvent.click(within(restoredModal).getByRole("button", { name: "Restore into this folder" }));
   });
+  // The address ends in another name than the chosen folder, so nothing is restored before the user checks it.
+  assert.match(restoredModal.textContent!, /This address ends in \u201cRestored Studio\u201d, but the folder you selected is \u201cRestored Empty\u201d/);
+  assert.equal(await emptyDest.hasFile([".cadtree-home.json"]), false);
+  await act(async () => {
+    fireEvent.click(within(restoredModal).getByRole("button", { name: "Restore with this address" }));
+  });
 
   await waitFor(
     () => assert.equal(Boolean(ui.container.querySelector("dialog")), false),

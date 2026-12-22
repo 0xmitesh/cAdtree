@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { completeSetup } from "./complete-setup";
 
 // Real Chromium OPFS tests for engine data safety (C1 interrupted managed import + retry,
 // and C2 interrupted canonical object 0-byte leftover quarantined and replaced on retry).
@@ -68,7 +69,7 @@ test("real OPFS: retrying an interrupted managed project import opens cleanly wi
   await page.getByRole("button", { name: "Open my cAdtree home" }).click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   await page.getByRole("textbox", { name: "cAdtree home folder address" }).fill("D:\\Cadtree");
-  await page.getByRole("button", { name: "Complete setup", exact: true }).click();
+  await completeSetup(page);
   await page.getByRole("button", { name: "Open workspace" }).click();
   await expect(page.getByRole("heading", { name: "Target." })).toBeVisible();
 
@@ -142,7 +143,7 @@ test("real OPFS: 0-byte canonical object leftover is quarantined and replaced wh
   await page.getByRole("button", { name: "Open my cAdtree home" }).click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   await page.getByRole("textbox", { name: "cAdtree home folder address" }).fill("D:\\Cadtree");
-  await page.getByRole("button", { name: "Complete setup", exact: true }).click();
+  await completeSetup(page);
   await page.getByRole("button", { name: "Open workspace" }).click();
   await page.getByRole("button", { name: "Open project" }).click();
 
@@ -221,7 +222,7 @@ test("real OPFS: adding a reference quarantines an unreferenced broken object an
   await page.getByRole("button", { name: "Open my cAdtree home" }).click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   await page.getByRole("textbox", { name: "cAdtree home folder address" }).fill("D:\\Cadtree");
-  await page.getByRole("button", { name: "Complete setup", exact: true }).click();
+  await completeSetup(page);
   await page.getByRole("button", { name: "Open workspace" }).click();
   await page.getByRole("button", { name: "Open project" }).click();
   await expect(page.locator("main")).toHaveAttribute("aria-busy", "false");

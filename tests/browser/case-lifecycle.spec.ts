@@ -1,6 +1,7 @@
 import { waitForScan } from "./rescan";
 import { pickFile } from "./file-picker";
 import { test, expect } from "@playwright/test";
+import { completeSetup } from "./complete-setup";
 for (const width of [1366, 390])
   test(`actual App: hide, discover, inspect, reload and unhide a case at ${width}px`, async ({
     page,
@@ -43,9 +44,7 @@ for (const width of [1366, 390])
     await page
       .getByRole("textbox", { name: "cAdtree home folder address" })
       .fill("D:\\Synthetic lifecycle");
-    await page
-      .getByRole("button", { name: "Complete setup", exact: true })
-      .click();
+    await completeSetup(page);
     const browse = async () => {
       if (width === 390)
         await page

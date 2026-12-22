@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { completeSetup } from "./complete-setup";
 
 type AuthControl = {
   DEFAULT_TEST_USER: unknown;
@@ -61,9 +62,7 @@ test("signing in is optional: a signed-out visitor creates a home with no sign-i
   await addressDialog
     .getByLabel("cAdtree home folder address")
     .fill("D:\\EngineerA\\Cadtree");
-  await addressDialog
-    .getByRole("button", { name: "Complete setup" })
-    .click();
+  await completeSetup(addressDialog);
   await expect(
     page.getByRole("heading", { name: "My workspaces." }),
   ).toBeVisible();

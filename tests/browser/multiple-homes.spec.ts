@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { completeSetup } from "./complete-setup";
 
 // Real Chromium OPFS and IndexedDB. The folder picker is replaced with test handles,
 // and a folder "locked" in localStorage reports that access must be granted again.
@@ -36,9 +37,7 @@ async function finishSetup(page: Page, address: string) {
   await setup
     .getByRole("textbox", { name: "cAdtree home folder address" })
     .fill(address);
-  await setup
-    .getByRole("button", { name: "Complete setup", exact: true })
-    .click();
+  await completeSetup(setup);
   await expect(setup).toHaveCount(0);
   await expect(page.locator("main")).toHaveAttribute("aria-busy", "false");
 }

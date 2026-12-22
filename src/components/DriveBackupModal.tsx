@@ -15,6 +15,7 @@ import { formatBytes, plural } from "../utils/format";
 import { normalizeFolderPath } from "../utils/folder-path";
 import { shortHomeExample } from "../utils/path-budget-message";
 import { MessageLines, Modal, Notice } from "./ui";
+import { useFolderNameCheck } from "./folder-name-check";
 
 export interface DriveBackupModalProps {
   home: HomeState | null;
@@ -76,6 +77,7 @@ export function DriveBackupModal({
   const addressInputId = useId();
   const addressHelpId = useId();
   const isConnected = driveAuthState.connected && !tokenExpired;
+  const nameCheck = useFolderNameCheck(restoreFolder?.name ?? "", restoreAddress, "Restore with this address");
 
   const longRestoreAddress = (() => {
     if (!restoreFolder) return null;
@@ -438,6 +440,7 @@ export function DriveBackupModal({
                             {longRestoreAddress.example} leaves more room.
                           </Notice>
                         ) : null}
+                        {nameCheck.notice}
                       </div>
                     ) : null}
                   </div>
@@ -469,10 +472,12 @@ export function DriveBackupModal({
                       !restoreFolder ||
                       !restoreAddress.trim()
                     }
-                    onClick={onStartRestore}
+                    onClick={() => {
+                      if (!nameCheck.holdBack()) onStartRestore();
+                    }}
                   >
                     <Cloud size={16} aria-hidden="true" />
-                    Restore into this folder
+                    {nameCheck.asking ? nameCheck.confirmLabel : "Restore into this folder"}
                   </button>
                 </div>
               </div>
