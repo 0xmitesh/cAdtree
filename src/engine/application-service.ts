@@ -30,6 +30,7 @@ import {
   isFinishedOperation,
   sealApplication,
   type ApplicationOperation,
+  type ApplicationEventKind,
   type ApplicationRecord,
   type OperationMode,
   type ApplicationReview,
@@ -1433,9 +1434,12 @@ export async function recoverApplication(
       );
     const working = await connections(vault, state, branchId, options);
     await appendApplicationEvent(vault, op, { kind: "recovery-start" });
-    const touched = new Set(
-      op.events.filter((e) => e.kind === "attempt").map((e) => e.path),
-    );
+    const pathsOf = (kind: ApplicationEventKind) =>
+      new Set(op.events.filter((e) => e.kind === kind).map((e) => e.path));
+    const touched = pathsOf("attempt"),
+      written = pathsOf("written"),
+      /** Paths an earlier Put files back had started to restore. */
+      retried = pathsOf("recovery-attempt");
     const manualPaths: string[] = [];
     // Undo in reverse: first recreate folders this apply removed (shallowest first,
     // so files can be restored into them). Never touches a folder that is already there.
@@ -1480,6 +1484,13 @@ export async function recoverApplication(
     // only in capitals can come back.
     const actions = changedActions(op.record);
     const planned = plannedPaths(op.record);
+    // Real files of the case, never mistaken for a leftover swap file.
+    const realFiles = new Set([
+      ...actions.map((a) => a.path),
+      ...(state.revisions
+        .find((r) => r.manifest.revisionId === op.record!.plan.destinationRevisionId)
+        ?.manifest.files.map((f) => f.path) ?? []),
+    ]);
     const order = [...actions.entries()].sort(
       ([, a], [, b]) => Number(a.before !== null) - Number(b.before !== null),
     );
@@ -1502,8 +1513,36 @@ export async function recoverApplication(
         manualPaths.push(action.path);
         continue;
       }
+      if (touched.has(action.path))
+        await removeOwnSwapFiles(
+          vault,
+          working,
+          action.path,
+          [
+            ...(action.after && !written.has(action.path)
+              ? [stagedPath(op, "source", index)]
+              : []),
+            ...(action.before && retried.has(action.path)
+              ? [stagedPath(op, "before", index)]
+              : []),
+          ],
+          realFiles,
+          options.signal,
+        );
       if (same(current, action.before)) continue;
-      if (!touched.has(action.path) || !same(current, action.after)) {
+      // A stopped write that was creating a file leaves it empty. It is ours
+      // only when nothing was there before that write and it never finished:
+      // adding the file, or bringing back one the operation had removed.
+      const emptyLeftover =
+        current?.size === 0 &&
+        ((action.before === null &&
+          touched.has(action.path) &&
+          !written.has(action.path)) ||
+          (action.after === null && retried.has(action.path)));
+      if (
+        !emptyLeftover &&
+        (!touched.has(action.path) || !same(current, action.after))
+      ) {
         // Retain a verified copy of unexpected bytes as well as leaving the live
         // file untouched. No blind rollback of truncated writes or later CAD edits.
         if (current) {
@@ -1559,6 +1598,84 @@ export async function recoverApplication(
       await appendApplicationEvent(vault, op, { kind: "recovered" });
     return { manualPaths };
   });
+}
+/** True when `part` holds the first bytes of `whole` and nothing else. */
+async function isStartOf(
+  part: ReadableStream<Uint8Array>,
+  whole: ReadableStream<Uint8Array>,
+  signal?: AbortSignal,
+) {
+  const partReader = part.getReader(),
+    wholeReader = whole.getReader();
+  try {
+    let rest: Uint8Array = new Uint8Array();
+    for (;;) {
+      throwIfCancelled(signal);
+      const chunk = await partReader.read();
+      if (chunk.done) return true;
+      let left: Uint8Array = chunk.value;
+      while (left.length) {
+        if (!rest.length) {
+          const next = await wholeReader.read();
+          if (next.done) return false;
+          rest = next.value;
+          continue;
+        }
+        const length = Math.min(left.length, rest.length);
+        for (let i = 0; i < length; i++) if (left[i] !== rest[i]) return false;
+        left = left.subarray(length);
+        rest = rest.subarray(length);
+      }
+    }
+  } finally {
+    void partReader.cancel().catch(() => undefined);
+    void wholeReader.cancel().catch(() => undefined);
+  }
+}
+/**
+ * A write stopped by a crash or a closed tab can leave the browser's swap file,
+ * "<name>.crswap" (or "<name>.1.crswap"), beside the target. It is removed only
+ * when the operation's records show it was writing this path and the file holds
+ * nothing but the start of the bytes it was writing (`sources`, staged copies).
+ * Anything else stays where it is.
+ */
+async function removeOwnSwapFiles(
+  vault: FileSystemDirectoryAdapter,
+  working: FileSystemDirectoryAdapter,
+  path: string,
+  sources: string[][],
+  realFiles: ReadonlySet<string>,
+  signal?: AbortSignal,
+) {
+  if (!sources.length) return;
+  const segments = splitAndValidatePath(path);
+  const name = segments.pop()!;
+  let dir = working;
+  for (const folder of segments) {
+    const entry = (await dir.listEntries()).find((e) => e.name === folder);
+    if (entry?.kind !== "directory") return;
+    dir = await dir.getDirectory([folder]);
+  }
+  for (const entry of await dir.listEntries()) {
+    if (
+      entry.kind !== "file" ||
+      !entry.name.startsWith(`${name}.`) ||
+      !/^(\d+\.)?crswap$/.test(entry.name.slice(name.length + 1)) ||
+      realFiles.has([...segments, entry.name].join("/"))
+    )
+      continue;
+    for (const source of sources)
+      if (
+        await isStartOf(
+          await dir.readFileStream([entry.name]),
+          await vault.readFileStream(source),
+          signal,
+        )
+      ) {
+        await dir.removeEntry([entry.name]);
+        break;
+      }
+  }
 }
 /**
  * Last recovery step: remove folders this apply created, now that files are back.

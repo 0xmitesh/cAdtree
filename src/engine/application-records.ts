@@ -95,6 +95,8 @@ export interface ApplicationOperation {
     | "unavailable";
   record?: ApplicationRecord;
   events: ApplicationEvent[];
+  /** Event files a stopped write left empty; their numbers are not reused. */
+  emptyEvents?: number;
   capturedRevisionId?: string;
   error?: string;
 }
@@ -577,9 +579,22 @@ export async function readApplicationOperations(
           if (item.kind !== "directory" || !safeId(item.name))
             throw new Error("Unrecognized application operation entry.");
           const dir = await branchDir.getDirectory([item.name]);
-          const record = verified<ApplicationRecord>(
-            await dir.readFileText(["plan.json"]),
-          );
+          const contents = await dir.listEntries();
+          const plan = contents.some((e) => e.name === "plan.json")
+            ? await dir.readFileText(["plan.json"])
+            : "";
+          // Stopped before the plan was complete. Nothing is written without a
+          // plan, so there is nothing to undo. The folder is kept, never reused.
+          if (
+            !plan &&
+            contents.every(
+              (e) =>
+                e.kind === "file" &&
+                /^plan\.json(\.(\d+\.)?crswap)?$/.test(e.name),
+            )
+          )
+            continue;
+          const record = verified<ApplicationRecord>(plan);
           validateRecord(record, state, branch.name, item.name);
           const operation: ApplicationOperation = {
             operationId: item.name,
@@ -591,9 +606,10 @@ export async function readApplicationOperations(
           };
           if ((await dir.listEntries()).some((e) => e.name === "events")) {
             const eventDir = await dir.getDirectory(["events"]);
-            const entries = (await eventDir.listEntries()).sort((a, b) =>
-              a.name.localeCompare(b.name),
-            );
+            const entries = (await eventDir.listEntries())
+              // A stopped write can leave the browser's swap file: never a record.
+              .filter((e) => !/^\d{6}\.json\.(\d+\.)?crswap$/.test(e.name))
+              .sort((a, b) => a.name.localeCompare(b.name));
             let previous = record.checksum;
             for (const [index, entry] of entries.entries()) {
               if (
@@ -603,9 +619,16 @@ export async function readApplicationOperations(
                 throw new Error(
                   "Missing, partial or ambiguous application event sequence.",
                 );
-              const event = verified<ApplicationEvent>(
-                await eventDir.readFileText([entry.name]),
-              );
+              const text = await eventDir.readFileText([entry.name]);
+              // The browser fills a new file in one step when it closes, so an
+              // empty record was never finished: it reads like a stop just
+              // before it. It stays as it is and its number is not reused. Any
+              // record lost later breaks the chain below and is still refused.
+              if (!text) {
+                operation.emptyEvents = (operation.emptyEvents ?? 0) + 1;
+                continue;
+              }
+              const event = verified<ApplicationEvent>(text);
               if (
                 event.schemaVersion !== 1 ||
                 event.operationId !== item.name ||
@@ -671,7 +694,7 @@ export async function appendApplicationEvent(
   const event = sealApplication({
     schemaVersion: 1 as const,
     operationId: operation.operationId,
-    sequence: operation.events.length + 1,
+    sequence: operation.events.length + (operation.emptyEvents ?? 0) + 1,
     previous: operation.events.at(-1)?.checksum ?? operation.record.checksum,
     at: new Date().toISOString(),
     ...fields,
