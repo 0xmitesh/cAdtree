@@ -625,3 +625,27 @@ test("backup warnings keep the technical text of an unreadable file", () => {
   assert.equal(details.open, false);
   assert.match(details.textContent!, /the working folder: held elsewhere/);
 });
+
+test("Restore asks again about the address when another folder is chosen", () => {
+  let restores = 0;
+  const show = (restoreFolder: { name: string }) =>
+    modal({
+      activeTab: "restore",
+      restoreFolder: restoreFolder as never,
+      restoreAddress: "D:\\Elsewhere",
+      onStartRestore: () => restores++,
+    });
+  const ui = render(show({ name: "Restored" }));
+  const click = (name: string) => fireEvent.click(ui.getByRole("button", { name }));
+  click("Restore into this folder");
+  assert.ok(ui.getByRole("button", { name: "Restore with this address" }));
+  // A folder of another name, then another folder of the same name.
+  for (const folder of [{ name: "Cadtree" }, { name: "Cadtree" }]) {
+    ui.rerender(show(folder));
+    click("Restore into this folder");
+    assert.equal(restores, 0);
+    assert.ok(ui.getByRole("button", { name: "Restore with this address" }));
+  }
+  click("Restore with this address");
+  assert.equal(restores, 1);
+});

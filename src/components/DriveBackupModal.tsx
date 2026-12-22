@@ -77,7 +77,12 @@ export function DriveBackupModal({
   const addressInputId = useId();
   const addressHelpId = useId();
   const isConnected = driveAuthState.connected && !tokenExpired;
-  const nameCheck = useFolderNameCheck(restoreFolder?.name ?? "", restoreAddress, "Restore with this address");
+  const nameCheck = useFolderNameCheck(
+    restoreFolder?.name ?? "",
+    restoreAddress,
+    "Restore with this address",
+    restoreFolder,
+  );
 
   const longRestoreAddress = (() => {
     if (!restoreFolder) return null;
