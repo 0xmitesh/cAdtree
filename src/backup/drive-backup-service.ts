@@ -53,6 +53,8 @@ import {
   isSystemClutterName,
   isTemporaryFileName,
   scanBranchChanges,
+  scanErrorDetail,
+  shownPath,
 } from "../engine/scanner";
 import { type VaultState } from "../engine/types";
 import { openExistingVault } from "../engine/vault-service";
@@ -97,6 +99,8 @@ export interface UnsavedProjectWarning {
   projectName: string;
   branchName: string;
   reason: string;
+  /** The browser's own message, for support. */
+  detail?: string;
 }
 
 export interface SkippedBackupEntry {
@@ -238,13 +242,15 @@ async function findProjectUnsavedWarnings(
       signal,
     });
     if (scan.errors.length > 0) {
+      const [first] = scan.errors;
       warnings.push({
         workspaceName,
         projectName,
         branchName: branch.name,
-        reason: scan.errors[0].detail
-          ? `Could not read ${scan.errors[0].path}.`
-          : `Could not read ${scan.errors[0].path}: ${scan.errors[0].error}`,
+        reason: first.detail
+          ? `Could not read ${shownPath(first.path)}.`
+          : `Could not read ${shownPath(first.path)}: ${first.error}`,
+        ...(first.detail ? { detail: scanErrorDetail([first]) } : {}),
       });
     } else if (scan.hasChanges) {
       warnings.push({

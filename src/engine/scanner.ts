@@ -103,9 +103,14 @@ export function shownPath(path: string): string {
   return path === '.' ? 'the working folder' : path;
 }
 
+/** Scan errors as part of one sentence: "<path>: <what happened>; ...", without the closing full stop. */
+export function listedErrors(errors: readonly ScanErrorEntry[]): string {
+  return errors.map((e) => `${shownPath(e.path)}: ${e.error.replace(/\.$/, '')}`).join('; ');
+}
+
 /** The technical text of the scan errors that have one, for Technical details. */
 export function scanErrorDetail(errors: readonly ScanErrorEntry[]): string {
-  return errors.flatMap((e) => (e.detail ? [`${e.path}: ${e.detail}`] : [])).join('; ');
+  return errors.flatMap((e) => (e.detail ? [`${shownPath(e.path)}: ${e.detail}`] : [])).join('; ');
 }
 
 /**

@@ -271,6 +271,12 @@ export function DriveBackupModal({
                             <li key={`${u.projectName}-${u.branchName}-${idx}`}>
                               {u.workspaceName} / {u.projectName} ({u.branchName}):{" "}
                               {u.reason}
+                              {u.detail ? (
+                                <details className="disclosure technical-details">
+                                  <summary>Technical details</summary>
+                                  <p className="file-path">{u.detail}</p>
+                                </details>
+                              ) : null}
                             </li>
                           ))}
                         </ul>

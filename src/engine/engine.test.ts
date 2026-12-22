@@ -1114,6 +1114,46 @@ test('read failures on an untracked lock file never block capture; the same fail
   );
 });
 
+test('a save stopped by a folder or the working folder names it as one and keeps the technical text', async () => {
+  const cases = [
+    { locked: 'sub', when: 'before', message: /because a folder could not be read \(sub\)\. / },
+    { locked: 'w', when: 'before', message: /because the working folder could not be read\. / },
+    { locked: 'sub/pin.SLDPRT', when: 'during', message: /because the file "sub\/pin\.SLDPRT" became unreadable while saving\./ },
+    { locked: 'sub', when: 'during', message: /because the folder "sub" became unreadable while saving\./ },
+    { locked: 'w', when: 'during', message: /because the working folder became unreadable while saving\./ },
+  ] as const;
+  for (const { locked, when, message } of cases) {
+    const root = new InMemoryFileSystemAdapter('locked-save');
+    const w = await root.getDirectory(['w'], { create: true });
+    const v = await root.getDirectory(['v'], { create: true });
+    await initializeProjectVault(w, v, 'LockedSave');
+    await w.writeFileBytes(['sub', 'pin.SLDPRT'], new Uint8Array([1]));
+    const lock = () => {
+      if (locked.endsWith('.SLDPRT')) root.markFileUnreadable(['w', ...locked.split('/')], 'held elsewhere');
+      else
+        root.setHooks({
+          onBeforeListEntries: (path) => {
+            if (path.endsWith(locked)) throw new Error('held elsewhere');
+          },
+        });
+    };
+    if (when === 'before') lock();
+    await assert.rejects(
+      captureRevision(w, v, {
+        branchId: MAIN_BRANCH_ID,
+        summary: 'locked',
+        notes: { problem: '', modification: '', observations: '' },
+        workingFolders: { [MAIN_BRANCH_ID]: w },
+        onProgress: (update) => {
+          if (when === 'during' && update.phase === 'checking_stability') lock();
+        },
+      }),
+      { name: 'PlainError', message, detail: 'held elsewhere' },
+      `${locked} ${when}`,
+    );
+  }
+});
+
 test('interrupted canonical object write leaves no permanent deadlock on retry for captures or references', async () => {
   const root = new InMemoryFileSystemAdapter('c2-repro');
   const working = await root.getDirectory(['working'], { create: true });

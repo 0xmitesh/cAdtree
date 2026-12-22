@@ -190,6 +190,27 @@ test("backup refuses when a ready project has unsaved working changes and skips 
   assert.deepEqual(await listDriveHomeBackups(drive), []);
 });
 
+test("an unreadable working file or folder is named in plain words, with the technical text kept", async () => {
+  for (const locked of ["file", "folder"]) {
+    const { homeRoot, proj } = await buildSampleHome();
+    const mainDir = proj.workingFolders["branch-main"]!;
+    if (locked === "file")
+      (mainDir as InMemoryFileSystemAdapter).markFileUnreadable(["Parts", "Jaw.SLDPRT"], "held elsewhere");
+    else
+      homeRoot.setHooks({
+        onBeforeListEntries: (path) => {
+          if (path.endsWith("working/main")) throw new Error("held elsewhere");
+        },
+      });
+    const [warning] = (await inspectHomeForBackup(homeRoot)).unsavedProjects;
+    assert.equal(
+      warning.reason,
+      locked === "file" ? "Could not read Parts/Jaw.SLDPRT." : "Could not read the working folder.",
+    );
+    assert.match(warning.detail!, /held elsewhere/);
+  }
+});
+
 test("resumable chunked upload splits files > threshold in 256 KiB multiples via Blob.slice and resumes after mid-upload interruption", async () => {
   const homeRoot = new InMemoryFileSystemAdapter("Big Home");
   const home = await createHome(homeRoot);

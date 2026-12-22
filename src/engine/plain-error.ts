@@ -8,6 +8,11 @@ export class PlainError extends Error {
   }
 }
 
+/** An error said in plain words, keeping the technical text when there is some. */
+export function errorWithDetail(message: string, detail: string | undefined): Error {
+  return detail ? new PlainError(message, detail) : new Error(message);
+}
+
 /**
  * Rewords the errors that would reach the screen in the browser's or the engine's own words.
  * It states only what the error itself shows, never a guessed cause.

@@ -575,3 +575,53 @@ test("M6 + M9 + N4: failed restore tells user to choose a new empty folder, reme
   assert.equal(restoredNotices.length, 1);
   assert.match(restoredNotices[0] ?? "", /remembered list/i);
 });
+
+const modal = (props: Partial<Parameters<typeof DriveBackupModal>[0]>) => {
+  const nothing = () => {};
+  return (
+    <DriveBackupModal
+      home={null}
+      driveAuthState={{ connected: true, expiresAt: Date.now() + 3600_000 }}
+      activeTab="backup"
+      connecting={false}
+      busy={false}
+      progress={null}
+      error={null}
+      tokenExpired={false}
+      plan={null}
+      backupResult={null}
+      backups={[{ folderId: "f", homeName: "Cadtree", createdAt: "2026-12-22T10:00:00.000Z" } as never]}
+      selectedBackupId="f"
+      onSelectBackup={nothing}
+      restoreFolder={null}
+      restoreAddress=""
+      onRestoreAddressChange={nothing}
+      onSwitchTab={nothing}
+      onConnectDrive={nothing}
+      onDisconnectDrive={nothing}
+      onRefreshPlan={nothing}
+      onStartBackup={nothing}
+      onRefreshBackups={nothing}
+      onPickRestoreFolder={nothing}
+      onStartRestore={nothing}
+      onCancelOperation={nothing}
+      onClose={nothing}
+      {...props}
+    />
+  );
+};
+
+test("backup warnings keep the technical text of an unreadable file", () => {
+  const plan = {
+    unsavedProjects: [
+      { workspaceName: "Client", projectName: "Gripper", branchName: "Main", reason: "Could not read the working folder.", detail: "the working folder: held elsewhere" },
+    ],
+    skippedEntries: [],
+    workspacesToBackup: [],
+    projectsToBackup: [],
+  } as never;
+  const ui = render(modal({ plan, home: { identity: { name: "Cadtree" } } as never }));
+  const details = ui.getByText("Technical details").closest("details")!;
+  assert.equal(details.open, false);
+  assert.match(details.textContent!, /the working folder: held elsewhere/);
+});

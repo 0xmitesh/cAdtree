@@ -8,7 +8,8 @@ import {
 } from "./branch-state";
 import { branchApplications } from "./application-records";
 import { caseLifecycle, lifecyclePath, sealLifecycle } from "./case-lifecycle";
-import { scanBranchChanges } from "./scanner";
+import { listedErrors, scanBranchChanges, scanErrorDetail } from "./scanner";
+import { errorWithDetail } from "./plain-error";
 import { throwIfCancelled, type CopyOptions } from "./copy-service";
 import type { VaultState } from "./types";
 
@@ -139,8 +140,9 @@ export async function changeCaseLifecycle(
         },
       );
       if (scan.errors.length)
-        throw new Error(
-          `Some of this case's files can't be read: ${scan.errors.map((error) => `${error.path}: ${error.error}`).join("; ")}. Reconnect or resolve them before hiding the case.`,
+        throw errorWithDetail(
+          `Some of this case's files can't be read: ${listedErrors(scan.errors)}. Reconnect or resolve them before hiding the case.`,
+          scanErrorDetail(scan.errors),
         );
       // Unsaved changes may stay in the folder, but only the ones the user was
       // warned about: this scan hashed every file again (no cache).

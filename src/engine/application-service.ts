@@ -51,7 +51,10 @@ import {
   isTemporaryFileName,
   partitionSystemFiles,
   scanBranchChanges,
+  listedErrors,
+  scanErrorDetail,
 } from "./scanner";
+import { errorWithDetail } from "./plain-error";
 import {
   inventorySignature,
   readVerifiedInventory,
@@ -225,8 +228,9 @@ async function cleanDestination(
     },
   );
   if (scan.errors.length)
-    throw new Error(
-      `Destination scan unavailable: ${scan.errors.map((e) => `${e.path}: ${e.error}`).join("; ")}`,
+    throw errorWithDetail(
+      `Destination scan unavailable: ${listedErrors(scan.errors)}.`,
+      scanErrorDetail(scan.errors),
     );
   const blocked = plan.actions
     .filter((a) => a.operation !== "keep")
