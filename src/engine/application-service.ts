@@ -1416,13 +1416,23 @@ async function assertReplaceRemovalsReady(
     `Changes differ from what you saw: ${appeared.join(", ")}. No working files were changed. Choose Put files back as they were (see the notice at the top), then try again.`,
   );
 }
+export interface RecoveryResult {
+  manualPaths: string[];
+  nothingWritten?: boolean;
+  /** Browser swap files found beside the files of this change. Never removed. */
+  swapFiles?: string[];
+  /** Folders the change made that stay because they hold a swap file. */
+  keptFolders?: string[];
+  /** Empty files removed where the change was adding a file; a copy is kept. */
+  removedEmpty?: string[];
+}
 export async function recoverApplication(
   vault: FileSystemDirectoryAdapter,
   projectId: string,
   branchId: string,
   operationId: string,
   options: ApplicationOptions,
-): Promise<{ manualPaths: string[]; nothingWritten?: boolean }> {
+): Promise<RecoveryResult> {
   return withProjectWriterLock(projectId, async () => {
     const state = await openExistingVault(vault);
     if (state.project.projectId !== projectId)
@@ -1435,35 +1445,171 @@ export async function recoverApplication(
         "Only an unfinished Bring back or Copy can be recovered here. If its records are unavailable, look at it yourself; a Bring back or Copy that was written can be saved (Save now) or left unsaved (Don't save it).",
       );
     const working = await connections(vault, state, branchId, options);
+    // The records as the stopped run left them, before this run adds to them.
+    const earlier = [...op.events];
+    // With an incomplete record, a path with no attempt record may still have
+    // been written, so every path of the plan counts as possibly attempted.
+    const uncertain = (op.emptyEvents ?? 0) > 0;
     await appendApplicationEvent(vault, op, { kind: "recovery-start" });
-    const pathsOf = (kind: ApplicationEventKind) =>
-      new Set(op.events.filter((e) => e.kind === kind).map((e) => e.path));
     // Every write to the folder is preceded by a verified attempt record. With
-    // none, nothing was written: what the folder holds now is the user's own.
-    if (!op.events.some((e) => e.kind === "attempt")) {
+    // all records complete and none of those, nothing was written: what the
+    // folder holds now is the user's own.
+    if (!uncertain && !earlier.some((e) => e.kind === "attempt")) {
       await appendApplicationEvent(vault, op, { kind: "recovered" });
       return { manualPaths: [], nothingWritten: true };
     }
-    const touched = pathsOf("attempt"),
-      written = pathsOf("written"),
-      /** Paths an earlier Put files back had started to restore. */
-      retried = pathsOf("recovery-attempt");
-    const manualPaths: string[] = [];
-    // Undo in reverse: first recreate folders this apply removed (shallowest first,
-    // so files can be restored into them). Never touches a folder that is already there.
+    const actions = changedActions(op.record);
+    const planned = plannedPaths(op.record);
+    const pathsOf = (kind: ApplicationEventKind) =>
+      new Set(earlier.filter((e) => e.kind === kind).map((e) => e.path));
+    const touched: Set<string | undefined> = uncertain
+        ? new Set(
+            [...actions, ...op.record.plan.folderActions].map((a) => a.path),
+          )
+        : pathsOf("attempt"),
+      written = pathsOf("written");
+    // True when an earlier Put files back found this file missing and started to
+    // write it, with no record about anything else since. An empty file there
+    // is what that write left.
+    const provenMissing = (path: string) => {
+      for (let i = earlier.length - 1; i >= 0; i--) {
+        const event = earlier[i];
+        if (event.kind === "recovery-start") continue;
+        if (event.kind !== "recovery-attempt" || event.path !== path) break;
+        if (event.missing) return true;
+      }
+      return false;
+    };
+    const manualPaths: string[] = [],
+      removedEmpty: string[] = [],
+      keptFolders: string[] = [];
+    // Nothing is put back under a path that is already left for the user.
+    const blocked = (path: string) =>
+      manualPaths.some((manual) =>
+        `${path}/`.toLowerCase().startsWith(`${manual}/`.toLowerCase()),
+      );
+    // The recovery ID is allocated lazily, when the first copy is kept.
+    let recoveryId: string | undefined;
+    const keepCopy = async (index: number, path: string, file: FileEntry) => {
+      recoveryId ??= await createEventFolder(
+        vault,
+        options.now,
+        (id) => applicationUnexpectedFolder(branchId, operationId, id),
+        "recovery",
+      );
+      await stageFile(
+        vault,
+        applicationUnexpectedPath(branchId, operationId, recoveryId, index),
+        working,
+        splitAndValidatePath(path),
+        file,
+        options.signal,
+      );
+    };
+    const putBackFile = async (index: number) => {
+      const action = actions[index];
+      throwIfCancelled(options.signal);
+      // Where the file has to be absent, the other spelling that belongs to
+      // another step of this operation is that step's business, not this one's.
+      const read = () =>
+        currentFile(
+          working,
+          action.path,
+          options.signal,
+          action.before === null ? planned : undefined,
+        );
+      let current: FileEntry | null;
+      try {
+        current = await read();
+      } catch (error) {
+        if (options.signal?.aborted) throw error;
+        manualPaths.push(action.path);
+        return;
+      }
+      if (same(current, action.before)) return;
+      // Putting a missing file back overwrites nothing, so it needs no proof.
+      // This is also the way out after a kept file is moved out of the folder.
+      const missing = current === null && action.before !== null;
+      const applied = touched.has(action.path) && same(current, action.after);
+      // An empty file proves nothing about who made it. Where a file was being
+      // added it goes only after a copy is kept; where a file was there before,
+      // only the records of an earlier recovery can show it is a leftover.
+      const empty = !uncertain && current?.size === 0;
+      const emptyAdded =
+        empty &&
+        action.before === null &&
+        touched.has(action.path) &&
+        !written.has(action.path);
+      const emptyLeftover =
+        empty && action.before !== null && provenMissing(action.path);
+      if (!missing && !applied && !emptyAdded && !emptyLeftover) {
+        // Retain a verified copy of unexpected bytes as well as leaving the live
+        // file untouched. No blind rollback of truncated writes or later CAD edits.
+        if (current) await keepCopy(index, action.path, current);
+        manualPaths.push(action.path);
+        return;
+      }
+      if (action.before)
+        await verifiedFile(
+          vault,
+          stagedPath(op, "before", index),
+          action.before,
+          options.signal,
+        );
+      else if (!applied) await keepCopy(index, action.path, current!);
+      await appendApplicationEvent(vault, op, {
+        kind: "recovery-attempt",
+        path: action.path,
+        ...(current === null ? { missing: true as const } : {}),
+      });
+      // Second read prevents a slow backup read from authorizing a later edit.
+      if (!same(await read(), current)) {
+        manualPaths.push(action.path);
+        return;
+      }
+      throwIfCancelled(options.signal);
+      if (action.before)
+        await working.writeFileStream(
+          splitAndValidatePath(action.path),
+          await vault.readFileStream(stagedPath(op, "before", index)),
+          { signal: options.signal, exclusive: current === null },
+        );
+      else await working.removeEntry(splitAndValidatePath(action.path));
+      if (!same(await read(), action.before))
+        throw new Error(
+          `Recovery verification failed for ${action.path}. Records are kept.`,
+        );
+      if (!action.before && !applied) removedEmpty.push(action.path);
+    };
+    // Undo in reverse. What the change added goes first, then the folders it
+    // made, so that a name that differs only in capitals is free again.
+    for (const [index, action] of actions.entries())
+      if (action.before === null) await putBackFile(index);
+    await removeCreatedFolders(
+      vault,
+      op,
+      working,
+      state,
+      touched,
+      manualPaths,
+      keptFolders,
+      options,
+    );
+    // Then the folders it removed come back (shallowest first, so files can be
+    // restored into them). Never touches a folder that is already there.
     for (const folder of foldersToRemove(op.record).reverse()) {
       throwIfCancelled(options.signal);
-      if (!touched.has(folder.path)) continue;
-      let state;
+      if (!touched.has(folder.path) || blocked(folder.path)) continue;
+      let found;
       try {
-        state = await folderState(working, folder.path);
+        found = await folderState(working, folder.path, planned);
       } catch (error) {
         if (options.signal?.aborted) throw error;
         manualPaths.push(folder.path);
         continue;
       }
-      if (state === "directory") continue;
-      if (state === "other") {
+      if (found === "directory") continue;
+      if (found === "other") {
         manualPaths.push(folder.path);
         continue;
       }
@@ -1486,217 +1632,95 @@ export async function recoverApplication(
           `Recovery verification failed for ${folder.path}. Records are kept.`,
         );
     }
-    // The recovery ID is allocated lazily, when the first unexpected file is staged.
-    let recoveryId: string | undefined;
-    // Added files are undone first, so that a removed file whose name differs
-    // only in capitals can come back.
-    const actions = changedActions(op.record);
-    const planned = plannedPaths(op.record);
-    // Real files of the case, never mistaken for a leftover swap file.
-    const realFiles = new Set([
-      ...actions.map((a) => a.path),
-      ...(state.revisions
-        .find((r) => r.manifest.revisionId === op.record!.plan.destinationRevisionId)
-        ?.manifest.files.map((f) => f.path) ?? []),
-    ]);
-    const order = [...actions.entries()].sort(
-      ([, a], [, b]) => Number(a.before !== null) - Number(b.before !== null),
-    );
-    for (const [index, action] of order) {
-      throwIfCancelled(options.signal);
-      // Where the file has to be absent, the other spelling that belongs to
-      // another step of this operation is that step's business, not this one's.
-      const read = () =>
-        currentFile(
-          working,
-          action.path,
-          options.signal,
-          action.before === null ? planned : undefined,
-        );
-      let current: FileEntry | null;
-      try {
-        current = await read();
-      } catch (error) {
-        if (options.signal?.aborted) throw error;
-        manualPaths.push(action.path);
-        continue;
-      }
-      if (touched.has(action.path) || retried.has(action.path))
-        await removeOwnSwapFiles(
-          vault,
-          working,
-          action.path,
-          [
-            ...(action.after &&
-            touched.has(action.path) &&
-            !written.has(action.path)
-              ? [stagedPath(op, "source", index)]
-              : []),
-            ...(action.before && retried.has(action.path)
-              ? [stagedPath(op, "before", index)]
-              : []),
-          ],
-          realFiles,
-          options.signal,
-        );
-      if (same(current, action.before)) continue;
-      // Putting a missing file back overwrites nothing, so it needs no proof.
-      // This is also the way out after a kept file is moved out of the folder.
-      const missing = current === null && action.before !== null;
-      // A stopped write that was creating a file leaves it empty. It is ours
-      // only when nothing was there before that write and it never finished:
-      // adding the file, or an earlier recovery writing a missing one back.
-      const emptyLeftover =
-        current?.size === 0 &&
-        ((action.before === null &&
-          touched.has(action.path) &&
-          !written.has(action.path)) ||
-          (action.before !== null && retried.has(action.path)));
-      if (
-        !missing &&
-        !emptyLeftover &&
-        (!touched.has(action.path) || !same(current, action.after))
-      ) {
-        // Retain a verified copy of unexpected bytes as well as leaving the live
-        // file untouched. No blind rollback of truncated writes or later CAD edits.
-        if (current) {
-          recoveryId ??= await createEventFolder(
-            vault,
-            options.now,
-            (id) => applicationUnexpectedFolder(branchId, operationId, id),
-            "recovery",
-          );
-          await stageFile(
-            vault,
-            applicationUnexpectedPath(branchId, operationId, recoveryId, index),
-            working,
-            splitAndValidatePath(action.path),
-            current,
-            options.signal,
-          );
-        }
-        manualPaths.push(action.path);
-        continue;
-      }
-      if (action.before)
-        await verifiedFile(
-          vault,
-          stagedPath(op, "before", index),
-          action.before,
-          options.signal,
-        );
-      await appendApplicationEvent(vault, op, {
-        kind: "recovery-attempt",
-        path: action.path,
-      });
-      // Second read prevents a slow backup read from authorizing a later edit.
-      if (!same(await read(), current)) {
-        manualPaths.push(action.path);
-        continue;
-      }
-      throwIfCancelled(options.signal);
-      if (action.before)
-        await working.writeFileStream(
-          splitAndValidatePath(action.path),
-          await vault.readFileStream(stagedPath(op, "before", index)),
-          { signal: options.signal, exclusive: current === null },
-        );
-      else await working.removeEntry(splitAndValidatePath(action.path));
-      if (!same(await read(), action.before))
-        throw new Error(
-          `Recovery verification failed for ${action.path}. Records are kept.`,
-        );
-    }
-    await removeCreatedFolders(vault, op, working, state, touched, manualPaths, options);
-    if (!manualPaths.length)
+    for (const [index, action] of actions.entries())
+      if (action.before !== null && !blocked(action.path))
+        await putBackFile(index);
+    let swapFiles: string[] = [];
+    if (!manualPaths.length) {
       await appendApplicationEvent(vault, op, { kind: "recovered" });
-    return { manualPaths };
-  });
-}
-/** True when `part` holds the first bytes of `whole` and nothing else. */
-async function isStartOf(
-  part: ReadableStream<Uint8Array>,
-  whole: ReadableStream<Uint8Array>,
-  signal?: AbortSignal,
-) {
-  const partReader = part.getReader(),
-    wholeReader = whole.getReader();
-  try {
-    let rest: Uint8Array = new Uint8Array();
-    for (;;) {
-      throwIfCancelled(signal);
-      const chunk = await partReader.read();
-      if (chunk.done) return true;
-      let left: Uint8Array = chunk.value;
-      while (left.length) {
-        if (!rest.length) {
-          const next = await wholeReader.read();
-          if (next.done) return false;
-          rest = next.value;
-          continue;
-        }
-        const length = Math.min(left.length, rest.length);
-        for (let i = 0; i < length; i++) if (left[i] !== rest[i]) return false;
-        left = left.subarray(length);
-        rest = rest.subarray(length);
-      }
+      // Real files of the case, never mistaken for a swap file.
+      const realFiles = new Set([
+        ...actions.map((a) => a.path),
+        ...(state.revisions
+          .find(
+            (r) =>
+              r.manifest.revisionId === op.record!.plan.destinationRevisionId,
+          )
+          ?.manifest.files.map((f) => f.path) ?? []),
+      ]);
+      swapFiles = await findSwapFiles(
+        working,
+        actions.map((a) => a.path),
+        keptFolders,
+        realFiles,
+      );
     }
-  } finally {
-    void partReader.cancel().catch(() => undefined);
-    void wholeReader.cancel().catch(() => undefined);
-  }
+    return {
+      manualPaths,
+      ...(swapFiles.length ? { swapFiles } : {}),
+      ...(keptFolders.length ? { keptFolders } : {}),
+      ...(removedEmpty.length ? { removedEmpty } : {}),
+    };
+  });
 }
 /**
  * A write stopped by a crash or a closed tab can leave the browser's swap file,
- * "<name>.crswap" (or "<name>.1.crswap"), beside the target. It is removed only
- * when the operation's records show it was writing this path and the file holds
- * nothing but the start of the bytes it was writing (`sources`, staged copies).
- * Anything else stays where it is.
+ * "<name>.crswap" (or "<name>.1.crswap"), beside the target. Nothing proves who
+ * wrote one and it blocks nothing, so it is only named to the user: never read,
+ * never removed. A folder that cannot be listed is passed over.
  */
-async function removeOwnSwapFiles(
-  vault: FileSystemDirectoryAdapter,
+async function findSwapFiles(
   working: FileSystemDirectoryAdapter,
-  path: string,
-  sources: string[][],
+  paths: string[],
+  keptFolders: string[],
   realFiles: ReadonlySet<string>,
-  signal?: AbortSignal,
 ) {
-  if (!sources.length) return;
-  const segments = splitAndValidatePath(path);
-  const name = segments.pop()!;
-  let dir = working;
-  for (const folder of segments) {
-    const entry = (await dir.listEntries()).find((e) => e.name === folder);
-    if (entry?.kind !== "directory") return;
-    dir = await dir.getDirectory([folder]);
-  }
-  for (const entry of await dir.listEntries()) {
-    if (
-      entry.kind !== "file" ||
-      !entry.name.startsWith(`${name}.`) ||
-      !/^(\d+\.)?crswap$/.test(entry.name.slice(name.length + 1)) ||
-      realFiles.has([...segments, entry.name].join("/"))
-    )
-      continue;
-    for (const source of sources)
-      if (
-        await isStartOf(
-          await dir.readFileStream([entry.name]),
-          await vault.readFileStream(source),
-          signal,
-        )
-      ) {
-        await dir.removeEntry([entry.name]);
-        break;
+  const found = new Set<string>();
+  const entriesOf = async (segments: string[]) => {
+    let dir = working;
+    for (const folder of segments) {
+      const entry = (await dir.listEntries()).find((e) => e.name === folder);
+      if (entry?.kind !== "directory") return [];
+      dir = await dir.getDirectory([folder]);
+    }
+    return dir.listEntries();
+  };
+  const collect = async (
+    segments: string[],
+    matches: (name: string) => boolean,
+  ) => {
+    try {
+      for (const entry of await entriesOf(segments)) {
+        const path = [...segments, entry.name].join("/");
+        if (entry.kind === "file" && matches(entry.name) && !realFiles.has(path))
+          found.add(path);
       }
+    } catch {
+      /* Only a notice: recovery has already finished. */
+    }
+  };
+  for (const path of paths) {
+    const segments = splitAndValidatePath(path);
+    const name = segments.pop()!;
+    await collect(
+      segments,
+      (other) =>
+        other.startsWith(`${name}.`) &&
+        /^(\d+\.)?crswap$/.test(other.slice(name.length + 1)),
+    );
   }
+  for (const folder of keptFolders)
+    await collect(splitAndValidatePath(folder), isSwapName);
+  return [...found].sort();
 }
+const isSwapName = (name: string) => /\.crswap$/i.test(name);
 /**
- * Last recovery step: remove folders this apply created, now that files are back.
+ * Remove the folders this apply created, after the files it added are gone.
  * Candidates are the created folder actions and the parent folders that file adds and
  * created folders brought along (never folders the destination baseline already had).
- * Deepest first; only a folder that is empty is removed, anything else is reported
- * for manual inspection. No file is ever deleted.
+ * Deepest first; only a folder that is empty is removed. One that holds nothing but
+ * swap files stays and is named; anything else is reported for manual inspection.
+ * No file is ever deleted.
  */
 async function removeCreatedFolders(
   vault: FileSystemDirectoryAdapter,
@@ -1705,6 +1729,7 @@ async function removeCreatedFolders(
   state: VaultState,
   touched: Set<string | undefined>,
   manualPaths: string[],
+  keptFolders: string[],
   options: ApplicationOptions,
 ) {
   const record = op.record!;
@@ -1746,21 +1771,30 @@ async function removeCreatedFolders(
       continue;
     }
     if (current === "missing") continue;
-    const inspect = async () =>
-      (
-        await (
-          await working.getDirectory(splitAndValidatePath(path))
-        ).listEntries()
-      ).length;
+    const inspect = async () => {
+      const entries = await (
+        await working.getDirectory(splitAndValidatePath(path))
+      ).listEntries();
+      if (!entries.length) return "empty";
+      return entries.every((entry) =>
+        entry.kind === "file"
+          ? isSwapName(entry.name)
+          : keptFolders.includes(`${path}/${entry.name}`),
+      )
+        ? "swap"
+        : "other";
+    };
     // A deeper manual path (or unknown baseline) keeps this folder as it is.
     const covered = () =>
       manualPaths.some((m) => m === path || m.startsWith(`${path}/`));
-    if (
-      (!baseline && !replace) ||
-      current === "other" ||
-      covered() ||
-      (await inspect())
-    ) {
+    let content: Awaited<ReturnType<typeof inspect>> = "other";
+    if ((baseline || replace) && current === "directory" && !covered())
+      content = await inspect();
+    if (content === "swap") {
+      keptFolders.push(path);
+      continue;
+    }
+    if (content === "other") {
       if (!covered()) manualPaths.push(path);
       continue;
     }
@@ -1769,10 +1803,10 @@ async function removeCreatedFolders(
       path,
     });
     // Second read prevents a slow check from authorizing a later edit.
-    if (await inspect()) {
-      manualPaths.push(path);
-      continue;
-    }
+    const again = await inspect();
+    if (again === "swap") keptFolders.push(path);
+    else if (again === "other") manualPaths.push(path);
+    if (again !== "empty") continue;
     await working.removeEntry(splitAndValidatePath(path));
     if ((await folderState(working, path)) !== "missing")
       throw new Error(

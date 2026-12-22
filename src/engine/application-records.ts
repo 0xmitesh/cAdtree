@@ -1,6 +1,7 @@
 import type { FileSystemDirectoryAdapter } from "./fs-adapter";
 import { splitAndValidatePath } from "./fs-adapter";
 import { hashString } from "./hash";
+import { getBranchBaseline } from "./branch-state";
 import type {
   ApplyMode,
   ApplyPreviewPlan,
@@ -78,6 +79,10 @@ export interface ApplicationEvent {
   reviewedChangesSignature?: string;
   /** `kept` only: project-relative folder of the readable copy (absent when nothing needed keeping). */
   keptAs?: string;
+  /** `recovery-attempt` of a file only: nothing was at the path when this try
+   * began, so an empty file there afterwards is what the try left. Records
+   * without it prove nothing. */
+  missing?: true;
   checksum: string;
 }
 export interface ApplicationOperation {
@@ -95,7 +100,8 @@ export interface ApplicationOperation {
     | "unavailable";
   record?: ApplicationRecord;
   events: ApplicationEvent[];
-  /** Event files a stopped write left empty; their numbers are not reused. */
+  /** Event files a stopped write left empty; their numbers are not reused. With
+   * any, cAdtree cannot tell how far the operation got. */
   emptyEvents?: number;
   capturedRevisionId?: string;
   error?: string;
@@ -358,7 +364,13 @@ function orderedFolders(
         a.path.localeCompare(b.path),
     );
 }
-function classify(operation: ApplicationOperation, state: VaultState) {
+/** `incompleteLast`: the last event file is empty, so more may have happened
+ * than the events show. */
+function classify(
+  operation: ApplicationOperation,
+  state: VaultState,
+  incompleteLast: boolean,
+) {
   const record = operation.record!;
   const events = operation.events;
   const replace = isReplaceMode(record.plan.mode);
@@ -532,11 +544,15 @@ function classify(operation: ApplicationOperation, state: VaultState) {
     throw new Error(
       "Application record was attached to more than one version.",
     );
+  // Nothing is ever written after an outcome that ends an operation.
+  if (incompleteLast && (terminal || published.size))
+    throw new Error("Invalid application event chain.");
   if (published.size) {
     operation.status = "captured";
     operation.capturedRevisionId = [...published][0];
   } else if (!terminal)
-    operation.status = applied && !recovering ? "applied" : "unresolved";
+    operation.status =
+      applied && !recovering && !incompleteLast ? "applied" : "unresolved";
 }
 export async function readApplicationOperations(
   vault: FileSystemDirectoryAdapter,
@@ -583,8 +599,10 @@ export async function readApplicationOperations(
           const plan = contents.some((e) => e.name === "plan.json")
             ? await dir.readFileText(["plan.json"])
             : "";
-          // Stopped before the plan was complete. Nothing is written without a
-          // plan, so there is nothing to undo. The folder is kept, never reused.
+          // Stopped between making the folder and finishing its plan. The plan is
+          // written and read back before anything else, so nothing was written to
+          // the working folder and there is nothing to undo. The folder is kept,
+          // never reused.
           if (
             !plan &&
             contents.every(
@@ -611,6 +629,7 @@ export async function readApplicationOperations(
               .filter((e) => !/^\d{6}\.json\.(\d+\.)?crswap$/.test(e.name))
               .sort((a, b) => a.name.localeCompare(b.name));
             let previous = record.checksum;
+            let afterEmpty = false;
             for (const [index, entry] of entries.entries()) {
               if (
                 entry.kind !== "file" ||
@@ -621,11 +640,13 @@ export async function readApplicationOperations(
                 );
               const text = await eventDir.readFileText([entry.name]);
               // The browser fills a new file in one step when it closes, so an
-              // empty record was never finished: it reads like a stop just
-              // before it. It stays as it is and its number is not reused. Any
-              // record lost later breaks the chain below and is still refused.
+              // empty record was never finished. It stays as it is and its number
+              // is not reused. It only says that something may have happened
+              // after the records before it: the one thing that can follow is
+              // putting the files back.
               if (!text) {
                 operation.emptyEvents = (operation.emptyEvents ?? 0) + 1;
+                afterEmpty = true;
                 continue;
               }
               const event = verified<ApplicationEvent>(text);
@@ -635,14 +656,16 @@ export async function readApplicationOperations(
                 event.sequence !== index + 1 ||
                 event.previous !== previous ||
                 !event.at ||
-                !kinds.includes(event.kind)
+                !kinds.includes(event.kind) ||
+                (afterEmpty && event.kind !== "recovery-start")
               )
                 throw new Error("Invalid application event chain.");
+              afterEmpty = false;
               previous = event.checksum;
               operation.events.push(event);
             }
-          }
-          classify(operation, state);
+            classify(operation, state, afterEmpty);
+          } else classify(operation, state, false);
           operations.push(operation);
         } catch (error) {
           operations.push(unavailable(branch.name, item.name, path, error));
@@ -652,7 +675,44 @@ export async function readApplicationOperations(
   } catch (error) {
     operations.push(unavailable("*", "unreadable", "applications", error));
   }
-  return operations;
+  return operations.map((op) =>
+    op.status === "unresolved" && op.emptyEvents && !isLatest(op, operations, state)
+      ? unavailable(
+          op.destinationBranchId,
+          op.operationId,
+          op.relativePath,
+          "A record of this change is incomplete, and cAdtree cannot show that nothing came after it on this case, so it leaves the files as they are.",
+        )
+      : op,
+  );
+}
+/**
+ * Whether no other change and no saved version came after `op` on its case. An
+ * operation with an empty record may only be put back then: nothing later is
+ * ever undone or contradicted. Anything that cannot be shown counts as later.
+ */
+function isLatest(
+  op: ApplicationOperation,
+  all: ApplicationOperation[],
+  state: VaultState,
+) {
+  const { createdAt, plan } = op.record!;
+  const later = all.some(
+    (other) =>
+      other !== op &&
+      (other.destinationBranchId === "*" ||
+        (other.destinationBranchId === op.destinationBranchId &&
+          !(other.record && other.record.createdAt < createdAt))),
+  );
+  if (later) return false;
+  try {
+    return (
+      getBranchBaseline(state, op.destinationBranchId)?.revisionId ===
+      plan.destinationRevisionId
+    );
+  } catch {
+    return false;
+  }
 }
 export function branchApplications(state: VaultState, branchId: string) {
   return (state.applicationOperations ?? []).filter(
@@ -687,6 +747,7 @@ export async function appendApplicationEvent(
         | "finalFiles"
         | "reviewedChangesSignature"
         | "keptAs"
+        | "missing"
       >
     >,
 ) {

@@ -423,6 +423,46 @@ test("a Discard that stopped at a folder spelled with other capitals can be put 
   assert.equal(await inventory(f.main), clean);
 });
 
+test("a half-finished capitals-only folder rename is put back in one go", async () => {
+  // How far the older version got before it stopped, and what it left on disk.
+  const stops: [string, string[], (main: InMemoryFileSystemAdapter) => Promise<unknown>][] = [
+    [
+      "old file and folder removed",
+      ["parts/arm.prt", "parts"],
+      (main) => main.removeEntry(["parts"], { recursive: true }),
+    ],
+    [
+      "new folder made",
+      ["parts/arm.prt", "parts", "Parts"],
+      async (main) => {
+        await main.removeEntry(["parts"], { recursive: true });
+        await main.getDirectory(["Parts"], { create: true });
+      },
+    ],
+    [
+      "new file written",
+      ["parts/arm.prt", "parts", "Parts", "Parts/arm.prt"],
+      (main) => replace(main, "parts/arm.prt", "Parts/arm.prt", "older bytes"),
+    ],
+  ];
+  for (const [label, attempted, leave] of stops) {
+    const f = await renamed("Parts/arm.prt", "parts/arm.prt");
+    const clean = await inventory(f.main);
+    const { plan, review } = await f.bringBack();
+    const id = await unfinished(f, body(plan, review), [
+      ["staged"],
+      ...attempted.map((path): [ApplicationEventKind, string] => ["attempt", path]),
+    ]);
+    await leave(f.main);
+    assert.deepEqual(
+      await putBack(f, id),
+      { manualPaths: [], status: "recovered" },
+      label,
+    );
+    assert.equal(await inventory(f.main), clean, label);
+  }
+});
+
 test("a capitals-only name does not hide another collision", async () => {
   const vault = new InMemoryFileSystemAdapter("Vault"),
     main = new InMemoryFileSystemAdapter("Main");
