@@ -625,12 +625,13 @@ export function buildApplyPreview(
     context.mode === "revert" ? version : (context.sourceCaseName ?? version);
   // Renaming by hand is not offered: cAdtree then tracks the new spelling as a
   // different file, which this same review refuses.
+  // Bring back takes every change, so only Copy files can leave these out.
   for (const { now, wanted } of capitals)
     blockers.push(
-      `"${now}" is spelled "${wanted}" in ${from}. ${ONLY_CAPITALS} Untick every row for "${now}" and "${wanted}" to ${
+      `"${now}" is spelled "${wanted}" in ${from}. ${ONLY_CAPITALS} ${
         context.mode === "revert"
-          ? `bring back the rest, or use "Create design case from this version" to open ${version} in its own folder.`
-          : "copy the rest."
+          ? `Use "Create design case from this version" to open ${version} in its own folder.`
+          : `Untick every row for "${now}" and "${wanted}" to copy the rest.`
       }`,
     );
   return {

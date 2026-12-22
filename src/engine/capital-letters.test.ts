@@ -76,7 +76,7 @@ async function renamed(older: string, newer: string) {
   await replace(main, older, newer, "newer bytes");
   await write(main, "other.txt", "o2");
   const v2 = await save("Second");
-  const bringBack = async (only: (path: string) => boolean = () => true) => {
+  const bringBack = async () => {
     const prepared = prepareApplyPreview(
       await openExistingVault(vault),
       v1,
@@ -86,7 +86,7 @@ async function renamed(older: string, newer: string) {
     if (prepared.status !== "available") throw new Error(prepared.reason);
     const choices = Object.fromEntries(
       prepared.context.rows
-        .filter((row) => row.kind === "available" && only(row.path))
+        .filter((row) => row.kind === "available")
         .map((row) => [
           row.path,
           { selected: true, decision: "use-source" as const },
@@ -115,7 +115,7 @@ test("Bring back refuses a change of capital letters only, with the way out, bef
     assert.deepEqual(
       plan.blockers,
       [
-        `"${now}" is spelled "${wanted}" in V1. cAdtree cannot change only the capital letters in a name, so nothing was changed. Untick every row for "${now}" and "${wanted}" to bring back the rest, or use "Create design case from this version" to open V1 in its own folder.`,
+        `"${now}" is spelled "${wanted}" in V1. cAdtree cannot change only the capital letters in a name, so nothing was changed. Use "Create design case from this version" to open V1 in its own folder.`,
       ],
       label,
     );
@@ -134,27 +134,15 @@ test("Bring back refuses a change of capital letters only, with the way out, bef
   }
 });
 
-test("both ways out that the refusal names work", async () => {
-  for (const [label, older, newer, now, wanted] of cases) {
+test("the way out that the refusal names works", async () => {
+  for (const [label, older, newer] of cases) {
     const f = await renamed(older, newer);
-    const under = (path: string) =>
-      [now, wanted].some((name) => path === name || path.startsWith(`${name}/`));
-    const rest = await f.bringBack((path) => !under(path));
-    assert.ok(rest.plan.ready, `${label}: ${rest.plan.blockers.join(" ")}`);
-    await applyReviewed(f.vault, rest.review, { workingFolders: f.folders });
-    assert.equal(await f.main.readFileText(["other.txt"]), "o1", label);
-    assert.equal(
-      await f.main.readFileText(newer.split("/")),
-      "newer bytes",
-      label,
-    );
-
-    const g = await renamed(older, newer);
+    const before = await inventory(f.main);
     const created = await createDesignBranch({
-      vaultDir: g.vault,
+      vaultDir: f.vault,
       destinationParent: new InMemoryFileSystemAdapter("Cases"),
-      workingFolders: g.folders,
-      sourceRevisionId: g.v1,
+      workingFolders: f.folders,
+      sourceRevisionId: f.v1,
       name: "From V1",
       reason: "",
     });
@@ -163,6 +151,7 @@ test("both ways out that the refusal names work", async () => {
       "older bytes",
       label,
     );
+    assert.equal(await inventory(f.main), before, label);
   }
 });
 
@@ -171,6 +160,7 @@ test("Copy files refuses a change of capital letters only and names the case", a
     main = new InMemoryFileSystemAdapter("Main");
   const folders: Record<string, FileSystemDirectoryAdapter> = { [MAIN]: main };
   await write(main, "Bracket.SLDPRT", "one");
+  await write(main, "other.txt", "o1");
   await initializeProjectVault(main, vault, "Capitals");
   const first = await captureRevision(main, vault, {
     branchId: MAIN,
@@ -187,6 +177,7 @@ test("Copy files refuses a change of capital letters only and names the case", a
     reason: "",
   });
   await replace(created.workingDir, "Bracket.SLDPRT", "BRACKET.SLDPRT", "two");
+  await write(created.workingDir, "other.txt", "o2");
   const saved = await captureRevision(created.workingDir, vault, {
     branchId: created.branch.branchId,
     summary: "Capitals",
@@ -215,6 +206,19 @@ test("Copy files refuses a change of capital letters only and names the case", a
   assert.deepEqual(plan.blockers, [
     `"Bracket.SLDPRT" is spelled "BRACKET.SLDPRT" in Lighter. cAdtree cannot change only the capital letters in a name, so nothing was changed. Untick every row for "Bracket.SLDPRT" and "BRACKET.SLDPRT" to copy the rest.`,
   ]);
+  // The way out it names: leave both spellings unticked and copy the rest.
+  delete choices["Bracket.SLDPRT"];
+  delete choices["BRACKET.SLDPRT"];
+  const rest = buildApplyPreview(prepared.context, choices, "");
+  assert.ok(rest.ready, rest.blockers.join(" "));
+  await applyReviewed(vault, applicationReview(rest, choices), {
+    workingFolders: {
+      ...folders,
+      [created.branch.branchId]: created.workingDir,
+    },
+  });
+  assert.equal(await main.readFileText(["other.txt"]), "o2");
+  assert.equal(await main.readFileText(["Bracket.SLDPRT"]), "one");
 });
 
 test("Discard refuses to undo a change of capital letters only and says how", async () => {
