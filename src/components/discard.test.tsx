@@ -163,6 +163,7 @@ test("discardAllPaths takes every change but leaves untracked OS clutter and loc
     deleted: [entry("Gone.txt")],
     addedDirectories: ["Added"],
     deletedDirectories: ["Old"],
+    errors: [],
   } as unknown as ScanResult;
   const baseline = { files: [entry("A.txt"), entry("Gone.txt")] } as never;
   assert.deepEqual(discardAllPaths(scan, baseline), ["A.txt", "Added", "Gone.txt", "New.txt", "Old"]);

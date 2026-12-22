@@ -13,7 +13,7 @@ import {
 } from "../engine/application-service";
 import { getBranchBaseline, type WorkingFolderBindings } from "../engine/branch-state";
 import type { FileSystemDirectoryAdapter } from "../engine/fs-adapter";
-import { partitionSystemFiles } from "../engine/scanner";
+import { isUnread, partitionSystemFiles } from "../engine/scanner";
 import type { RevisionManifest, ScanResult, VaultState } from "../engine/types";
 import { openExistingVault } from "../engine/vault-service";
 import { resolveManagedProject, type ManagedProject, type WorkspaceState } from "../engine/workspace-service";
@@ -41,6 +41,8 @@ export function discardAllPaths(scan: ScanResult, baseline: RevisionManifest): s
       ...partitionSystemFiles(scan.added, tracked).files.map((file) => file.path),
       ...scan.modified.map((change) => change.current.path),
       ...scan.deleted.map((file) => file.path),
+      // Unread files stay selected, so the plan stops and names them instead of leaving them out.
+      ...baseline.files.map((file) => file.path).filter((path) => isUnread(path, scan.errors)),
       ...scan.addedDirectories,
       ...scan.deletedDirectories,
     ]),

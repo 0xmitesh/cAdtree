@@ -2,6 +2,7 @@ import "../../tests/dom";
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { act, cleanup, render, renderHook } from "@testing-library/react";
+import { discardAllPaths } from "../app/useDiscardActions";
 import { useOperation } from "../app/useOperation";
 import { FileConflictError, InMemoryFileSystemAdapter } from "../engine/fs-adapter";
 import { scanBranchChanges } from "../engine/scanner";
@@ -49,6 +50,15 @@ test("nothing inside a folder that cannot be read is reported as deleted", async
   assert.deepEqual(scan.deletedDirectories, []);
   assert.equal(scan.errors[0].unreadable, "folder");
   assert.equal(scan.errors[0].error, "cAdtree could not read this folder.");
+});
+
+test("Discard all still takes a tracked file that cannot be read, so it is named and not left out", async () => {
+  const { root, baseline } = await savedFolder();
+  await root.writeFileBytes(["part.SLDPRT"], new Uint8Array([9]));
+  await root.writeFileBytes(["sub", "pin.SLDPRT"], new Uint8Array([9]));
+  root.markFileUnreadable(["part.SLDPRT"], "network error");
+  const scan = await scanBranchChanges(root, "branch-main", baseline);
+  assert.deepEqual(discardAllPaths(scan, baseline!), ["part.SLDPRT", "sub/pin.SLDPRT"]);
 });
 
 test("Changes never says 'Up to date' or 'No changes' while a file cannot be read", () => {

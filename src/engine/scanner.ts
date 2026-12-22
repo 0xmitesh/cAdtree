@@ -93,6 +93,11 @@ function unreadable(kind: 'file' | 'folder', path: string, err: unknown): ScanEr
   };
 }
 
+/** Whether `path` is, or sits inside, something the scan could not read. */
+export function isUnread(path: string, errors: readonly ScanErrorEntry[]): boolean {
+  return errors.some((e) => e.unreadable && (e.path === '.' || path === e.path || path.startsWith(`${e.path}/`)));
+}
+
 /**
  * Splits file-read errors into those for untracked OS clutter and temporary or lock files (dropped, never block
  * a capture) and the rest. Errors for tracked paths and for directories are kept.
@@ -369,8 +374,7 @@ export async function scanBranchChanges(
   }
 
   // What could not be read is unknown, not gone: never report it (or anything in it) as deleted.
-  const unread = enumerated.errors.filter((e) => e.unreadable).map((e) => e.path);
-  const wasRead = (path: string) => !unread.some((u) => u === '.' || path === u || path.startsWith(`${u}/`));
+  const wasRead = (path: string) => !isUnread(path, enumerated.errors);
 
   const deleted: FileEntry[] = [];
   for (const [prevPath, prevFile] of baselineFilesMap.entries()) {
