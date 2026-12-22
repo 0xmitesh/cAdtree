@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import App from "../App";
 import { createHome, createHomeWorkspace } from "../engine/home-service";
-import { importProject } from "../engine/workspace-service";
+import { createManagedBranch, importProject } from "../engine/workspace-service";
 import { InMemoryFileSystemAdapter } from "../engine/fs-adapter";
 import { getObjectPathSegments } from "../engine/object-store";
 import { copyVerifiedTree } from "../engine/copy-service";
@@ -118,6 +118,43 @@ test("a version whose completion marker is lost is named as incomplete", async (
   assert.doesNotMatch(notice.textContent!, /unfinished operation/);
   fireEvent.click(ui.getByRole("button", { name: "Review in Settings" }));
   assert.ok(ui.getByText(/V2 “Lighter housing” on Main is incomplete: /));
+});
+
+test("a lost version that a design case starts from is described as the read-only project it is", async () => {
+  const home = new InMemoryFileSystemAdapter("Cadtree");
+  await createHome(home);
+  const { workspace: { root } } = await createHomeWorkspace(home, "Workbench");
+  const source = new InMemoryFileSystemAdapter("Main CAD");
+  await source.writeFileBytes(["Part.SLDPRT"], bytes("alpha"));
+  const project = await importProject(root, source, "Actuator");
+  const main = project.workingFolders["branch-main"] as InMemoryFileSystemAdapter;
+  const save = async (summary: string) => (await captureRevision(main, project.vaultDir, {
+    branchId: "branch-main", summary, notes: { problem: "", modification: "", observations: "" },
+  })).revision;
+  await save("Original housing");
+  await main.writeFileBytes(["Part.SLDPRT"], bytes("beta!"));
+  const second = await save("Lighter housing");
+  await createManagedBranch(root, project.record.containerPath, { name: "Wider bracket", reason: "try", sourceRevisionId: second.manifest.revisionId });
+  await project.vaultDir.removeEntry(["completed", `${second.manifest.revisionId}.done.json`]);
+
+  const ui = render(<App />);
+  await openHomeWorkspace(ui, home);
+  fireEvent.click(ui.getByRole("button", { name: "Inspect project" }));
+  await waitFor(() => assert.ok(ui.getByRole("region", { name: "Project context" })));
+  await waitFor(() => assert.equal(appBusy(ui), false));
+  // The banner does not promise that another case can still save.
+  assert.match(ui.getByText("History needs attention.").parentElement!.textContent!, /Saving stays blocked until this is fixed\./);
+  const nav = (name: string) => fireEvent.click(within(ui.getByRole("navigation", { name: "Primary navigation" })).getByRole("button", { name }));
+  nav("History");
+  fireEvent.click(ui.getByRole("button", { name: /V1: Original housing/ }));
+  const detail = within(ui.container.querySelector<HTMLElement>(".revision-detail")!);
+  assert.equal((detail.getByRole("button", { name: "Export a copy" }) as HTMLButtonElement).disabled, true);
+  assert.equal((detail.getByRole("button", { name: "Create design case from this version" }) as HTMLButtonElement).disabled, true);
+  nav("Settings");
+  const text = ui.getByText(/V2 “Lighter housing” on Main is incomplete: /).textContent!;
+  assert.match(text, /keeps the whole project read-only: no saving on any case, no new design cases and no Export a copy\./);
+  assert.match(text, /open _RESTORE cAdtree\.html in the project folder/);
+  assert.doesNotMatch(text, /still works|save again/);
 });
 
 /** A home with one open project and two saved versions that share "Other.SLDPRT". */

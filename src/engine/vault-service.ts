@@ -13,7 +13,7 @@ import { readReferenceEvidence } from './references';
 import { revisionListingPath } from './offline-guide-paths';
 import { reconstructKnowledgeRecords } from '../knowledge/records/store';
 import type { KnowledgeSchemaRegistry } from '../knowledge/records/registry';
-import { branchNameKey, getBranchBaseline } from './branch-state';
+import { branchNameKey, getBranchBaseline, historyBlocksWrites } from './branch-state';
 import {
   BranchRecord,
   CADTREE_SCHEMA_VERSION,
@@ -1011,9 +1011,8 @@ async function describeUnmarkedVersions(
 ): Promise<void> {
   const { branches, revisions } = state;
   const caseName = (branchId: string) => branches.find((branch) => branch.branchId === branchId)?.name ?? 'an unknown case';
-  const blocked = branches.filter((branch) => componentWriteBlock(state)
-    || state.damagedBranchHeads[branch.branchId] || state.competingHeads[branch.branchId]?.length);
-  const open = branches.filter((branch) => !blocked.includes(branch) && !caseWriteBlock(state, branch.branchId));
+  const readOnly = historyBlocksWrites(state);
+  const rebuild = 'To get a saved version’s files out, open _RESTORE cAdtree.html in the project folder in Chrome or Edge.';
   const byId = new Map(unmarked.map(({ manifest }) => [manifest.revisionId, manifest]));
   // Another save already follows the same parent, so putting this one back would fork the case.
   const replaced = (manifest: RevisionManifest) => revisions.some((r) =>
@@ -1047,7 +1046,7 @@ async function describeUnmarkedVersions(
     const taken = needed.find(replaced);
     const sameNumber = !taken && revisions.some((r) => r.manifest.displayNumber === displayNumber);
     const name = caseName(branchId);
-    const caseOpen = open.some((branch) => branch.branchId === branchId);
+    const canSave = !readOnly && !componentWriteBlock(state) && !caseWriteBlock(state, branchId);
 
     const listing = (await vaultDir.hasFile(revisionListingPath(revisionId)))
       ? `Its file list is in vault/${revisionListingPath(revisionId).join('/')}.`
@@ -1059,29 +1058,28 @@ async function describeUnmarkedVersions(
     if (below.length) advice.push(`It was saved on top of ${listNames(below.map(number))}, incomplete too.`);
     if (dependents.length) {
       const list = listNames(dependents);
-      const where = blocked.length === branches.length && branches.length > 1 ? 'every case' : listNames(blocked.map((branch) => branch.name));
-      advice.push(`${list[0].toUpperCase()}${list.slice(1)} ${dependents.length === 1 ? 'depends' : 'depend'} on it${blocked.length ? `, and saving is blocked on ${where}` : ''}.`);
+      const effect = readOnly ? ', so cAdtree keeps the whole project read-only: no saving on any case, no new design cases and no Export a copy' : '';
+      advice.push(`${list[0].toUpperCase()}${list.slice(1)} ${dependents.length === 1 ? 'depends' : 'depend'} on it${effect}.`);
     }
 
     if (taken) {
       advice.push(`A later save has taken ${taken === manifest ? 'its place' : `the place of ${number(taken)}`}, so don’t put that file back.`);
       if (dependents.length) {
         const putting = taken === manifest ? 'Putting it back' : `Putting it back with the one for ${number(taken)}`;
-        advice.push(`${putting} would leave two latest versions on one case, which stops saving there and stops new design cases. cAdtree can’t lift the block yet. Export a copy still works for versions in History.`);
-        if (open.length) advice.push(`Saving still works on ${listNames(open.map((branch) => branch.name))}. To go on with a blocked case’s files, create a design case from a version in History and copy them into its folder.`);
+        advice.push(`${putting} would leave two latest versions on one case, which also keeps the project read-only. cAdtree can’t lift the block yet.`, rebuild);
       }
     } else {
       if (sameNumber) advice.push(`A later save also has the number ${number(manifest)}, so two versions will show it if you put this one back.`);
       // Saving on the lost version's case takes its place, so say which save to hold back.
-      const when = caseOpen && (dependents.length || sameNumber) ? ` before you save on ${name}` : '';
+      const when = canSave && sameNumber ? ` before you save on ${name}` : '';
       const together = others.length ? ` together with the one for ${listNames(others)}` : '';
       if (dependents.length) {
-        advice.push(`If you have ${files} in a backup, put ${them} back${when} to lift the block. Without ${them}, the block stays; Export a copy still works for versions in History.`);
+        advice.push(`If you have ${files} in a backup, put ${them} back to lift the block. Without ${them}, the block stays.`, rebuild);
       } else {
         advice.push(sameNumber
           ? `If you have that file in a backup, you can put it back${together}${when}.`
           : `If you have that file in a backup, put it back${together} before you save again.`);
-        if (!below.length && !above.length) advice.push(`If the save was interrupted, there is no such file${sameNumber ? ' and nothing more is needed' : caseOpen ? ' and you can just save again' : ''}.`);
+        if (!below.length && !above.length) advice.push(`If the save was interrupted, there is no such file${sameNumber ? ' and nothing more is needed' : canSave ? ' and you can just save again' : ''}.`);
       }
     }
     attempt.detail = advice.filter(Boolean).join(' ');

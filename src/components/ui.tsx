@@ -178,7 +178,7 @@ export function IntegrityNotice({ state }: { state: VaultState }) {
       {blocked ? "A case's starting version is damaged. " : ""}Check Settings →
       Troubleshooting.{" "}
       {savingBlocked
-        ? "Saving stays blocked on the affected case until this is fixed."
+        ? "Saving stays blocked until this is fixed."
         : badFiles.length
           ? "You can keep saving. A save that needs a damaged stored file stops with an error."
           : ""}
