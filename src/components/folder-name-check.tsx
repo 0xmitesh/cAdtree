@@ -2,6 +2,9 @@ import { useState } from "react";
 import { mismatchedFolderName } from "../utils/folder-path";
 import { Notice } from "./ui";
 
+/** A dialog can be taller than the window, with its buttons pinned over the bottom of it. */
+const reveal = (element: HTMLElement | null) => element?.scrollIntoView?.({ block: "center" });
+
 /** Holds back a typed address that ends in another name than the selected folder, once per address,
  * so the user checks it before it is used. It never blocks: a shortcut or link can carry another name. */
 export function useFolderNameCheck(folderName: string, input: string, confirmLabel = "Use this address") {
@@ -18,10 +21,12 @@ export function useFolderNameCheck(folderName: string, input: string, confirmLab
       return true;
     },
     notice: asking ? (
-      <Notice type="info">
-        This address ends in &ldquo;{typedName}&rdquo;, but the folder you selected is &ldquo;{folderName}&rdquo;. Check
-        it. If it is right, choose {confirmLabel}.
-      </Notice>
+      <div ref={reveal}>
+        <Notice type="info">
+          This address ends in &ldquo;{typedName}&rdquo;, but the folder you selected is &ldquo;{folderName}&rdquo;.
+          Check it. If it is right, choose {confirmLabel}.
+        </Notice>
+      </div>
     ) : null,
   };
 }

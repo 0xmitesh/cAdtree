@@ -32,11 +32,19 @@ test("an address ending in another folder name is checked with the user before i
 
   type("D:\\Some Other Folder");
   assert.ok(!text().includes("This address ends in"), "no warning while typing");
+  // The dialog can be taller than the window, so the notice has to scroll itself into view.
+  const revealed: string[] = [];
+  const scroll = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = function () {
+    revealed.push(this.textContent ?? "");
+  };
   click("Complete setup");
   await waitFor(() =>
     assert.ok(text().includes("This address ends in \u201cSome Other Folder\u201d, but the folder you selected is \u201cCadtree\u201d.")),
   );
   assert.deepEqual(saved, []);
+  HTMLElement.prototype.scrollIntoView = scroll;
+  assert.ok(revealed.some((shown) => shown.includes("This address ends in")));
 
   // Editing the address withdraws the question; the new address is checked again.
   type("D:\\Another");
