@@ -1515,13 +1515,15 @@ export async function recoverApplication(
         manualPaths.push(action.path);
         continue;
       }
-      if (touched.has(action.path))
+      if (touched.has(action.path) || retried.has(action.path))
         await removeOwnSwapFiles(
           vault,
           working,
           action.path,
           [
-            ...(action.after && !written.has(action.path)
+            ...(action.after &&
+            touched.has(action.path) &&
+            !written.has(action.path)
               ? [stagedPath(op, "source", index)]
               : []),
             ...(action.before && retried.has(action.path)
@@ -1532,16 +1534,20 @@ export async function recoverApplication(
           options.signal,
         );
       if (same(current, action.before)) continue;
+      // Putting a missing file back overwrites nothing, so it needs no proof.
+      // This is also the way out after a kept file is moved out of the folder.
+      const missing = current === null && action.before !== null;
       // A stopped write that was creating a file leaves it empty. It is ours
       // only when nothing was there before that write and it never finished:
-      // adding the file, or bringing back one the operation had removed.
+      // adding the file, or an earlier recovery writing a missing one back.
       const emptyLeftover =
         current?.size === 0 &&
         ((action.before === null &&
           touched.has(action.path) &&
           !written.has(action.path)) ||
-          (action.after === null && retried.has(action.path)));
+          (action.before !== null && retried.has(action.path)));
       if (
+        !missing &&
         !emptyLeftover &&
         (!touched.has(action.path) || !same(current, action.after))
       ) {

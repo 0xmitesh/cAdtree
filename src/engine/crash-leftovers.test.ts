@@ -227,6 +227,36 @@ test("Put files back keeps what the records do not prove is cAdtree's", async ()
   assert.equal(kept["z-last.txt.crswap"], "last");
 });
 
+test("Moving a changed file out of the folder always lets Put files back finish", async () => {
+  for (const path of ["big.bin", "extra.txt", "small.txt", "z-last.txt"]) {
+    const f = await fixture();
+    await f.bringBackStoppedAt("z-last.txt");
+    // Changed by hand while the case was blocked: it stays as it is.
+    await write(f.main, path, "new work");
+    assert.deepEqual((await f.putBack()).manualPaths, [path], path);
+    assert.equal((await everything(f.main))[path], "new work", path);
+    await f.main.removeEntry([path]);
+    await f.assertPutBack(path);
+  }
+});
+
+test("Put files back returns a file or folder that went missing", async () => {
+  // Never reached by the operation: moved out by hand afterwards.
+  let f = await fixture();
+  await f.bringBackStoppedAt("big.bin");
+  await f.main.removeEntry(["z-last.txt"]);
+  await f.assertPutBack("untouched file");
+
+  // Stopped again while the missing file was being written.
+  f = await fixture();
+  await f.bringBackStoppedAt("big.bin");
+  await f.main.removeEntry(["z-last.txt"]);
+  await f.stopAt("z-last.txt", f.putBack);
+  await write(f.main, "z-last.txt", "");
+  await write(f.main, "z-last.txt.crswap", "last t");
+  await f.assertPutBack("stopped while writing it");
+});
+
 test("A record the browser left empty does not block the case", async () => {
   // Stopped while the next record was being written.
   let f = await fixture();
