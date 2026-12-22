@@ -334,7 +334,13 @@ export function ChangesCaptureView({
           {scan
             ? "Checked " +
               formatTimestamp(scan.scannedAt) +
-              (checkFailed ? " · Not up to date" : isChecking ? "" : " · Up to date")
+              (checkFailed
+                ? " · Not up to date"
+                : isChecking
+                  ? ""
+                  : scan.errors.length
+                    ? " · Some files could not be read"
+                    : " · Up to date")
             : checkFailed || isChecking
               ? null
               : "Not checked yet"}
@@ -369,13 +375,23 @@ export function ChangesCaptureView({
           <strong>Some files could not be read. Saving is blocked.</strong>
           {scan.errors.map((e) => (
             <p key={e.path} className="file-path">
-              {e.path}: {e.error}
+              {e.path === "." ? "Working folder" : e.path}: {e.error}
             </p>
           ))}
           <p>If a file is open in another app, close it there, then try again.</p>
           <button className="text-button" onClick={onScan}>
             Retry scan
           </button>
+          {scan.errors.some((e) => e.detail) ? (
+            <details className="disclosure technical-details">
+              <summary>Technical details</summary>
+              {scan.errors.filter((e) => e.detail).map((e) => (
+                <p key={e.path} className="file-path">
+                  {e.path}: {e.detail}
+                </p>
+              ))}
+            </details>
+          ) : null}
         </Notice>
       ) : null}
       {scan?.skippedSystemFiles?.length ? (
@@ -413,7 +429,7 @@ export function ChangesCaptureView({
           .
         </Notice>
       ) : null}
-      {scan && !scan.hasChanges && !referenceChanged ? (
+      {scan && !scan.hasChanges && !scan.errors.length && !referenceChanged ? (
         <div className="calm-state">
           <span className="calm-check">✓</span>
           <div>

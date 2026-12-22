@@ -244,6 +244,12 @@ function StatusDock({
               Reconnect workspace
             </button>
           ) : null}
+          {banner.detail ? (
+            <details className="disclosure technical-details">
+              <summary>Technical details</summary>
+              <p className="file-path">{banner.detail}</p>
+            </details>
+          ) : null}
         </Notice>
       </div>
     </div>

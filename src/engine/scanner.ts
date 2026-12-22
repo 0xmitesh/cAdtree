@@ -84,6 +84,15 @@ function isUntrackedSystemPath(
   );
 }
 
+function unreadable(kind: 'file' | 'folder', path: string, err: unknown): ScanErrorEntry {
+  return {
+    path,
+    error: `cAdtree could not read this ${kind}.`,
+    detail: err instanceof Error ? err.message : String(err),
+    unreadable: kind,
+  };
+}
+
 /**
  * Splits file-read errors into those for untracked OS clutter and temporary or lock files (dropped, never block
  * a capture) and the rest. Errors for tracked paths and for directories are kept.
@@ -97,8 +106,7 @@ export function partitionSystemErrors(
   const kept: ScanErrorEntry[] = [];
   const skipped: string[] = [];
   for (const e of errors) {
-    const isFileError = e.error.startsWith('Unreadable file') || e.error.startsWith('File size changed');
-    if (isFileError && isUntrackedSystemPath(e.path, expectedPaths, known)) {
+    if (e.unreadable === 'file' && isUntrackedSystemPath(e.path, expectedPaths, known)) {
       skipped.push(e.path);
     } else {
       kept.push(e);
@@ -175,10 +183,7 @@ export async function enumerateWorkingFolder(
       entries = await currentDir.listEntries();
     } catch (err) {
       const dirPath = prefixSegments.length > 0 ? prefixSegments.join('/') : '.';
-      errors.push({
-        path: dirPath,
-        error: `Unreadable directory: ${err instanceof Error ? err.message : String(err)}`,
-      });
+      errors.push(unreadable('folder', dirPath, err));
       return;
     }
 
@@ -206,10 +211,7 @@ export async function enumerateWorkingFolder(
           const childDir = await currentDir.getDirectory([entry.name], { create: false });
           await walk(childDir, relSegments);
         } catch (err) {
-          errors.push({
-            path: relPath,
-            error: `Failed to traverse directory: ${err instanceof Error ? err.message : String(err)}`,
-          });
+          errors.push(unreadable('folder', relPath, err));
         }
       } else if (entry.kind === 'file') {
         try {
@@ -228,6 +230,7 @@ export async function enumerateWorkingFolder(
             errors.push({
               path: relPath,
               error: `File size changed while reading (${stat.size} -> ${size} bytes). Save and close your files in the app you use, then try again.`,
+              unreadable: 'file',
             });
             continue;
           }
@@ -244,10 +247,7 @@ export async function enumerateWorkingFolder(
           if (err instanceof DOMException && err.name === 'AbortError') {
             throw err;
           }
-          errors.push({
-            path: relPath,
-            error: `Unreadable file: ${err instanceof Error ? err.message : String(err)}`,
-          });
+          errors.push(unreadable('file', relPath, err));
         }
       }
     }
@@ -368,9 +368,13 @@ export async function scanBranchChanges(
     }
   }
 
+  // What could not be read is unknown, not gone: never report it (or anything in it) as deleted.
+  const unread = enumerated.errors.filter((e) => e.unreadable).map((e) => e.path);
+  const wasRead = (path: string) => !unread.some((u) => u === '.' || path === u || path.startsWith(`${u}/`));
+
   const deleted: FileEntry[] = [];
   for (const [prevPath, prevFile] of baselineFilesMap.entries()) {
-    if (!seenPaths.has(prevPath)) {
+    if (!seenPaths.has(prevPath) && wasRead(prevPath)) {
       deleted.push(prevFile);
     }
   }
@@ -379,7 +383,7 @@ export async function scanBranchChanges(
   const currentDirsSet = new Set(enumerated.directories);
   const addedDirectories = enumerated.directories.filter((d) => !baselineDirsSet.has(d));
   const deletedDirectories = Array.from(baselineDirsSet)
-    .filter((d) => !currentDirsSet.has(d))
+    .filter((d) => !currentDirsSet.has(d) && wasRead(d))
     .sort((a, b) => a.localeCompare(b));
 
   const isFirstSnapshot = baselineManifest === null;

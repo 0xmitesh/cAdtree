@@ -4,6 +4,7 @@ import {
   splitAndValidatePath,
   validateDirectoryIsolation,
 } from './fs-adapter';
+import { PlainError } from './plain-error';
 import { hashString } from './hash';
 import { assertHoldsProjectWriterLock, DRIVE_BACKUP_LOCK_HOLDER, withProjectWriterLock, type ProjectWriterLock } from './locks';
 import { applicationCaptureBlock, branchApplications, linkApplicationCapture } from './application-records';
@@ -265,9 +266,9 @@ export async function captureUnderLock(
 
   if (freshScan.errors.length > 0) {
     const firstErr = freshScan.errors[0];
-    throw new Error(
-      `Nothing was saved because a file could not be read (${firstErr.path}): ${firstErr.error.replace(/\.$/, '')}. If it is open in another app, close it there, then try again.`
-    );
+    const reason = firstErr.detail ? '' : `: ${firstErr.error.replace(/\.$/, '')}`;
+    const message = `Nothing was saved because a file could not be read (${firstErr.path})${reason}. If it is open in another app, close it there, then try again.`;
+    throw firstErr.detail ? new PlainError(message, firstErr.detail) : new Error(message);
   }
 
   // The caller's exact expected content (e.g. an Apply's result): any edit made

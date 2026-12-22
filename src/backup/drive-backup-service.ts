@@ -242,7 +242,9 @@ async function findProjectUnsavedWarnings(
         workspaceName,
         projectName,
         branchName: branch.name,
-        reason: `Could not read ${scan.errors[0].path}: ${scan.errors[0].error}`,
+        reason: scan.errors[0].detail
+          ? `Could not read ${scan.errors[0].path}.`
+          : `Could not read ${scan.errors[0].path}: ${scan.errors[0].error}`,
       });
     } else if (scan.hasChanges) {
       warnings.push({
