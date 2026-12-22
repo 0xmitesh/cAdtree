@@ -307,11 +307,15 @@ async function assertFolderRemovalsReady(
     );
 }
 /** Absence is established by readable directory entries, never by hasFile (which
- * deliberately hides errors in some adapters). Reject case aliases and directory paths. */
+ * deliberately hides errors in some adapters). Reject case aliases and directory paths,
+ * except that a different-case entry at a path in `otherSpellings` means this exact
+ * name is absent (recovery of an operation that changed only capital letters). */
 async function currentFile(
   root: FileSystemDirectoryAdapter,
   path: string,
   signal?: AbortSignal,
+  /** Other spellings that mean only "this exact name is not there". */
+  otherSpellings?: ReadonlySet<string>,
 ): Promise<FileEntry | null> {
   const segments = splitAndValidatePath(path);
   let dir = root;
@@ -320,8 +324,11 @@ async function currentFile(
       (e) => e.name.toLowerCase() === name.toLowerCase(),
     );
     if (!matches.length) return null;
-    if (matches.length !== 1 || matches[0].name !== name)
+    if (matches.length !== 1 || matches[0].name !== name) {
+      const spelled = [...segments.slice(0, index), matches[0].name].join("/");
+      if (matches.length === 1 && otherSpellings?.has(spelled)) return null;
       throw new Error(`Case collision at ${path}. Manual inspection required.`);
+    }
     if (index < segments.length - 1) {
       if (matches[0].kind !== "directory")
         throw new Error(`File/directory collision at ${path}.`);
@@ -351,6 +358,7 @@ const same = (a: FileEntry | null, b: FileEntry | null) =>
 async function folderState(
   root: FileSystemDirectoryAdapter,
   path: string,
+  otherSpellings?: ReadonlySet<string>,
 ): Promise<"directory" | "missing" | "other"> {
   const segments = splitAndValidatePath(path);
   let dir = root;
@@ -359,14 +367,27 @@ async function folderState(
       (e) => e.name.toLowerCase() === name.toLowerCase(),
     );
     if (!matches.length) return "missing";
-    if (matches.length !== 1 || matches[0].name !== name)
+    if (matches.length !== 1 || matches[0].name !== name) {
+      const spelled = [...segments.slice(0, index), matches[0].name].join("/");
+      if (matches.length === 1 && otherSpellings?.has(spelled)) return "missing";
       throw new Error(`Case collision at ${path}. Manual inspection required.`);
+    }
     if (matches[0].kind !== "directory") return "other";
     if (index < segments.length - 1) dir = await dir.getDirectory([name]);
   }
   return "directory";
 }
 const folderDepth = (path: string) => path.split("/").length;
+/** Every path an operation names, with the folders above each. */
+function plannedPaths(record: ApplicationRecord) {
+  const paths = new Set<string>();
+  for (const action of [...changedActions(record), ...record.plan.folderActions]) {
+    const segments = action.path.split("/");
+    for (let i = 1; i <= segments.length; i++)
+      paths.add(segments.slice(0, i).join("/"));
+  }
+  return paths;
+}
 function stagedPath(
   op: ApplicationOperation,
   side: "before" | "source",
@@ -1455,11 +1476,27 @@ export async function recoverApplication(
     }
     // The recovery ID is allocated lazily, when the first unexpected file is staged.
     let recoveryId: string | undefined;
-    for (const [index, action] of changedActions(op.record).entries()) {
+    // Added files are undone first, so that a removed file whose name differs
+    // only in capitals can come back.
+    const actions = changedActions(op.record);
+    const planned = plannedPaths(op.record);
+    const order = [...actions.entries()].sort(
+      ([, a], [, b]) => Number(a.before !== null) - Number(b.before !== null),
+    );
+    for (const [index, action] of order) {
       throwIfCancelled(options.signal);
+      // Where the file has to be absent, the other spelling that belongs to
+      // another step of this operation is that step's business, not this one's.
+      const read = () =>
+        currentFile(
+          working,
+          action.path,
+          options.signal,
+          action.before === null ? planned : undefined,
+        );
       let current: FileEntry | null;
       try {
-        current = await currentFile(working, action.path, options.signal);
+        current = await read();
       } catch (error) {
         if (options.signal?.aborted) throw error;
         manualPaths.push(action.path);
@@ -1500,9 +1537,7 @@ export async function recoverApplication(
         path: action.path,
       });
       // Second read prevents a slow backup read from authorizing a later edit.
-      if (
-        !same(await currentFile(working, action.path, options.signal), current)
-      ) {
+      if (!same(await read(), current)) {
         manualPaths.push(action.path);
         continue;
       }
@@ -1514,12 +1549,7 @@ export async function recoverApplication(
           { signal: options.signal, exclusive: current === null },
         );
       else await working.removeEntry(splitAndValidatePath(action.path));
-      if (
-        !same(
-          await currentFile(working, action.path, options.signal),
-          action.before,
-        )
-      )
+      if (!same(await read(), action.before))
         throw new Error(
           `Recovery verification failed for ${action.path}. Records are kept.`,
         );
@@ -1576,7 +1606,9 @@ async function removeCreatedFolders(
     throwIfCancelled(options.signal);
     let current;
     try {
-      current = await folderState(working, path);
+      // Every candidate is a folder to remove, so another spelling that the
+      // operation also names counts as already gone.
+      current = await folderState(working, path, plannedPaths(record));
     } catch (error) {
       if (options.signal?.aborted) throw error;
       manualPaths.push(path);

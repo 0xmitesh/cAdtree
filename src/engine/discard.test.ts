@@ -632,3 +632,45 @@ test("selecting a folder that exists on both sides takes everything below it tha
   // Nothing differs below it any more.
   assert.match((await f.plan(["Old"])).plan.blockers.join(" "), /Old has no unsaved change/);
 });
+
+test("Get this version of a file whose capitals changed runs after renaming it back, and saves", async () => {
+  const f = await setup();
+  const save = (summary: string) =>
+    captureRevision(f.main, f.vault, {
+      branchId: "branch-main",
+      summary,
+      notes,
+      workingFolders: f.folders,
+    });
+  await f.main.removeEntry(["A.txt"]);
+  await f.w(f.main, "a.txt", "a2");
+  await save("Capitals");
+  await f.main.removeEntry(["a.txt"]);
+  await f.w(f.main, "A.txt", "a2");
+  const state = await f.state();
+  const target = f.r1.revision.manifest.revisionId;
+  const plan = buildReplacePlan(
+    state,
+    await scanForReplace(
+      f.main,
+      "branch-main",
+      getBranchBaseline(state, "branch-main")!,
+    ),
+    target,
+    ["A.txt"],
+    "restore-file",
+  );
+  assert.ok(plan.ready, plan.blockers.join(" "));
+  await replaceWorkingFiles(f.vault, f.projectFolder, {
+    mode: "restore-file",
+    projectId: f.projectId,
+    branchId: "branch-main",
+    targetRevisionId: target,
+    paths: ["A.txt"],
+    expectedPlanHash: replacePlanHash(plan),
+    workingFolders: f.folders,
+    now: () => NOW,
+  });
+  assert.equal(await f.main.readFileText(["A.txt"]), "a1");
+  await save("Back");
+});

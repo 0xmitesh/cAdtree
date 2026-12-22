@@ -56,6 +56,8 @@ export interface ApplyPreviewContext {
   /** Copy only: the base was reached through an earlier Copy, not the parent
    * line alone. Display only; nothing is stored. */
   baseViaCopy: boolean;
+  /** The name of the case the source version was saved in. */
+  sourceCaseName?: string;
   rows: PreviewFileRow[];
 }
 export type ApplyPreviewPreparation =
@@ -417,6 +419,9 @@ export function prepareApplyPreview(
         source,
         destination,
         baseViaCopy,
+        sourceCaseName: state.branches.find(
+          (branch) => branch.branchId === source.manifest.branchId,
+        )?.name,
         rows,
       },
     };
@@ -427,6 +432,30 @@ export function prepareApplyPreview(
     };
   }
 }
+
+/** Names that would differ only in upper or lower case from a name the case holds
+ * now, including a name the same plan removes: a write cannot change just the
+ * capitals. Reports the outermost differing folder or file, once. */
+function capitalOnlyClashes(now: Iterable<string>, written: Iterable<string>) {
+  const prefixes = (path: string) =>
+    path.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/"));
+  const held = new Map<string, string>();
+  for (const path of now)
+    for (const prefix of prefixes(path)) held.set(prefix.toLowerCase(), prefix);
+  const clashes = new Map<string, string>();
+  for (const path of written)
+    for (const wanted of prefixes(path)) {
+      const current = held.get(wanted.toLowerCase());
+      if (current === undefined) break;
+      if (current !== wanted) {
+        clashes.set(current, wanted);
+        break;
+      }
+    }
+  return [...clashes].map(([current, wanted]) => ({ now: current, wanted }));
+}
+const ONLY_CAPITALS =
+  "cAdtree cannot change only the capital letters in a name, so nothing was changed.";
 
 /** An explicit, ephemeral plan. Unresolved choices retain Destination provisionally.
  * No filesystem access, mutation, durable provenance or authorization for working edits. */
@@ -527,6 +556,7 @@ export function buildApplyPreview(
   // empty in the result (the source deletes files only when they are selected).
   const directories = new Set(context.destination.manifest.directories);
   const collisions: string[] = [];
+  let capitals: ReturnType<typeof capitalOnlyClashes> = [];
   const caseClashInput: string[] = [];
   const created = folderActions.filter((a) => a.operation === "create");
   const removed = new Set(
@@ -558,9 +588,20 @@ export function buildApplyPreview(
     for (const path of result.keys())
       if (directories.has(path))
         collisions.push(`File/directory path collision at "${path}".`);
-    collisions.push(
-      ...checkCaseInsensitiveCollisions([...result.keys(), ...caseClashInput]),
-    );
+    // Only a name the plan takes away is a change of capitals; two names that
+    // would both stay are an ordinary collision.
+    capitals = capitalOnlyClashes(
+      [
+        ...context.destination.manifest.files.map((file) => file.path),
+        ...context.destination.manifest.directories,
+      ],
+      [...result.keys(), ...caseClashInput],
+    ).filter(({ now }) => !result.has(now) && !directories.has(now));
+    // A capitals-only change has its own plain blocker below.
+    if (!capitals.length)
+      collisions.push(
+        ...checkCaseInsensitiveCollisions([...result.keys(), ...caseClashInput]),
+      );
   } catch (error) {
     collisions.push(error instanceof Error ? error.message : String(error));
   }
@@ -578,6 +619,19 @@ export function buildApplyPreview(
   if (collisions.length)
     blockers.push(
       "Resolve file/directory path collisions; this result cannot be marked ready.",
+    );
+  const version = formatRevisionNumber(context.source.manifest.displayNumber);
+  const from =
+    context.mode === "revert" ? version : (context.sourceCaseName ?? version);
+  // Renaming by hand is not offered: cAdtree then tracks the new spelling as a
+  // different file, which this same review refuses.
+  for (const { now, wanted } of capitals)
+    blockers.push(
+      `"${now}" is spelled "${wanted}" in ${from}. ${ONLY_CAPITALS} Untick every row for "${now}" and "${wanted}" to ${
+        context.mode === "revert"
+          ? `bring back the rest, or use "Create design case from this version" to open ${version} in its own folder.`
+          : "copy the rest."
+      }`,
     );
   return {
     mode: context.mode,
@@ -834,20 +888,20 @@ export function buildReplacePlan(
     for (const error of scan.errors)
       if (touched.some((path) => related(path, error.path)))
         blockers.push(`Can't read ${error.path}: ${error.error}`);
-    // A written name must not clash (case only) with an entry that stays.
-    const staying = [
-      ...[...workingFiles.keys()].filter((path) => fileActions.get(path)?.after !== null),
-      ...[...workingDirs].filter((dir) => !removes.has(dir)),
-    ];
-    const byKey = new Map(staying.map((path) => [path.toLowerCase(), path]));
-    for (const path of [
-      ...[...fileActions.values()].filter((a) => a.after && !a.before).map((a) => a.path),
-      ...creates,
-    ]) {
-      const other = byKey.get(path.toLowerCase());
-      if (other && other !== path)
-        blockers.push(`Case-insensitive path collision between "${other}" and "${path}".`);
-    }
+    // A written name must not differ only in capitals from a name in the folder
+    // now, even one this plan removes.
+    for (const { now, wanted } of capitalOnlyClashes(
+      [...workingFiles.keys(), ...workingDirs],
+      [
+        ...[...fileActions.values()].filter((a) => a.after && !a.before).map((a) => a.path),
+        ...creates,
+      ],
+    ))
+      blockers.push(
+        mode === "discard"
+          ? `"${now}" was saved as "${wanted}". ${ONLY_CAPITALS} To undo the change, rename it back to "${wanted}" in your file manager. To keep the new spelling, save a version.`
+          : `"${now}" is spelled "${wanted}" in that version. ${ONLY_CAPITALS} Rename "${now}" to "${wanted}" in your file manager and try again, or use "Export a copy".`,
+      );
   } catch (error) {
     blockers.push(error instanceof Error ? error.message : String(error));
   }

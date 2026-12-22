@@ -1799,10 +1799,9 @@ test("case-only folder renames are blocked at review and nothing is written", as
     const f = await folderFixture({ r1, r2 });
     const { plan, review } = await f.review();
     assert.equal(plan.ready, false, name);
-    assert.ok(plan.collisions.length > 0, name);
-    assert.ok(plan.blockers.some((b) => /collisions/.test(b)), name);
+    assert.ok(plan.blockers.some((b) => /capital letters/.test(b)), name);
     const before = await inventory(f.main);
-    await assert.rejects(applyReviewed(f.vault, review, f.options), /collisions/, name);
+    await assert.rejects(applyReviewed(f.vault, review, f.options), /capital letters/, name);
     assert.equal(await inventory(f.main), before, name);
     assert.equal(branchApplications(await openExistingVault(f.vault), "branch-main").length, 0, name);
   }
