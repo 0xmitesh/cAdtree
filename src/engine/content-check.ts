@@ -57,26 +57,47 @@ export async function applyKnownDamage(
 }
 
 /**
+ * Drops another version's damage warnings for stored files that this check read and
+ * found sound. It claims nothing more: that version's other files were not read now.
+ */
+export function withoutRepaired(revision: ReconstructedRevision, checked: ReconstructedRevision): ReconstructedRevision {
+  if (!revision.damagedFiles || !(checked.integrityStatus === 'objects_verified' || checked.damagedFiles)) return revision;
+  const sound = new Set(checked.manifest.files.map((file) => file.sha256));
+  for (const file of checked.damagedFiles ?? []) sound.delete(file.sha256);
+  const remaining = revision.damagedFiles.filter((file) => !sound.has(file.sha256));
+  if (remaining.length === revision.damagedFiles.length) return revision;
+  return remaining.length > 0
+    ? { ...revision, damagedFiles: remaining }
+    : { ...revision, damagedFiles: undefined, checkedAt: undefined };
+}
+
+/**
  * Notes what a content check found. Stored files the check read are replaced by
- * its result; ones it didn't read stay listed.
+ * its result; ones it didn't read stay listed. With nothing to change it asks for
+ * no lock and never calls `beforeWrite`, so it can't report a failure to note.
  */
 export async function rememberContentCheck(
   vaultDir: FileSystemDirectoryAdapter,
   projectId: string,
-  checked: ReconstructedRevision[]
+  checked: ReconstructedRevision[],
+  beforeWrite?: () => Promise<unknown>
 ): Promise<void> {
-  await withProjectWriterLock(projectId, async () => {
+  // A damaged version record was not able to say which files to read, so it changes nothing.
+  const read = checked.filter((revision) => revision.integrityStatus === 'objects_verified' || revision.damagedFiles);
+  /** The new list, or null when the one on disk already says the same. */
+  const changedList = async () => {
     const before = await readDamagedObjects(vaultDir, projectId);
     const after = new Set(before);
-    // A damaged version record was not able to say which files to read, so it changes nothing.
-    const read = checked.filter((revision) => revision.integrityStatus === 'objects_verified' || revision.damagedFiles);
     for (const revision of read) for (const file of revision.manifest.files) after.delete(file.sha256);
     for (const revision of read) for (const file of revision.damagedFiles ?? []) after.add(file.sha256);
-    if (after.size === 0) {
-      if (await vaultDir.hasFile(CONTENT_CHECK_SEGMENTS)) await vaultDir.removeEntry(CONTENT_CHECK_SEGMENTS);
-      return;
-    }
-    if (after.size === before.size && [...after].every((sha) => before.has(sha))) return;
+    return after.size === before.size && [...after].every((sha) => before.has(sha)) ? null : after;
+  };
+  if (!(await changedList())) return;
+  await withProjectWriterLock(projectId, async () => {
+    const after = await changedList();
+    if (!after) return;
+    await beforeWrite?.();
+    if (after.size === 0) return vaultDir.removeEntry(CONTENT_CHECK_SEGMENTS);
     await vaultDir.getDirectory(['cache'], { create: true });
     await vaultDir.writeFileText(
       CONTENT_CHECK_SEGMENTS,

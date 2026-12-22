@@ -1,7 +1,7 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { HomeAddress } from "../components/FolderAddressDialog";
 import type { WorkingFolderBindings } from "../engine/branch-state";
-import { rememberContentCheck } from "../engine/content-check";
+import { rememberContentCheck, withoutRepaired } from "../engine/content-check";
 import type { FileSystemDirectoryAdapter } from "../engine/fs-adapter";
 import {
   clearAllConvenienceMetadata,
@@ -120,7 +120,7 @@ export function useDiagnosticsActions({
                     revisions: previous.revisions.map((r) =>
                       r.manifest.revisionId === verified.manifest.revisionId
                         ? verified
-                        : r,
+                        : withoutRepaired(r, verified),
                     ),
                   }
                 : previous,
@@ -134,8 +134,8 @@ export function useDiagnosticsActions({
       } finally {
         // Also after a cancel: what was found must still be there on the next open.
         try {
-          await assertProjectWritable(context);
-          await rememberContentCheck(vaultDir, fresh.project.projectId, checked);
+          await rememberContentCheck(vaultDir, fresh.project.projectId, checked,
+            () => assertProjectWritable(context));
         } catch (error) {
           notRemembered = ` This result could not be noted in the project folder, so it will not be remembered after you close the project: ${error instanceof Error ? error.message : String(error)}`;
         }
