@@ -157,6 +157,8 @@ Cancellation, read failures, unstable source files, and failed writes leave iden
 
 An established case with a broken publication marker remains visible as damaged, keeps its identity/name reserved, and remains part of folder-isolation checks. Its historical records are not repaired or rewritten automatically. Settings explains integrity failures and interrupted attempts.
 
+A version is finished only when its marker file in `vault/completed/` is written. If that file is missing but the version's own record is still whole, the version leaves History and cAdtree names it as incomplete, with its number and What changed line. Settings → Troubleshooting shows which file is missing. If you have that file in a backup, put it back before you save again. Once a later save has taken its place (it reuses the number), leave the file out.
+
 ### Troubleshooting: "A damaged copy of a file was set aside"
 
 After a save, cAdtree can say **A damaged copy of a file was set aside in the saved versions folder. Nothing was lost.** It means that, while saving, cAdtree found a broken copy of one of your files in the project's `vault/objects/` folder (for example, left half-written by a crash or a full disk) and that no saved version or reference used that copy. cAdtree moved the broken copy to `vault/quarantine/` inside the project, wrote a fresh, checksum-verified copy from your working file, and finished the save.

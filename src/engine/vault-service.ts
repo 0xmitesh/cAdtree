@@ -9,6 +9,7 @@ import { readApplicationOperations } from './application-records';
 import { readCaseLifecycles } from './case-lifecycle';
 import { readComponentEvidence, writeComponentBoundary } from './component-identity';
 import { readReferenceEvidence } from './references';
+import { revisionListingPath } from './offline-guide-paths';
 import { reconstructKnowledgeRecords } from '../knowledge/records/store';
 import type { KnowledgeSchemaRegistry } from '../knowledge/records/registry';
 import { branchNameKey, getBranchBaseline } from './branch-state';
@@ -569,6 +570,7 @@ export async function openExistingVault(
   // 4. Load manifests and pair with completion records
   const revisions: ReconstructedRevision[] = [];
   const seenManifestRevisionIds = new Set<string>();
+  const unmarkedVersions: { attempt: IncompleteAttemptRecord; manifest: RevisionManifest }[] = [];
 
   if (await vaultDir.hasDirectory(['revisions'])) {
     const revisionsDir = await vaultDir.getDirectory(['revisions']);
@@ -621,12 +623,15 @@ export async function openExistingVault(
 
       if (!completionEntry) {
         // Manifest exists without a completion record -> interrupted / unpublished attempt
-        incompleteAttempts.push({
+        const attempt: IncompleteAttemptRecord = {
           id: revIdFromFilename,
           kind: 'uncompleted_manifest',
           path: recordPath,
           detail: `Unpublished manifest ${entry.name} has no completion record and is excluded from committed history.`,
-        });
+        };
+        incompleteAttempts.push(attempt);
+        const manifest = readUnmarkedManifest(rawManifestText, parsedProject.projectId, revIdFromFilename);
+        if (manifest) unmarkedVersions.push({ attempt, manifest });
         continue;
       }
 
@@ -754,6 +759,23 @@ export async function openExistingVault(
 
   // Sort revisions by displayNumber ascending
   revisions.sort((a, b) => a.manifest.displayNumber - b.manifest.displayNumber);
+
+  for (const { attempt, manifest } of unmarkedVersions) {
+    const { displayNumber, summary, branchId, parentRevisionId, revisionId } = manifest;
+    attempt.version = { displayNumber, summary, branchId };
+    const marker = `vault/completed/${revisionId}.done.json`;
+    const caseName = branches.find((branch) => branch.branchId === branchId)?.name;
+    // Putting the marker back after another save took its place would leave two latest versions.
+    const replaced = revisions.some((r) => r.manifest.displayNumber === displayNumber
+      || (r.manifest.branchId === branchId && r.manifest.parentRevisionId === parentRevisionId));
+    const listing = (await vaultDir.hasFile(revisionListingPath(revisionId)))
+      ? ` Its file list is in vault/${revisionListingPath(revisionId).join('/')}.`
+      : '';
+    attempt.detail = `${formatRevisionNumber(displayNumber)} “${summary}”${caseName ? ` on ${caseName}` : ''} is incomplete: the file that marks it finished (${marker}) is missing, so it is not in History.${listing}`
+      + (replaced
+        ? ' A later save has taken its place, so don’t put that file back.'
+        : ' If you have that file in a backup, put it back before you save again. If the save was interrupted, there is no such file and you can just save again.');
+  }
 
   // 5. Reconstruct branch heads, competing heads, and damaged branch heads
   const branchHeads: Record<string, string | null> = {};
@@ -991,6 +1013,18 @@ export function withContentResult(
 
 export function describeDamagedFile(file: DamagedFile): string {
   return `"${file.path}": the stored copy is ${file.missing ? 'missing' : 'damaged'} (vault/${getObjectPathSegments(file.sha256).join('/')}).`;
+}
+
+/** A version record that never got its completion marker, only if it is still whole and belongs here. */
+function readUnmarkedManifest(text: string, projectId: string, revisionId: string): RevisionManifest | null {
+  try {
+    const raw = JSON.parse(text) as RevisionManifest;
+    const whole = validateManifestStructure(raw).valid
+      && computeManifestPayloadChecksum(raw) === raw.manifestPayloadSha256;
+    return whole && raw.projectId === projectId && raw.revisionId === revisionId ? raw : null;
+  } catch {
+    return null;
+  }
 }
 
 export function formatRevisionNumber(displayNumber: number): string {

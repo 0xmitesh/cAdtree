@@ -89,3 +89,32 @@ test("damage is still shown after reopening, names the files, leaves saving open
   await reopen();
   assert.equal(ui.queryByText("History needs attention."), null);
 });
+
+test("a version whose completion marker is lost is named as incomplete", async () => {
+  const home = new InMemoryFileSystemAdapter("Cadtree");
+  await createHome(home);
+  const { workspace: { root } } = await createHomeWorkspace(home, "Workbench");
+  const source = new InMemoryFileSystemAdapter("Main CAD");
+  await source.writeFileBytes(["Part.SLDPRT"], bytes("alpha"));
+  const project = await importProject(root, source, "Actuator");
+  const main = project.workingFolders["branch-main"] as InMemoryFileSystemAdapter;
+  const save = async (summary: string) => (await captureRevision(main, project.vaultDir, {
+    branchId: "branch-main", summary, notes: { problem: "", modification: "", observations: "" },
+  })).revision;
+  await save("Original housing");
+  await main.writeFileBytes(["Part.SLDPRT"], bytes("beta!"));
+  const second = await save("Lighter housing");
+  await project.vaultDir.removeEntry(["completed", `${second.manifest.revisionId}.done.json`]);
+
+  const ui = render(<App />);
+  await openHomeWorkspace(ui, home);
+  fireEvent.click(ui.getByRole("button", { name: "Open project" }));
+  await waitFor(() => assert.ok(ui.getByRole("region", { name: "Project context" })));
+  await waitFor(() => assert.equal(appBusy(ui), false));
+  // The same save left other records under its ID; they are the same unfinished version, not extra operations.
+  const notice = ui.getByRole("button", { name: "Review in Settings" }).parentElement!;
+  assert.match(notice.textContent!, /V2 “Lighter housing” is incomplete and not in History\./);
+  assert.doesNotMatch(notice.textContent!, /unfinished operation/);
+  fireEvent.click(ui.getByRole("button", { name: "Review in Settings" }));
+  assert.ok(ui.getByText(/V2 “Lighter housing” on Main is incomplete: /));
+});
