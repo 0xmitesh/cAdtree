@@ -11,7 +11,7 @@ import type { DriveAuthState } from "../backup/google-drive-auth";
 import type { RealFileSystemAdapter } from "../engine/fs-adapter";
 import type { HomeState } from "../engine/home-service";
 import { BLOCK_PATH_CHARS, homeSetupWorstCase } from "../engine/path-budget";
-import { formatBytes } from "../utils/format";
+import { formatBytes, plural } from "../utils/format";
 import { normalizeFolderPath } from "../utils/folder-path";
 import { shortHomeExample } from "../utils/path-budget-message";
 import { MessageLines, Modal, Notice } from "./ui";
@@ -178,7 +178,7 @@ export function DriveBackupModal({
                 <div>
                   <strong>{progress.message}</strong>
                   <p>
-                    {progress.processedFiles} / {progress.totalFiles} files ·{" "}
+                    {progress.processedFiles} / {plural(progress.totalFiles, "file")} ·{" "}
                     {formatBytes(progress.processedBytes)} /{" "}
                     {formatBytes(progress.totalBytes)}
                   </p>

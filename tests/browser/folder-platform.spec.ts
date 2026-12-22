@@ -51,7 +51,7 @@ for (const rootAddress of ['D:\\Cadtree', '\\\\server\\share\\Cadtree', '/Users/
   await nav('Changes');
   await waitForScan(page);
   await save('Initial component');
-  await page.getByRole('button', { name: /Show 1 unchanged files/ }).click();
+  await page.getByRole('button', { name: /Show 1 unchanged file/ }).click();
   await page.getByLabel(/^File actions/).click();
   await page.getByRole('button', { name: /^Copy folder path/ }).click();
   await expect.poll(() => page.evaluate(() => (window as any).copiedPaths.at(-1))).toBe(folder(initial.prefix + '/Parts/工程'));
@@ -80,7 +80,7 @@ for (const rootAddress of ['D:\\Cadtree', '\\\\server\\share\\Cadtree', '/Users/
   await page.getByRole('dialog', { name: 'Match to a new file' }).getByRole('combobox').selectOption(renamed);
   await page.getByRole('dialog', { name: 'Match to a new file' }).getByRole('button', { name: 'Confirm rename', exact: true }).click();
   await save('Confirmed rename');
-  const showUnchanged = page.getByRole('button', { name: /Show 1 unchanged files/ });
+  const showUnchanged = page.getByRole('button', { name: /Show 1 unchanged file/ });
   if (await showUnchanged.isVisible()) await showUnchanged.click();
   await page.getByLabel(/^File actions/).click();
   await page.getByRole('button', { name: /^Copy folder path/ }).click();

@@ -10,7 +10,7 @@ import {
   comparisonEndpoint,
 } from "../engine/snapshot-comparison";
 import { formatRevisionNumber } from "../engine/vault-service";
-import { formatBytes } from "../utils/format";
+import { formatBytes, plural } from "../utils/format";
 import { caseLabel } from "../engine/case-lifecycle";
 import { Modal, Notice, NotesText, StatusBadge } from "./ui";
 
@@ -117,7 +117,7 @@ export function CompareRevisionsDialog({
               {label(endpoint.revision)}
             </span>
             <span className="muted small">
-              {endpoint.revision.manifest.files.length} files ·{" "}
+              {plural(endpoint.revision.manifest.files.length, "file")} ·{" "}
               {endpoint.revision.integrityStatus === "objects_verified"
                 ? "Records and file contents checked"
                 : "Records checked · file contents not checked yet"}
@@ -385,8 +385,8 @@ export function CompareRevisionsDialog({
                     aria-expanded={showUnchanged}
                     onClick={() => setShowUnchanged(!showUnchanged)}
                   >
-                    {showUnchanged ? "Hide" : "Show"} {unchanged.length}{" "}
-                    unchanged files
+                    {showUnchanged ? "Hide" : "Show"}{" "}
+                    {plural(unchanged.length, "unchanged file")}
                   </button>
                 ) : null}
                 {scopePath || showUnchanged ? (

@@ -471,7 +471,7 @@ test("App keeps the workspace overview separate, copies explicit history-branch/
   nav(ui, "Changes");
   await waitForScan(ui);
   await idle(ui);
-  fireEvent.click(ui.getByRole("button", { name: /Show 1 unchanged files/ }));
+  fireEvent.click(ui.getByRole("button", { name: /Show 1 unchanged file/ }));
   fireEvent.click(copyButton(ui));
   await waitFor(() => assert.equal(copied.length, 1));
   assert.equal(

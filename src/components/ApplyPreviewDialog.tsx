@@ -17,6 +17,7 @@ import {
 } from "../engine/apply-preview";
 import { formatRevisionNumber } from "../engine/vault-service";
 import { Modal, Notice, StatusBadge, OperationProgress } from "./ui";
+import { plural } from "../utils/format";
 import { DiscardDialog, type DiscardController } from "./DiscardDialog";
 
 export interface ApplicationController {
@@ -37,8 +38,6 @@ export interface ApplicationController {
 /** What the user decided: files unticked (Copy only) and, for each file
  * changed on both sides, Keep mine or Take theirs. */
 export type CopyDecision = "keep-destination" | "use-source";
-const plural = (n: number, one: string, many: string) =>
-  `${n} ${n === 1 ? one : many}`;
 const isFolder = (row: PreviewFileRow) => row.entry === "folder";
 const isSelectable = (row: PreviewFileRow) =>
   (row.kind === "available" || row.kind === "conflict") && !row.identityBlock;

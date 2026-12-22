@@ -8,7 +8,7 @@ import type {
   VaultState,
 } from "../engine/types";
 import { formatRevisionNumber } from "../engine/vault-service";
-import { formatBytes, formatTimestamp } from "../utils/format";
+import { formatBytes, formatTimestamp, plural } from "../utils/format";
 import { Notice, OperationProgress, StatusBadge } from "./ui";
 import { NoteEditor } from "./NoteEditor";
 import { CopyPathButton, FilePathActions } from "./FilePathShortcuts";
@@ -545,8 +545,8 @@ export function ChangesCaptureView({
                   aria-expanded={showUnchanged}
                   onClick={() => setShowUnchanged((v) => !v)}
                 >
-                  {showUnchanged ? "Hide" : "Show"} {scan.unchanged.length}{" "}
-                  unchanged files
+                  {showUnchanged ? "Hide" : "Show"}{" "}
+                  {plural(scan.unchanged.length, "unchanged file")}
                 </button>
               ) : null}
               {scan.addedDirectories.length + scan.deletedDirectories.length >

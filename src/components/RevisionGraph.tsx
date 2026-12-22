@@ -3,7 +3,7 @@ import { GitBranch } from "lucide-react";
 import { type RevisionGraph as Graph } from "../history/layout";
 import { formatRevisionNumber } from "../engine/vault-service";
 import type { FileHistoryRecord } from "../history/file-history";
-import { formatTimestamp } from "../utils/format";
+import { formatTimestamp, plural } from "../utils/format";
 import { layoutTightRows } from "./graph-tight-rows";
 
 /**
@@ -245,7 +245,7 @@ export function RevisionGraph({
         <span>
           {fileRecords
             ? `${changeCount} ${changeCount === 1 ? "change" : "changes"} to this file`
-            : `${graph.nodes.length} versions`}{" "}
+            : plural(graph.nodes.length, "version")}{" "}
           {fileRecords && unavailableCount > 0 ? (
             <span className="muted">
               {`· ${unavailableCount} ${unavailableCount === 1 ? "version" : "versions"} could not be compared`}

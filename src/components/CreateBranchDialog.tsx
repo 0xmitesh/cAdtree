@@ -3,6 +3,7 @@ import type { ProgressUpdate, RevisionManifest } from "../engine/types";
 import { branchNameKey } from "../engine/branch-state";
 import { formatRevisionNumber } from "../engine/vault-service";
 import { MessageLines, Modal, Notice, OperationProgress } from "./ui";
+import { plural } from "../utils/format";
 import { caseNameHint, pathBudgetBlockSentence } from "../utils/path-budget-message";
 
 export interface CreateBranchParams {
@@ -48,8 +49,9 @@ export function CreateBranchDialog({
         </strong>
       </p>
       <p className="muted">
-        Creates an independent working copy of all {source.files.length} files
-        and {source.directories.length} folders, including empty folders. The
+        Creates an independent working copy with{" "}
+        {plural(source.files.length, "file")} and{" "}
+        {plural(source.directories.length, "folder")}, including empty folders. The
         saved version itself is shared and is not copied again.
       </p>
       {error ? <Notice type="error"><MessageLines text={error} /></Notice> : null}

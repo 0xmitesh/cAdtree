@@ -26,6 +26,7 @@ import type {
 } from "../engine/workspace-service";
 import type { VaultState } from "../engine/types";
 import { caseLifecycle, caseLabel } from "../engine/case-lifecycle";
+import { plural } from "../utils/format";
 
 export interface WorkspaceTreeProps {
   home: HomeState | null;
@@ -390,12 +391,11 @@ export function WorkspaceTree(props: WorkspaceTreeProps) {
               ) : node.count !== undefined ? (
                 <span
                   className="tree-count"
-                  title={`${node.count} ${node.kind === "workspace" ? "projects" : "cases"}`}
+                  title={plural(node.count, node.kind === "workspace" ? "project" : "case")}
                 >
                   <span aria-hidden="true">{node.count}</span>
                   <span className="sr-only" id={`${descriptionId}-${index}`}>
-                    {node.count}{" "}
-                    {node.kind === "workspace" ? "projects" : "cases"}
+                    {plural(node.count, node.kind === "workspace" ? "project" : "case")}
                   </span>
                 </span>
               ) : null}

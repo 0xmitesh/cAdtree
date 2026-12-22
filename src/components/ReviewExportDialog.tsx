@@ -5,6 +5,7 @@ import { prepareReviewExport, suggestReviewExportFolder, type ReviewExportPlan, 
 import type { ProgressUpdate, VaultState } from '../engine/types';
 import { pickDirectory } from '../utils/folder-access';
 import { Modal, Notice, OperationProgress } from './ui';
+import { plural } from '../utils/format';
 
 export type ExportReviewAction = (plan: ReviewExportPlan, parent: FileSystemDirectoryAdapter, folderName: string) => Promise<ReviewExportResult>;
 
@@ -91,7 +92,7 @@ export function ReviewExportDialog({ state, revisionId, initialPaths = [], busy:
     </fieldset>
     {error ? <Notice type="error">{error}</Notice> : null}
     {busy && !choosing ? progress ? <OperationProgress progress={progress} onCancel={onCancel} /> : <button className="button secondary" onClick={onCancel}>Cancel export</button> : null}
-    {result ? <Notice type="success">Copy ready and checked: {destination?.parent.name}/{result.folderName}/. {result.filesCount} saved files{result.referencesCount ? `, ${result.referencesCount} reference attachment${result.referencesCount === 1 ? '' : 's'}` : ''} and {result.summaryName}.</Notice> : null}
+    {result ? <Notice type="success">Copy ready and checked: {destination?.parent.name}/{result.folderName}/. {plural(result.filesCount, 'saved file')}{result.referencesCount ? `, ${plural(result.referencesCount, 'reference attachment')}` : ''} and {result.summaryName}.</Notice> : null}
     {result?.referencesSkipped.length ? <Notice>{result.referencesSkipped.map(s => `Not included: ${s.label}: ${s.reason}`).join(' ')} The summary file lists them.</Notice> : null}
     <div className="modal-actions">
       <button type="button" className="button secondary" disabled={busy} onClick={onClose}>{result ? 'Close' : 'Cancel'}</button>

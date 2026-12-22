@@ -5,6 +5,7 @@ import { discardedFolderBase } from "../engine/discarded-paths";
 import type { ProgressUpdate } from "../engine/types";
 import type { DiscardReview, DiscardSelection } from "../app/useDiscardActions";
 import { Modal, Notice, OperationProgress } from "./ui";
+import { plural } from "../utils/format";
 
 /** What the Changes view and the Bring back dialog need to discard unsaved changes. */
 export interface DiscardController {
@@ -17,8 +18,6 @@ export interface DiscardController {
   /** Why discarding isn't possible right now (read-only case, unfinished operation…). */
   blockedReason?: string;
 }
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
  * The Discard confirmation: what will happen to each file and folder, built from

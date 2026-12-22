@@ -67,7 +67,7 @@ for (const width of [1366, 390]) test(`actual App: confirmed rename and componen
   await expect(page.getByRole('region', { name: 'Selected file history' }).getByText('Initial design', { exact: true })).toBeVisible();
   await page.screenshot({ path: `artifacts/screenshots/component-history-${width}.png`, fullPage: true });
   await page.getByRole('navigation').getByRole('button', { name: 'Changes', exact: true }).click();
-  await page.getByRole('button', { name: /Show 1 unchanged files/ }).click();
+  await page.getByRole('button', { name: /Show 1 unchanged file/ }).click();
   await page.getByLabel(/^File actions — parts\/cliper\.SLDPRT/).click();
   await page.getByRole('button', { name: /^Treat as a new file/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Treat as a new file' });

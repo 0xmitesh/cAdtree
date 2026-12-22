@@ -14,6 +14,7 @@ import {
 } from "../engine/vault-service";
 import { openWorkspace, type ManagedProject, type WorkspaceState } from "../engine/workspace-service";
 import { locateProjectById } from "./project-lookup";
+import { plural } from "../utils/format";
 import type { ActiveTab, Perform, StatusBanner } from "./types";
 
 export type UseDiagnosticsActionsArgs = {
@@ -125,7 +126,7 @@ export function useDiagnosticsActions({
           type: corrupt ? "error" : "success",
           message: corrupt
             ? "One or more versions failed content verification."
-            : `Verified file contents across ${targets.length} versions.`,
+            : `Verified file contents across ${plural(targets.length, "version")}.`,
         });
     });
   };

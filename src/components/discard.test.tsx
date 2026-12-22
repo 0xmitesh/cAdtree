@@ -7,6 +7,7 @@ import App from "../App";
 import { compareApplyRecoverSample } from "../../tests/compare-apply-recover-sample";
 import { appBusy, openHomeWorkspace, scannedAt, waitForScan } from "../../tests/app-controls";
 import { clearAllConvenienceMetadata } from "../engine/idb-store";
+import { autoRefreshTiming } from "../app/useAutoRefresh";
 import { scenarioState } from "../../tests/history-data";
 import { ChangesCaptureView } from "./ChangesCaptureView";
 import { DiscardDialog, type DiscardController } from "./DiscardDialog";
@@ -364,6 +365,25 @@ test("App: Discard one file, then Discard all; files go back, a copy is kept in 
   assert.equal(names.length, 2, `two kept copies: ${names.join(", ")}`);
   const second = names.find((n) => n !== first)!;
   assert.equal(await discarded.readFileText([second, "Note.txt"]), "new note");
+});
+
+test("App: the change list is checked again at once after Discard, not after the focus debounce", async () => {
+  const { sample, ui } = await openSample();
+  await sample.main.writeFileText(["Note.txt"], "new note");
+  await waitForScan(ui);
+  assert.ok(ui.getByText("Note.txt"));
+  const debounceMs = autoRefreshTiming.debounceMs;
+  autoRefreshTiming.debounceMs = 60_000;
+  try {
+    fireEvent.click(ui.getByRole("button", { name: "Discard all…" }));
+    const dialog = await waitFor(() => ui.getByRole("dialog", { name: "Discard all changes in Main" }));
+    await waitFor(() => assert.match(dialog.textContent!, /1 change will be discarded/));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
+    await waitFor(() => assert.ok(ui.getByText(/^Discarded 1 change\./)));
+    await waitFor(() => assert.ok(ui.getByText(/No changes since/)), { timeout: 3000 });
+  } finally {
+    autoRefreshTiming.debounceMs = debounceMs;
+  }
 });
 
 test("App: files that change after the review are not discarded; the dialog asks to review again", async () => {

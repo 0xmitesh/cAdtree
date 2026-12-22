@@ -5,7 +5,7 @@ import type {
   RevisionNotes,
   VaultState,
 } from "../engine/types";
-import { formatBytes } from "../utils/format";
+import { formatBytes, plural } from "../utils/format";
 
 export function Modal({
   title,
@@ -113,7 +113,7 @@ export function OperationProgress({
         <strong>{progress.message}</strong>
         {counting ? (
           <p>
-            {progress.processedFiles} / {progress.totalFiles} files ·{" "}
+            {progress.processedFiles} / {plural(progress.totalFiles, "file")} ·{" "}
             {formatBytes(progress.processedBytes)} /{" "}
             {formatBytes(progress.totalBytes)}
           </p>
