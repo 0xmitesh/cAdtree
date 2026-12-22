@@ -26,6 +26,7 @@ import {
 import { RealFileSystemAdapter } from "../engine/fs-adapter";
 import type { HomeState } from "../engine/home-service";
 import { rememberHome, type RememberedHome } from "../engine/idb-store";
+import { whileWriting } from "../engine/locks";
 import { isEffectivelyEmpty } from "../engine/scanner";
 import { pickDirectory } from "../utils/folder-access";
 import { normalizeFolderPath } from "../utils/folder-path";
@@ -350,13 +351,16 @@ export function useDriveBackup({
       if (mountedRef.current && prevHomeIdRef.current === targetHomeId) {
         setPlan(freshPlan);
       }
-      const result = await backupHomeToDrive({
-        homeRoot: home.root,
-        drive: driveClient,
-        plan: freshPlan,
-        signal: controller.signal,
-        onProgress: reportProgress,
-      });
+      // Home-level records upload outside the per-project locks, so the whole backup counts as a write.
+      const result = await whileWriting(() =>
+        backupHomeToDrive({
+          homeRoot: home.root,
+          drive: driveClient,
+          plan: freshPlan,
+          signal: controller.signal,
+          onProgress: reportProgress,
+        }),
+      );
       if (mountedRef.current && prevHomeIdRef.current === targetHomeId) {
         setBackupResult(result);
       }

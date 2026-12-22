@@ -28,6 +28,21 @@ const activeHolderLabels = new Map<string, string>();
 /** Holder label the Drive backup uses, so a waiting Save can say it waits for the backup. */
 export const DRIVE_BACKUP_LOCK_HOLDER = 'drive-backup';
 
+/** Writes asked for in this tab and not settled yet, running or queued. */
+let pendingWrites = 0;
+
+export const isWriting = (): boolean => pendingWrites > 0;
+
+/** Counts `fn` as a write, so closing the tab while it runs asks first (see useLeaveWarning). */
+export async function whileWriting<T>(fn: () => Promise<T>): Promise<T> {
+  pendingWrites++;
+  try {
+    return await fn();
+  } finally {
+    pendingWrites--;
+  }
+}
+
 export type ProjectWriterLockOptions = {
   /** Names this holder (for example `drive-backup`) so a waiting caller can tell the user why it waits. */
   holder?: string;
@@ -36,6 +51,8 @@ export type ProjectWriterLockOptions = {
    * `holder` is the label the current holder gave, if any. Display only: never changes locking.
    */
   onWait?: (holder: string | undefined) => void;
+  /** `false` for data cAdtree can rebuild: closing the tab then does not ask. Display only. */
+  leaveWarning?: boolean;
 };
 
 /** Throws unless `lock` is a currently held writer lock for `projectId`. */
@@ -137,16 +154,18 @@ export async function withProjectWriterLock<T>(
     }
   };
 
-  return acquireInProcessLock(lockName, async () => {
-    if (
-      typeof navigator !== 'undefined' &&
-      navigator.locks &&
-      typeof navigator.locks.request === 'function'
-    ) {
-      return navigator.locks.request(lockName, { mode: 'exclusive' }, async () => {
-        return holding();
-      });
-    }
-    return holding();
-  });
+  const queued = () =>
+    acquireInProcessLock(lockName, async () => {
+      if (
+        typeof navigator !== 'undefined' &&
+        navigator.locks &&
+        typeof navigator.locks.request === 'function'
+      ) {
+        return navigator.locks.request(lockName, { mode: 'exclusive' }, async () => {
+          return holding();
+        });
+      }
+      return holding();
+    });
+  return options?.leaveWarning === false ? queued() : whileWriting(queued);
 }

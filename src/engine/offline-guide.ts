@@ -867,7 +867,7 @@ export async function refreshProjectGuide(
         return skip(containerPath, `The project is read-only. ${project.issues.join(' ') || 'It is not published.'}`.trim());
       }
       return writeGuide(workspaceRoot, containerPath, project, (options.now?.() ?? new Date()).toISOString());
-    });
+    }, { leaveWarning: false }); // Derived files: the next change writes them again.
   } catch (error) {
     const reason = errorText(error);
     console.warn(`cAdtree offline guide: could not refresh ${containerPath}: ${reason}`);
@@ -987,7 +987,7 @@ export async function refreshHomeGuide(
       const home = await openHome(homeRoot);
       if (home.identity.homeId !== homeId) return skip('home', 'The home identity changed while waiting.');
       return writeHomeGuide(homeRoot, home.identity.name, home.workspaces, (options.now?.() ?? new Date()).toISOString());
-    });
+    }, { leaveWarning: false });
   } catch (error) {
     const reason = errorText(error);
     console.warn(`cAdtree offline guide: could not refresh the home guide: ${reason}`);

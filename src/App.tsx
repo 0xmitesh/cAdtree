@@ -73,6 +73,7 @@ import { NavigationRail } from "./app/NavigationRail";
 import { ProjectViews } from "./app/ProjectViews";
 import { useAuthSession } from "./app/useAuthSession";
 import { useAutoRefresh } from "./app/useAutoRefresh";
+import { useLeaveWarning } from "./app/useLeaveWarning";
 import { useApplicationActions } from "./app/useApplicationActions";
 import { useDiscardActions } from "./app/useDiscardActions";
 import { useGetVersionActions } from "./app/useGetVersionActions";
@@ -109,6 +110,7 @@ export default function App({
   driveAdapter?: DriveAdapter;
 } = {}) {
   const sidebar = useSidebarWidth();
+  useLeaveWarning();
   const [home, setHome] = useState<HomeState | null>(null);
   const [rememberedHome, setRememberedHome] = useState<RememberedHome | null>(
     null,
