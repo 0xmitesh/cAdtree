@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { VaultState, ProgressUpdate } from "../engine/types";
+import { getBranchBaseline } from "../engine/branch-state";
 import {
   branchApplications,
   changedActions,
@@ -20,6 +21,7 @@ export function ApplicationStatus({
   onRecover,
   onSaveNow,
   onDontSave,
+  onCreateCase,
 }: {
   state: VaultState;
   branchId: string;
@@ -34,6 +36,9 @@ export function ApplicationStatus({
   /** Stops waiting to save a written Bring back or Copy (engine `abandonApplication`);
    * the working files stay as they are. */
   onDontSave: (id: string) => Promise<void>;
+  /** Opens Create design case from that version: a way to keep working while this
+   * case is blocked. Absent when a case can't be created here. */
+  onCreateCase?: (revisionId: string) => void;
 }) {
   const [confirmation, setConfirmation] = useState<{
     op: ApplicationOperation;
@@ -52,6 +57,13 @@ export function ApplicationStatus({
         : op.record?.plan.mode === "restore-file"
           ? "Get this version"
           : "Copy";
+  // The version a new case can start from; none when this case's history is damaged.
+  let lastSaved: { revisionId: string; displayNumber: number } | null = null;
+  try {
+    lastSaved = getBranchBaseline(state, branchId);
+  } catch {
+    lastSaved = null;
+  }
   const confirm = async () => {
     if (!confirmation || busy) return;
     setError("");
@@ -68,6 +80,11 @@ export function ApplicationStatus({
     <>
       {pending.map((op) => {
         const reason = notSavedReasons[op.operationId];
+        // "*" blocks every case, a new one included, so it offers nothing.
+        const wayOut =
+          op.status !== "applied" && op.destinationBranchId !== "*" && onCreateCase
+            ? lastSaved
+            : null;
         return (
           <section
             className="application-status"
@@ -90,6 +107,14 @@ export function ApplicationStatus({
                 </p>
               )}
               {op.error ? <p>{op.error}</p> : null}
+              {wayOut ? (
+                <p>
+                  To keep working now, create a design case from{" "}
+                  {formatRevisionNumber(wayOut.displayNumber)}, the last saved
+                  version. It gets its own folder. This case and its files stay
+                  as they are.
+                </p>
+              ) : null}
               {op.status === "applied" ? null : (
                 <details className="disclosure">
                   <summary>Details</summary>
@@ -167,6 +192,15 @@ export function ApplicationStatus({
                     }}
                   >
                     Put files back as they were
+                  </button>
+                ) : null}
+                {wayOut ? (
+                  <button
+                    className="button secondary"
+                    disabled={busy}
+                    onClick={() => onCreateCase!(wayOut.revisionId)}
+                  >
+                    Create design case
                   </button>
                 ) : null}
               </div>

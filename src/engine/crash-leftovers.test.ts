@@ -14,6 +14,7 @@ import { prepareApplyPreview, buildApplyPreview } from "./apply-preview";
 import { applicationReview, recoverApplication } from "./application-service";
 import { branchApplications } from "./application-records";
 import { applyReviewed } from "./fixtures";
+import { createDesignBranch } from "./branch-service";
 
 const notes = { problem: "", modification: "Saved", observations: "" };
 const MAIN = "branch-main";
@@ -260,6 +261,42 @@ test("A record the browser left empty does not block the case", async () => {
       (await applyReviewed(f.vault, await f.review(), f.options)).status,
       "applied",
     );
+  }
+});
+
+test("A blocked case can be left through a new design case that saves normally", async () => {
+  for (const status of ["unresolved", "unavailable"]) {
+    const f = await fixture();
+    await f.bringBackStoppedAt("small.txt");
+    if (status === "unavailable") {
+      const op = await f.operation();
+      await f.vault.writeFileText(
+        [...op.relativePath.split("/"), "events", "000002.json"],
+        "",
+      );
+    }
+    assert.equal((await f.operation()).status, status);
+    const left = await everything(f.main);
+    const created = await createDesignBranch({
+      vaultDir: f.vault,
+      destinationParent: new InMemoryFileSystemAdapter("Cases"),
+      workingFolders: f.options.workingFolders,
+      sourceRevisionId: (await openExistingVault(f.vault)).branchHeads[MAIN]!,
+      name: "Way out",
+      reason: "",
+    });
+    const id = created.branch.branchId;
+    await write(created.workingDir, "small.txt", "new work");
+    await captureRevision(created.workingDir, f.vault, {
+      branchId: id,
+      summary: "Carried on",
+      notes,
+      workingFolders: {
+        ...f.options.workingFolders,
+        [id]: created.workingDir,
+      },
+    });
+    assert.deepEqual(await everything(f.main), left, status);
   }
 });
 
