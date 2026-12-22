@@ -33,6 +33,7 @@ import { readVerifiedInventory } from "./copy-service";
 import type { VaultState } from "./types";
 import { joinAddress } from "./path-limits";
 import { refreshProjectGuide } from "./offline-guide";
+import { discardAllPaths } from "../app/useDiscardActions";
 
 const notes = { problem: "", modification: "Saved", observations: "" };
 /** 14:05 local time, so the readable folder is "2026-11-19 14.05". */
@@ -631,4 +632,180 @@ test("selecting a folder that exists on both sides takes everything below it tha
   assert.equal(await f.main.readFileText(["Other.txt"]), "unselected");
   // Nothing differs below it any more.
   assert.match((await f.plan(["Old"])).plan.blockers.join(" "), /Old has no unsaved change/);
+});
+
+/** Makes a folder of Main (or Main itself, for "") refuse to be listed, as a locked folder does. */
+async function lockFolder(main: FileSystemDirectoryAdapter, path: string) {
+  const fail = async () => {
+    throw new Error("locked folder");
+  };
+  if (!path) {
+    main.listEntries = fail;
+    return;
+  }
+  const child = await main.getDirectory(path.split("/"), { create: false });
+  child.listEntries = fail;
+  const getDirectory = main.getDirectory.bind(main);
+  main.getDirectory = async (segments, options) =>
+    segments.join("/") === path ? child : getDirectory(segments, options);
+}
+
+const lockFile = (dir: FileSystemDirectoryAdapter, path: string) =>
+  (dir as InMemoryFileSystemAdapter).markFileUnreadable(path.split("/"), "network error");
+
+/** What the Discard or Get this version dialog would show, and what confirming it would do. */
+async function attempt(
+  f: Awaited<ReturnType<typeof setup>>,
+  selection: "all" | string[],
+  from?: string,
+) {
+  const state = await f.state();
+  const baseline = getBranchBaseline(state, "branch-main")!;
+  const scan = await scanForReplace(f.main, "branch-main", baseline);
+  const paths = selection === "all" ? discardAllPaths(scan, baseline) : selection;
+  const mode = from ? "restore-file" : "discard";
+  const target = from ?? baseline.revisionId;
+  const built = buildReplacePlan(state, scan, target, paths, mode);
+  const confirm = () =>
+    replaceWorkingFiles(f.vault, f.projectFolder, {
+      mode,
+      projectId: f.projectId,
+      branchId: "branch-main",
+      targetRevisionId: target,
+      paths,
+      expectedPlanHash: replacePlanHash(built),
+      workingFolders: f.folders,
+      now: () => NOW,
+    });
+  return { plan: built, confirm };
+}
+
+/** The plan is refused naming what could not be read, plans nothing there, and leaves no record behind. */
+async function assertStopped(
+  f: Awaited<ReturnType<typeof setup>>,
+  selection: "all" | string[],
+  named: RegExp,
+  from?: string,
+) {
+  const { plan, confirm } = await attempt(f, selection, from);
+  await assert.rejects(confirm);
+  assert.deepEqual(await f.ops(), [], "no operation record");
+  assert.equal(plan.ready, false);
+  assert.equal(plan.unread, true);
+  assert.match(plan.blockers.join(" "), named);
+  return plan;
+}
+
+test("an unreadable working folder stops Discard all, Discard and Get this version before any record", async () => {
+  const f = await setup();
+  await edit(f);
+  await lockFolder(f.main, "");
+  for (const [selection, from] of [["all"], [["A.txt"]], [["Old"]], [["Gone.txt"], f.r1.revision.manifest.revisionId]] as const) {
+    const plan = await assertStopped(
+      f,
+      selection as "all" | string[],
+      /^Can't read the working folder: cAdtree could not read this folder\./,
+      from,
+    );
+    assert.deepEqual([plan.actions, plan.folderActions], [[], []]);
+  }
+});
+
+test("an unreadable saved file is never planned as deleted, and still stops Discard and Get this version", async () => {
+  const f = await setup();
+  await f.w(f.main, "A.txt", "a2 edited");
+  await f.w(f.main, "Old/Inner.txt", "edited");
+  lockFile(f.main, "A.txt");
+  lockFile(f.main, "Old/Inner.txt");
+  for (const [selection, named, from] of [
+    ["all", /Can't read A\.txt: cAdtree could not read this file\./],
+    [["A.txt"], /Can't read A\.txt/],
+    [["Old"], /Can't read Old\/Inner\.txt/],
+    [["A.txt"], /Can't read A\.txt/, f.r1.revision.manifest.revisionId],
+  ] as const) {
+    const plan = await assertStopped(f, selection as "all" | string[], named, from);
+    assert.deepEqual([plan.actions, plan.folderActions], [[], []]);
+    assert.ok(!plan.blockers.some((b) => /no unsaved change|Nothing/.test(b)), plan.blockers.join(" "));
+  }
+});
+
+test("Discard all stops and names a new file or an empty folder it cannot read", async () => {
+  const f = await setup();
+  await f.main.getDirectory(["Empty"], { create: true });
+  await captureRevision(f.main, f.vault, {
+    branchId: "branch-main",
+    summary: "R2",
+    notes,
+    workingFolders: f.folders,
+  });
+  await f.w(f.main, "A.txt", "a2 edited");
+  await f.w(f.main, "New-locked.txt", "new");
+  lockFile(f.main, "New-locked.txt");
+  await lockFolder(f.main, "Empty");
+  const plan = await assertStopped(f, "all", /Can't read New-locked\.txt: cAdtree could not read this file\./);
+  assert.match(plan.blockers.join(" "), /Can't read Empty: cAdtree could not read this folder\./);
+  assert.equal(plan.blockers.length, 2);
+  assert.deepEqual(plan.actions.map((a) => a.path), ["A.txt"]);
+});
+
+test("a selected folder stops Discard when a new file in it cannot be read", async () => {
+  const f = await setup();
+  await f.w(f.main, "Old/New-locked.txt", "new");
+  lockFile(f.main, "Old/New-locked.txt");
+  const plan = await assertStopped(f, ["Old"], /Can't read Old\/New-locked\.txt/);
+  assert.equal(plan.blockers.length, 1);
+});
+
+test("Discard all stops for a new entry it skipped for its name", async () => {
+  const f = await setup();
+  await f.w(f.main, "A.txt", "a2 edited");
+  const listEntries = f.main.listEntries.bind(f.main);
+  f.main.listEntries = async () => [...(await listEntries()), { name: "CON.txt", kind: "file" as const }];
+  await assertStopped(f, "all", /Can't read CON\.txt: /);
+});
+
+test("unreadable clutter and lock files never saved do not block Discard, unless their folder goes", async () => {
+  const f = await setup();
+  await f.w(f.main, "A.txt", "a2 edited");
+  for (const name of ["~$A.txt", ".DS_Store", "Old/model.dwl"]) {
+    await f.w(f.main, name, "held");
+    lockFile(f.main, name);
+  }
+  const all = await attempt(f, "all");
+  assert.deepEqual(all.plan.blockers, []);
+  assert.equal(all.plan.unread, undefined);
+  await all.confirm();
+  assert.equal(await f.main.readFileText(["A.txt"]), "a1");
+
+  // A folder that would be removed cannot go while such a file is held inside it.
+  await f.w(f.main, "Fresh/~$draft.txt", "held");
+  lockFile(f.main, "Fresh/~$draft.txt");
+  const removal = await attempt(f, "all");
+  assert.equal(removal.plan.ready, false);
+  assert.match(removal.plan.blockers.join(" "), /Can't read Fresh\/~\$draft\.txt/);
+});
+
+test("Get this version stops on an unreadable file at its path, even one that looks like clutter", async () => {
+  const f = await setup();
+  const save = (summary: string) =>
+    captureRevision(f.main, f.vault, { branchId: "branch-main", summary, notes, workingFolders: f.folders });
+  // "._notes" counts as clutter only while a "notes" file sits beside it.
+  await f.w(f.main, "._notes", "kept in R2");
+  const r2 = await save("R2");
+  await f.main.removeEntry(["._notes"]);
+  await save("R3");
+  await f.w(f.main, "notes", "new");
+  await f.w(f.main, "._notes", "held by another app");
+  lockFile(f.main, "._notes");
+  await assertStopped(f, ["._notes"], /Can't read \._notes/, r2.revision.manifest.revisionId);
+});
+
+test("one readable file is still discarded when an unrelated file cannot be read", async () => {
+  const f = await setup();
+  await f.w(f.main, "A.txt", "a2 edited");
+  lockFile(f.main, "Keep.txt");
+  const one = await attempt(f, ["A.txt"]);
+  assert.deepEqual(one.plan.blockers, []);
+  assert.equal((await one.confirm()).operation.status, "done");
+  assert.equal(await f.main.readFileText(["A.txt"]), "a1");
 });

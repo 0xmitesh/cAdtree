@@ -98,6 +98,16 @@ export function isUnread(path: string, errors: readonly ScanErrorEntry[]): boole
   return errors.some((e) => e.unreadable && (e.path === '.' || path === e.path || path.startsWith(`${e.path}/`)));
 }
 
+/** A scan error's path as said on screen. */
+export function shownPath(path: string): string {
+  return path === '.' ? 'the working folder' : path;
+}
+
+/** The technical text of the scan errors that have one, for Technical details. */
+export function scanErrorDetail(errors: readonly ScanErrorEntry[]): string {
+  return errors.flatMap((e) => (e.detail ? [`${e.path}: ${e.detail}`] : [])).join('; ');
+}
+
 /**
  * Splits file-read errors into those for untracked OS clutter and temporary or lock files (dropped, never block
  * a capture) and the rest. Errors for tracked paths and for directories are kept.
