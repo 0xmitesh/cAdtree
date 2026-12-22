@@ -248,6 +248,11 @@ export function ProjectViews({
                 ? (workingDir?.name ?? null)
                 : null
             }
+            workingAddress={
+              branch.branchId === activeBranchId
+                ? workingDir?.address
+                : undefined
+            }
             vaultFolderName={vaultDir.name}
             scanResult={
               scanResult?.branchId === branch.branchId &&
@@ -319,6 +324,7 @@ export function ProjectViews({
             progress,
             cancel: handleCancelOperation,
             unsavedChanges,
+            workingAddress: workingDir?.address,
             onSaveFirst: () => navigate("changes"),
             discard: discardController(activeBranchId),
             blockedReason:

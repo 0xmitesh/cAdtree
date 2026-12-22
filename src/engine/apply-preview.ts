@@ -17,6 +17,7 @@ import {
   checkCaseInsensitiveCollisions,
   splitAndValidatePath,
 } from "./fs-adapter";
+import { unwritablePaths } from "./path-limits";
 
 export type SourceChange = "added" | "modified" | "deleted";
 export type ConflictDecision = "unresolved" | "keep-destination" | "use-source";
@@ -457,12 +458,30 @@ function capitalOnlyClashes(now: Iterable<string>, written: Iterable<string>) {
 const ONLY_CAPITALS =
   "cAdtree cannot change only the capital letters in a name, so nothing was changed.";
 
+/** Refuses before the first write what would otherwise stop halfway through it. */
+function tooLongBlocker(
+  workingAddress: string | undefined,
+  files: string[],
+  folders: Iterable<string>,
+  wayOut: string,
+): string | undefined {
+  const [longest, ...rest] = unwritablePaths(workingAddress, files, folders);
+  if (!longest) return undefined;
+  const more = rest.length
+    ? ` ${rest.length} more ${rest.length === 1 ? "path is" : "paths are"} also too long.`
+    : "";
+  // Removals count too: putting one back after a stopped operation is a write.
+  return `"${longest.path}" has a full path of ${longest.length} characters, longer than the ${longest.max} this computer can write.${more} cAdtree only changes what it can write back, so nothing was changed. ${wayOut}`;
+}
+const SHORTER_HOME = "move your cAdtree home closer to the drive";
+
 /** An explicit, ephemeral plan. Unresolved choices retain Destination provisionally.
  * No filesystem access, mutation, durable provenance or authorization for working edits. */
 export function buildApplyPreview(
   context: ApplyPreviewContext,
   choices: Record<string, PreviewChoice>,
   reason: string,
+  workingAddress?: string,
 ): ApplyPreviewPlan {
   const result = new Map(
     context.destination.manifest.files.map((file) => [file.path, { ...file }]),
@@ -634,6 +653,29 @@ export function buildApplyPreview(
           : `Untick every row for "${now}" and "${wanted}" to copy the rest.`
       }`,
     );
+  // Every written or removed path, since undoing a stopped write writes it back.
+  const changed = actions.filter(
+    (action) => action.operation !== "keep" && action.operation !== "unresolved",
+  );
+  const madeFolders = new Set(folderActions.map((action) => action.path));
+  const hadFolders = new Set(context.destination.manifest.directories);
+  for (const action of changed) {
+    if (action.operation !== "add") continue;
+    const segments = action.path.split("/");
+    for (let i = 1; i < segments.length; i++) {
+      const parent = segments.slice(0, i).join("/");
+      if (!hadFolders.has(parent)) madeFolders.add(parent);
+    }
+  }
+  const tooLong = tooLongBlocker(
+    workingAddress,
+    changed.map((action) => action.path),
+    madeFolders,
+    context.mode === "revert"
+      ? `Use "Export a copy" to put ${version} in a folder with a shorter path, or ${SHORTER_HOME}.`
+      : `Untick what is too long to copy the rest, or ${SHORTER_HOME}.`,
+  );
+  if (tooLong) blockers.push(tooLong);
   return {
     mode: context.mode,
     projectId: context.projectId,
@@ -735,6 +777,7 @@ export function buildReplacePlan(
   targetRevisionId: string,
   paths: readonly string[],
   mode: ReplaceMode = "discard",
+  workingAddress?: string,
 ): ReplacePlan {
   const blockers: string[] = [];
   const branchId = scan.branchId;
@@ -884,6 +927,15 @@ export function buildReplacePlan(
         ) || [...workingDirs].some((dir) => isBelow(dir, folder) && !removes.has(dir));
       if (remains) blockers.push(`${folder} still holds files that are not discarded.`);
     }
+    const tooLong = tooLongBlocker(
+      workingAddress,
+      [...fileActions.keys()],
+      [...creates, ...removes],
+      mode === "discard"
+        ? `Discard your other changes one file at a time, or ${SHORTER_HOME}.`
+        : `Use "Export a copy" to put that version in a folder with a shorter path, or ${SHORTER_HOME}.`,
+    );
+    if (tooLong) blockers.push(tooLong);
     // Unreadable entries block only where they touch the selection.
     const touched = [...fileActions.keys(), ...creates, ...removes];
     for (const error of scan.errors)

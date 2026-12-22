@@ -555,9 +555,11 @@ test("discards in the same minute get a counter; deletions alone keep nothing", 
 
 test("a readable copy whose path is too long is skipped and listed; the vault keeps it", async () => {
   const f = await setup();
-  const address = `C:\\${"W".repeat(200)}`;
-  f.root.setAddress(address);
   const long = `Deep/${"n".repeat(20)}.txt`;
+  // The working file itself can still be written; its longer Discarded/ path cannot.
+  const under = joinAddress("C:\\", f.containerPath, "working", "main", long).length;
+  const address = `C:\\${"W".repeat(250 - under - 1)}`;
+  f.root.setAddress(address);
   await f.w(f.main, long, "long one");
   await f.w(f.main, "A.txt", "short one");
   const failing = joinAddress(address, f.containerPath, "Discarded", "2026-11-19 14.05", long);

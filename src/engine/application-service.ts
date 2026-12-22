@@ -127,7 +127,7 @@ export function applicationReview(
     reason: plan.reason,
   };
 }
-function recompute(state: VaultState, review: ApplicationReview) {
+function recompute(state: VaultState, review: ApplicationReview, workingAddress?: string) {
   assertCaseWritable(state,review.destinationBranchId);
   if (state.project.projectId !== review.projectId)
     throw new Error("The project changed. Refresh and review again.");
@@ -142,6 +142,7 @@ function recompute(state: VaultState, review: ApplicationReview) {
     preparation.context,
     review.choices,
     review.reason,
+    workingAddress,
   );
   if (!plan.ready) throw new Error(plan.blockers.join(" "));
   if (hashString(JSON.stringify(plan)) !== review.expectedPlanHash)
@@ -206,7 +207,7 @@ async function cleanDestination(
   review: ApplicationReview,
   options: CopyOptions,
 ) {
-  const { context, plan } = recompute(state, review);
+  const { context, plan } = recompute(state, review, working.address);
   const scan = await scanBranchChanges(
     working,
     review.destinationBranchId,
@@ -1038,6 +1039,7 @@ export async function replaceWorkingFiles(
       request.targetRevisionId,
       request.paths,
       request.mode,
+      working.address,
     );
     if (replacePlanHash(plan) !== request.expectedPlanHash)
       throw new ReplacePlanChangedError();

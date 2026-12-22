@@ -252,3 +252,14 @@ test('Changes saves the per-file Note into modification, leaving Why and What yo
   assert.deepEqual(params!.notes, { problem: '', modification: '', observations: '' });
   assert.deepEqual(params!.fileNotes, [{ path: 'first', problem: '', modification: 'File words', observations: '' }]);
 });
+test('a new file with a path too long to write back is warned about at save time, without blocking', async()=>{
+  const f = await fixture();
+  const address = `C:\\${'h'.repeat(245)}`;
+  const ui = render(<ChangesCaptureView {...changesProps(f.state,f.scan,{workingAddress:address})}/>);
+  assert.match(ui.getByRole('status').textContent!, /2 files have paths too long for cAdtree to write back.*second \(255 characters, at most 252\)/);
+  fireEvent.change(ui.getByRole('textbox',{name:/What changed/}),{target:{value:'Long'}});
+  assert.equal((ui.getByRole('button',{name:/^Save version$/}) as HTMLButtonElement).disabled,false);
+  cleanup();
+  const unknown = render(<ChangesCaptureView {...changesProps(f.state,f.scan)}/>);
+  assert.equal(unknown.queryByText(/too long/),null);
+});
