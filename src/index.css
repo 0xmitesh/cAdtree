@@ -2378,6 +2378,10 @@ input::placeholder {
   gap: 16px;
   margin-bottom: 24px;
 }
+.home-copy-note {
+  max-width: 68ch;
+  margin: 0;
+}
 .home-workspaces .workspace-project {
   min-width: 0;
   margin: 0;

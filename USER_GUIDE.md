@@ -410,6 +410,10 @@ Run separately on a real Mac and a real Linux desktop with current Chrome or Edg
 
 The automated Chrome tests (`npm run test:ui`) run against origin-private browser storage with the folder picker replaced. They do not qualify native pickers, permissions, disk behaviour or CAD references on any platform: macOS, Linux and Windows still need this manual check.
 
+## Keep a second copy
+
+Saved versions live in your cAdtree home folder, on the same disk as your working files. A failed or lost disk would take both, and cAdtree does not copy them anywhere by itself. To keep a second copy, close cAdtree and copy the whole home folder to another drive with Finder or Explorer. Repeat it when you have new work.
+
 ## Optional Google Drive backup (whole home)
 
 When Google Drive backup is enabled in your build, signed-in users can back up a whole cAdtree home (saved versions only) to their own Google Drive and restore it into a new empty folder:

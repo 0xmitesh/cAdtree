@@ -84,6 +84,16 @@ test("Home: a healthy workspace shows no location details; a missing one does", 
     assert.equal(ui.container.textContent!.includes(word), false, word);
 });
 
+test("Home: one quiet line says saved versions are on the same disk, how to copy them, and claims no backup", async () => {
+  const f = await healthyHome();
+  const ui = render(<App />);
+  await openTestHome(ui, f.home);
+  const note = ui.getByText(/on the same disk as your working files/);
+  assert.match(note.textContent!, /For a second copy, copy the home folder to another drive/);
+  assert.doesNotMatch(note.textContent!, /backed up|is safe/i);
+  assert.equal(ui.queryByRole("dialog"), null);
+});
+
 test("Home: a ready workspace whose folder was renamed still shows location details, with the registered name", async () => {
   const f = await healthyHome();
   const target = await f.home.getDirectory(["Engineering renamed"], { create: true });
