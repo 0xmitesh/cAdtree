@@ -6,8 +6,9 @@ import { hashString } from './hash';
 import { compareSnapshotContents } from './snapshot-comparison';
 import { getObjectPathSegments, verifyStoredObject } from './object-store';
 import { readApplicationOperations } from './application-records';
-import { readCaseLifecycles } from './case-lifecycle';
-import { readComponentEvidence, writeComponentBoundary } from './component-identity';
+import { caseWriteBlock, readCaseLifecycles } from './case-lifecycle';
+import { listNames } from '../utils/format';
+import { componentWriteBlock, readComponentEvidence, writeComponentBoundary } from './component-identity';
 import { readReferenceEvidence } from './references';
 import { revisionListingPath } from './offline-guide-paths';
 import { reconstructKnowledgeRecords } from '../knowledge/records/store';
@@ -760,23 +761,6 @@ export async function openExistingVault(
   // Sort revisions by displayNumber ascending
   revisions.sort((a, b) => a.manifest.displayNumber - b.manifest.displayNumber);
 
-  for (const { attempt, manifest } of unmarkedVersions) {
-    const { displayNumber, summary, branchId, parentRevisionId, revisionId } = manifest;
-    attempt.version = { displayNumber, summary, branchId };
-    const marker = `vault/completed/${revisionId}.done.json`;
-    const caseName = branches.find((branch) => branch.branchId === branchId)?.name;
-    // Putting the marker back after another save took its place would leave two latest versions.
-    const replaced = revisions.some((r) => r.manifest.displayNumber === displayNumber
-      || (r.manifest.branchId === branchId && r.manifest.parentRevisionId === parentRevisionId));
-    const listing = (await vaultDir.hasFile(revisionListingPath(revisionId)))
-      ? ` Its file list is in vault/${revisionListingPath(revisionId).join('/')}.`
-      : '';
-    attempt.detail = `${formatRevisionNumber(displayNumber)} “${summary}”${caseName ? ` on ${caseName}` : ''} is incomplete: the file that marks it finished (${marker}) is missing, so it is not in History.${listing}`
-      + (replaced
-        ? ' A later save has taken its place, so don’t put that file back.'
-        : ' If you have that file in a backup, put it back before you save again. If the save was interrupted, there is no such file and you can just save again.');
-  }
-
   // 5. Reconstruct branch heads, competing heads, and damaged branch heads
   const branchHeads: Record<string, string | null> = {};
   const competingHeads: Record<string, string[]> = {};
@@ -882,6 +866,7 @@ export async function openExistingVault(
   state.applicationOperations = await readApplicationOperations(vaultDir, state);
   state.caseLifecycles = await readCaseLifecycles(vaultDir, state);
   state.components = await readComponentEvidence(vaultDir, state);
+  await describeUnmarkedVersions(vaultDir, state, unmarkedVersions);
   state.references = await readReferenceEvidence(vaultDir, state);
   state.knowledge = await reconstructKnowledgeRecords(vaultDir, state, options.knowledgeSchemas);
   return state;
@@ -1013,6 +998,94 @@ export function withContentResult(
 
 export function describeDamagedFile(file: DamagedFile): string {
   return `"${file.path}": the stored copy is ${file.missing ? 'missing' : 'damaged'} (vault/${getObjectPathSegments(file.sha256).join('/')}).`;
+}
+
+/**
+ * Says what each unfinished version means for the project as it is now. Runs after the
+ * case blocks are known, so it never promises a save that the app would refuse.
+ */
+async function describeUnmarkedVersions(
+  vaultDir: FileSystemDirectoryAdapter,
+  state: VaultState,
+  unmarked: { attempt: IncompleteAttemptRecord; manifest: RevisionManifest }[]
+): Promise<void> {
+  const { branches, revisions } = state;
+  const caseName = (branchId: string) => branches.find((branch) => branch.branchId === branchId)?.name ?? 'an unknown case';
+  const blocked = branches.filter((branch) => componentWriteBlock(state)
+    || state.damagedBranchHeads[branch.branchId] || state.competingHeads[branch.branchId]?.length);
+  const open = branches.filter((branch) => !blocked.includes(branch) && !caseWriteBlock(state, branch.branchId));
+  const byId = new Map(unmarked.map(({ manifest }) => [manifest.revisionId, manifest]));
+  // Another save already follows the same parent, so putting this one back would fork the case.
+  const replaced = (manifest: RevisionManifest) => revisions.some((r) =>
+    r.manifest.branchId === manifest.branchId && r.manifest.parentRevisionId === manifest.parentRevisionId);
+  const number = (manifest: RevisionManifest) => formatRevisionNumber(manifest.displayNumber);
+
+  for (const { attempt, manifest } of unmarked) {
+    const { displayNumber, summary, branchId, revisionId } = manifest;
+    attempt.version = { displayNumber, summary, branchId };
+
+    // Unfinished versions this one was saved on top of, and ones saved on top of it.
+    const below: RevisionManifest[] = [];
+    for (let at = byId.get(manifest.parentRevisionId ?? ''); at && !below.includes(at); at = byId.get(at.parentRevisionId ?? '')) below.push(at);
+    const family = new Set([revisionId]);
+    const above: RevisionManifest[] = [];
+    for (const id of family) for (const other of byId.values()) {
+      if (other.parentRevisionId !== id || family.has(other.revisionId)) continue;
+      family.add(other.revisionId);
+      above.push(other);
+    }
+    const cases = branches.filter((branch) => family.has(branch.startingRevisionId ?? ''));
+    const later = revisions.filter((r) => family.has(r.manifest.parentRevisionId ?? '') && !cases.some((c) => c.branchId === r.manifest.branchId));
+    const dependents = [
+      ...later.map((r) => `${number(r.manifest)} on ${caseName(r.manifest.branchId)}`),
+      ...cases.map((branch) => `design case ${branch.name}`),
+    ];
+    const needed = [manifest, ...below, ...(dependents.length ? above : [])];
+    const others = needed.slice(1).map(number);
+    const files = others.length ? `that file and the one for ${listNames(others)}` : 'that file';
+    const them = others.length ? 'them' : 'it';
+    const taken = needed.find(replaced);
+    const sameNumber = !taken && revisions.some((r) => r.manifest.displayNumber === displayNumber);
+    const name = caseName(branchId);
+    const caseOpen = open.some((branch) => branch.branchId === branchId);
+
+    const listing = (await vaultDir.hasFile(revisionListingPath(revisionId)))
+      ? `Its file list is in vault/${revisionListingPath(revisionId).join('/')}.`
+      : '';
+    const advice: string[] = [
+      `${number(manifest)} “${summary}” on ${name} is incomplete: the file that marks it finished (vault/completed/${revisionId}.done.json) is missing, so it is not in History.`,
+      listing,
+    ];
+    if (below.length) advice.push(`It was saved on top of ${listNames(below.map(number))}, incomplete too.`);
+    if (dependents.length) {
+      const list = listNames(dependents);
+      const where = blocked.length === branches.length && branches.length > 1 ? 'every case' : listNames(blocked.map((branch) => branch.name));
+      advice.push(`${list[0].toUpperCase()}${list.slice(1)} ${dependents.length === 1 ? 'depends' : 'depend'} on it${blocked.length ? `, and saving is blocked on ${where}` : ''}.`);
+    }
+
+    if (taken) {
+      advice.push(`A later save has taken ${taken === manifest ? 'its place' : `the place of ${number(taken)}`}, so don’t put that file back.`);
+      if (dependents.length) {
+        const putting = taken === manifest ? 'Putting it back' : `Putting it back with the one for ${number(taken)}`;
+        advice.push(`${putting} would leave two latest versions on one case, which stops saving there and stops new design cases. cAdtree can’t lift the block yet. Export a copy still works for versions in History.`);
+        if (open.length) advice.push(`Saving still works on ${listNames(open.map((branch) => branch.name))}. To go on with a blocked case’s files, create a design case from a version in History and copy them into its folder.`);
+      }
+    } else {
+      if (sameNumber) advice.push(`A later save also has the number ${number(manifest)}, so two versions will show it if you put this one back.`);
+      // Saving on the lost version's case takes its place, so say which save to hold back.
+      const when = caseOpen && (dependents.length || sameNumber) ? ` before you save on ${name}` : '';
+      const together = others.length ? ` together with the one for ${listNames(others)}` : '';
+      if (dependents.length) {
+        advice.push(`If you have ${files} in a backup, put ${them} back${when} to lift the block. Without ${them}, the block stays; Export a copy still works for versions in History.`);
+      } else {
+        advice.push(sameNumber
+          ? `If you have that file in a backup, you can put it back${together}${when}.`
+          : `If you have that file in a backup, put it back${together} before you save again.`);
+        if (!below.length && !above.length) advice.push(`If the save was interrupted, there is no such file${sameNumber ? ' and nothing more is needed' : caseOpen ? ' and you can just save again' : ''}.`);
+      }
+    }
+    attempt.detail = advice.filter(Boolean).join(' ');
+  }
 }
 
 /** A version record that never got its completion marker, only if it is still whole and belongs here. */
