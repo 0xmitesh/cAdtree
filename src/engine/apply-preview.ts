@@ -616,11 +616,18 @@ export function buildApplyPreview(
       ],
       [...result.keys(), ...caseClashInput],
     ).filter(({ now }) => !result.has(now) && !directories.has(now));
-    // A capitals-only change has its own plain blocker below.
-    if (!capitals.length)
-      collisions.push(
-        ...checkCaseInsensitiveCollisions([...result.keys(), ...caseClashInput]),
-      );
+    // A capitals-only change has its own plain blocker below, so the spelling it
+    // takes away is left out here. Every other collision is still reported.
+    collisions.push(
+      ...checkCaseInsensitiveCollisions(
+        [...result.keys(), ...caseClashInput].filter(
+          (path) =>
+            !capitals.some(
+              ({ now }) => path === now || path.startsWith(`${now}/`),
+            ),
+        ),
+      ),
+    );
   } catch (error) {
     collisions.push(error instanceof Error ? error.message : String(error));
   }

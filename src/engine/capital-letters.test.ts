@@ -423,6 +423,65 @@ test("a Discard that stopped at a folder spelled with other capitals can be put 
   assert.equal(await inventory(f.main), clean);
 });
 
+test("a capitals-only name does not hide another collision", async () => {
+  const vault = new InMemoryFileSystemAdapter("Vault"),
+    main = new InMemoryFileSystemAdapter("Main");
+  const folders: Record<string, FileSystemDirectoryAdapter> = { [MAIN]: main };
+  await write(main, "a.txt", "one");
+  await write(main, "Parts/keep.txt", "keep");
+  await initializeProjectVault(main, vault, "Capitals");
+  const first = await captureRevision(main, vault, {
+    branchId: MAIN,
+    summary: "First",
+    notes,
+    workingFolders: folders,
+  });
+  const created = await createDesignBranch({
+    vaultDir: vault,
+    destinationParent: new InMemoryFileSystemAdapter("Cases"),
+    workingFolders: folders,
+    sourceRevisionId: first.revision.manifest.revisionId,
+    name: "Lighter",
+    reason: "",
+  });
+  const dir = created.workingDir;
+  await replace(dir, "a.txt", "A.txt", "two");
+  await write(dir, "parts/new.txt", "new");
+  await dir.removeEntry(["Parts"], { recursive: true }).catch(() => undefined);
+  await write(dir, "parts/new.txt", "new");
+  const saved = await captureRevision(dir, vault, {
+    branchId: created.branch.branchId,
+    summary: "Renames",
+    notes,
+    workingFolders: { ...folders, [created.branch.branchId]: dir },
+  });
+  const prepared = prepareApplyPreview(
+    await openExistingVault(vault),
+    saved.revision.manifest.revisionId,
+    MAIN,
+  );
+  if (prepared.status !== "available") throw new Error(prepared.reason);
+  // Take both spellings of a.txt and the new folder, but leave Parts in place.
+  const choices = Object.fromEntries(
+    prepared.context.rows
+      .filter(
+        (row) =>
+          row.kind === "available" && row.path !== "Parts" && row.path !== "Parts/keep.txt",
+      )
+      .map((row) => [
+        row.path,
+        { selected: true, decision: "use-source" as const },
+      ]),
+  );
+  const plan = buildApplyPreview(prepared.context, choices, "");
+  assert.equal(plan.ready, false);
+  assert.ok(plan.blockers.some((b) => b.includes("capital letters")));
+  assert.ok(
+    plan.collisions.some((c) => /parts/i.test(c)),
+    plan.blockers.join(" | "),
+  );
+});
+
 test("renaming as advised lets Discard and Get this version run", async () => {
   const discard = await renamed("unrelated.txt", "Parts/Arm.prt");
   await replace(discard.main, "Parts/Arm.prt", "parts/arm.prt", "edited");
