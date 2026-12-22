@@ -6,6 +6,7 @@ import {
   recoverApplication,
   requestApplicationWriteAccess,
   type ApplyAndSaveResult,
+  type RecoveryResult,
 } from "../engine/application-service";
 import type {
   ApplicationOperation,
@@ -36,6 +37,21 @@ export type UseApplicationActionsArgs = {
   requestAutoRefresh: (options?: { immediate?: boolean }) => void;
   setStatusBanner: Dispatch<SetStateAction<StatusBanner | null>>;
 };
+
+/** What is still worth knowing after Put files back: what was removed or left. */
+function recoveryNotes({ removedEmpty, swapFiles, keptFolders }: RecoveryResult) {
+  let notes = "";
+  if (removedEmpty)
+    notes += ` Removed ${removedEmpty.length === 1 ? "the empty file" : "the empty files"} ${removedEmpty.join(", ")}; a copy is kept with the saved details of the change.`;
+  if (swapFiles) {
+    const one = swapFiles.length === 1;
+    const folders = keptFolders
+      ? `, so the ${keptFolders.length === 1 ? "folder" : "folders"} ${keptFolders.join(", ")} ${keptFolders.length === 1 ? "stays" : "stay"} too`
+      : "";
+    notes += ` The temporary .crswap ${one ? "file" : "files"} ${swapFiles.join(", ")} ${one ? "was" : "were"} left in place${folders}; delete ${one ? "the file" : "the files"} yourself if you do not need ${one ? "it" : "them"}.`;
+  }
+  return notes;
+}
 
 /** A request from outside History (the Undo link) to open Bring back for one revision. */
 export type BringBackRequest = { projectId: string; revisionId: string; nonce: number };
@@ -234,16 +250,17 @@ export function useApplicationActions({
             id,
             applicationOptions(context),
           );
+          const notes = recoveryNotes(result);
           if (result.manualPaths.length)
             throw new Error(
-              `Manual recovery required: ${result.manualPaths.join(", ")}. cAdtree cannot tell that these are its own, so they were left as they are. Move them out of the case's folder to somewhere you choose, then choose Put files back as they were again.`,
+              `Manual recovery required: ${result.manualPaths.join(", ")}. cAdtree cannot tell that these are its own, so they were left as they are. Move them out of the case's folder to somewhere you choose, then choose Put files back as they were again.${notes}`,
             );
           if (context.current())
             setStatusBanner({
               type: "success",
               message: result.nothingWritten
                 ? "The interrupted change had not changed any files, so your files were left as they are."
-                : "The files are back as they were before the interrupted change. Other files were not touched.",
+                : `The files are back as they were before the interrupted change. Other files were not touched.${notes}`,
             });
         } finally {
           if (context.current()) await refreshApplicationState();

@@ -96,7 +96,7 @@ export function ApplicationStatus({
                 {op.status === "applied"
                   ? `${op.record ? applySaveSummary(state, op.record) : "Files were copied"}, but it wasn't saved${reason ? `: ${reason}` : ""}. Your working files are fine.`
                   : op.status === "unresolved"
-                    ? `A ${what(op)} was interrupted. Saving and any other change to your files are blocked until you put the files back as they were.`
+                    ? `${op.emptyEvents ? `cAdtree can't tell whether a ${what(op)} finished` : `A ${what(op)} was interrupted`}. Saving and any other change to your files are blocked until you put the files back as they were.`
                     : "cAdtree can't read the saved details of a change to your files. Saving and any other change to your files are blocked."}
               </strong>
               {op.status === "applied" ? null : (
@@ -142,11 +142,12 @@ export function ApplicationStatus({
                         ))}
                       </ul>
                       <p className="small">
-                        Copies of unexpected files, when readable, are kept under
-                        this saved details file's unexpected/&lt;recovery ID&gt;/ folder with
-                        the same number. A partial file is never overwritten.
-                        After putting affected files back by hand, try again.
-                        New empty folders are kept.
+                        Copies of files that are left as they are, when
+                        readable, and of empty files that are removed, are kept
+                        under this saved details file's unexpected/&lt;recovery
+                        ID&gt;/ folder with the same number. If cAdtree lists
+                        files it cannot put back, move them out of the case's
+                        folder and try again.
                       </p>
                     </>
                   ) : null}
@@ -245,11 +246,20 @@ export function ApplicationStatus({
         >
           {error ? <Notice type="error">{error}</Notice> : null}
           <p>
-            The {what(confirmation.op)} was interrupted part way. Save and close
-            these files in the app you use first. Only files that are missing or
-            still hold what the {what(confirmation.op)} wrote are put back
-            automatically. Anything else is left as it is and, when readable, a
-            copy is kept. Other files and folders are not touched.
+            {confirmation.op.emptyEvents
+              ? `One of cAdtree's records about this ${what(confirmation.op)} is incomplete, so cAdtree cannot tell how far it got; it may have finished. Putting the files back returns them to how they were before it.`
+              : `The ${what(confirmation.op)} was interrupted part way.`}{" "}
+            Save and close these files in the app you use first.
+          </p>
+          <p>
+            A file is put back when it is missing or still holds what the{" "}
+            {what(confirmation.op)} wrote, so a file it added is removed.{" "}
+            {confirmation.op.emptyEvents
+              ? null
+              : `An empty file where it was adding one is removed after a copy is kept, and an empty file left by an earlier try at putting back is filled again. `}
+            Any other change is left as it is and, when readable, a copy is kept.
+            Folders it added are removed only if empty. Other files and folders
+            are not touched.
           </p>
           <OperationProgress progress={progress} onCancel={onCancel} />
           <label className="file-choice">
