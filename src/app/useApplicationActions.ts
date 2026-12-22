@@ -241,8 +241,9 @@ export function useApplicationActions({
           if (context.current())
             setStatusBanner({
               type: "success",
-              message:
-                "The files are back as they were before the interrupted change. Other files were not touched.",
+              message: result.nothingWritten
+                ? "The interrupted change had not changed any files, so your files were left as they are."
+                : "The files are back as they were before the interrupted change. Other files were not touched.",
             });
         } finally {
           if (context.current()) await refreshApplicationState();

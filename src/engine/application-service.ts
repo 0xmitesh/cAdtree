@@ -1422,7 +1422,7 @@ export async function recoverApplication(
   branchId: string,
   operationId: string,
   options: ApplicationOptions,
-): Promise<{ manualPaths: string[] }> {
+): Promise<{ manualPaths: string[]; nothingWritten?: boolean }> {
   return withProjectWriterLock(projectId, async () => {
     const state = await openExistingVault(vault);
     if (state.project.projectId !== projectId)
@@ -1438,6 +1438,12 @@ export async function recoverApplication(
     await appendApplicationEvent(vault, op, { kind: "recovery-start" });
     const pathsOf = (kind: ApplicationEventKind) =>
       new Set(op.events.filter((e) => e.kind === kind).map((e) => e.path));
+    // Every write to the folder is preceded by a verified attempt record. With
+    // none, nothing was written: what the folder holds now is the user's own.
+    if (!op.events.some((e) => e.kind === "attempt")) {
+      await appendApplicationEvent(vault, op, { kind: "recovered" });
+      return { manualPaths: [], nothingWritten: true };
+    }
     const touched = pathsOf("attempt"),
       written = pathsOf("written"),
       /** Paths an earlier Put files back had started to restore. */

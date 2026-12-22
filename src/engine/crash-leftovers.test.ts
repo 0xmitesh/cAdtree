@@ -257,6 +257,29 @@ test("Put files back returns a file or folder that went missing", async () => {
   await f.assertPutBack("stopped while writing it");
 });
 
+test("A change that stopped before writing anything needs nothing put back", async () => {
+  const f = await fixture();
+  const reviewed = await f.review();
+  // Stopped while the backup copies were still being made.
+  f.vault.setHooks({
+    onBeforeWrite: (full) => {
+      if (full.includes("/before/")) throw new Error("browser closed");
+    },
+  });
+  await assert.rejects(
+    applyReviewed(f.vault, reviewed, f.options),
+    /browser closed/,
+  );
+  f.vault.setHooks({ onBeforeWrite: undefined });
+  // Whatever happened to the folder since then is the user's own.
+  await write(f.main, "small.txt", "new work");
+  await f.main.removeEntry(["z-last.txt"]);
+  const left = await everything(f.main);
+  assert.deepEqual(await f.putBack(), { manualPaths: [], nothingWritten: true });
+  assert.equal((await f.operation()).status, "recovered");
+  assert.deepEqual(await everything(f.main), left);
+});
+
 test("A record the browser left empty does not block the case", async () => {
   // Stopped while the next record was being written.
   let f = await fixture();

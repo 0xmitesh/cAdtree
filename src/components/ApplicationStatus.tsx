@@ -246,10 +246,10 @@ export function ApplicationStatus({
           {error ? <Notice type="error">{error}</Notice> : null}
           <p>
             The {what(confirmation.op)} was interrupted part way. Save and close
-            these files in the app you use first. Only files that still hold what
-            the {what(confirmation.op)} wrote are put back automatically.
-            Anything else is left as it is and, when readable, a copy is kept.
-            Other files and folders are not touched.
+            these files in the app you use first. Only files that are missing or
+            still hold what the {what(confirmation.op)} wrote are put back
+            automatically. Anything else is left as it is and, when readable, a
+            copy is kept. Other files and folders are not touched.
           </p>
           <OperationProgress progress={progress} onCancel={onCancel} />
           <label className="file-choice">

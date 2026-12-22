@@ -1034,6 +1034,9 @@ test("old apply-<uuid> operations with recovery-<uuid> evidence still list, reco
   assert.equal(legacy.relativePath, `applications/branch-main/${legacyId}`);
   assert.equal(listed.find((o) => o.operationId === modern.operationId)!.status, "unresolved");
   assert.equal(listed.length, 2);
+  // It had started writing the file, so recovery has that file to look at.
+  await appendApplicationEvent(f.vault, legacy, { kind: "staged" });
+  await appendApplicationEvent(f.vault, legacy, { kind: "attempt", path: part });
 
   const options = { ...f.options, now: fixedNow };
   const result = await recoverApplication(f.vault, modern.record!.plan.projectId, "branch-main", legacyId, options);
