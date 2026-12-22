@@ -22,6 +22,7 @@ import {
 } from "../app/useDiscardActions";
 import type { Context, Perform } from "../app/types";
 import { InMemoryFileSystemAdapter } from "../engine/fs-adapter";
+import { PlainError } from "../engine/plain-error";
 
 Object.assign(globalThis, { indexedDB });
 afterEach(async () => {
@@ -154,6 +155,43 @@ test("Discard dialog: a blocked plan or a blocked case disables Discard", async 
   const ui2 = render(<DiscardDialog branchId="branch-main" selection="all" caseName="Main" controller={blocked.controller} onClose={() => {}} />);
   await waitFor(() => assert.ok(ui2.getByRole("status", { name: "What will change" })));
   assert.ok(ui2.getByRole("button", { name: "Discard" }).hasAttribute("disabled"));
+});
+
+test("Discard dialog: when the files could not be read it says so, not that there is nothing to discard", async () => {
+  const plan = { ...fakePlan([], [], ["Can't read A.txt: cAdtree could not read this file."]), unread: true as const };
+  const { controller } = fakeController([reviewOf(plan)]);
+  const ui = render(<DiscardDialog branchId="branch-main" selection="all" caseName="Main" controller={controller} onClose={() => {}} />);
+  await waitFor(() => assert.ok(ui.getByText("Some files could not be read, so nothing can be discarded.")));
+  assert.equal(ui.queryByText("There are no unsaved changes to discard."), null);
+  assert.ok(ui.getByText("Can't read A.txt: cAdtree could not read this file."));
+  assert.ok(ui.getByRole("button", { name: "Discard" }).hasAttribute("disabled"));
+});
+
+test("Discard dialog: an error in plain words keeps its technical text, from the check and from Discard", async () => {
+  const raw = () => new PlainError("cAdtree could not read a file, so it stopped.", "network error");
+  const assertShown = async (ui: ReturnType<typeof render>) => {
+    await waitFor(() => assert.ok(ui.getByText("cAdtree could not read a file, so it stopped.")));
+    const details = ui.getByText("Technical details").closest("details")!;
+    assert.equal(details.open, false);
+    assert.match(details.textContent!, /network error/);
+  };
+  const failing = fakeController([], {
+    review: async () => {
+      throw raw();
+    },
+  });
+  await assertShown(render(<DiscardDialog branchId="branch-main" selection="all" caseName="Main" controller={failing.controller} onClose={() => {}} />));
+  cleanup();
+  const { controller } = fakeController([reviewOf(fakePlan([action("A.txt", entry("A.txt", "2"), entry("A.txt"))]))], {
+    discard: async () => {
+      throw raw();
+    },
+  });
+  const ui = render(<DiscardDialog branchId="branch-main" selection="all" caseName="Main" controller={controller} onClose={() => {}} />);
+  const confirm = () => ui.getByRole("button", { name: "Discard" });
+  await waitFor(() => assert.equal(confirm().hasAttribute("disabled"), false));
+  fireEvent.click(confirm());
+  await assertShown(ui);
 });
 
 test("discardAllPaths takes every change but leaves untracked OS clutter and lock files outside discarded folders alone", () => {
