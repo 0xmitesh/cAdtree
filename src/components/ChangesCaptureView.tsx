@@ -214,10 +214,19 @@ export function ChangesCaptureView({
       (n.problem.trim() || n.modification.trim() || n.observations.trim()),
   );
   // A warning only: a project is never blocked from saving what is already on disk.
-  const tooLong = unwritablePaths(workingAddress, [
-    ...(scan?.added ?? []).map((f) => f.path),
-    ...(scan?.modified ?? []).map((m) => m.current.path),
-  ]);
+  const tooLong = unwritablePaths(
+    workingAddress,
+    [
+      ...(scan?.added ?? []).map((f) => f.path),
+      ...(scan?.modified ?? []).map((m) => m.current.path),
+    ],
+    scan?.addedDirectories,
+  );
+  const longFolders = tooLong.filter((item) =>
+    scan?.addedDirectories.includes(item.path),
+  ).length;
+  const longNoun =
+    longFolders === 0 ? "file" : longFolders === tooLong.length ? "folder" : null;
   // While saving is refused (a hidden case, a damaged history, an unfinished Apply...),
   // the Save version form cannot be edited either.
   const saveBlocked = Boolean(operationBlockReason) || Boolean(damaged);
@@ -689,8 +698,8 @@ export function ChangesCaptureView({
               {tooLong.length ? (
                 <Notice>
                   {tooLong.length === 1
-                    ? "1 file has a path"
-                    : `${tooLong.length} files have paths`}{" "}
+                    ? `1 ${longNoun} has a path`
+                    : `${tooLong.length} ${longNoun ? `${longNoun}s` : "files and folders"} have paths`}{" "}
                   too long for cAdtree to write back on this computer.
                   {tooLong.slice(0, 3).map((f) => (
                     <p className="file-path" key={f.path}>
