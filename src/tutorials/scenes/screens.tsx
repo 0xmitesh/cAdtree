@@ -10,35 +10,43 @@ export const WORKSPACE = "Studio Work";
 export const PROJECT = "Desk Lamp";
 export const MAIN_PATH = `${HOME_PATH}\\${WORKSPACE}\\projects\\${PROJECT}\\working\\main`;
 
-export function tree(open: "home" | "workspace" | "project", cases: string[] = ["Main"], current = "Main"): TreeRow[] {
+/** The Explorer. `beside` names the other workspaces of the home. */
+export function tree(open: "home" | "workspace" | "project", cases: string[] = ["Main"], current = "Main", workspace = WORKSPACE, beside: string[] = []): TreeRow[] {
   return [
     { name: HOME, kind: "home", on: open === "home" },
-    ...(open === "home" ? [] : [{ name: WORKSPACE, kind: "folder", on: open === "workspace" } as const]),
+    ...(open === "home" ? [] : [{ name: workspace, kind: "folder", on: open === "workspace" } as const]),
     ...(open === "project" ? [
       { name: PROJECT, kind: "folder" } as const,
       ...cases.map((name) => ({ name, kind: "case", on: name === current } as const)),
     ] : []),
+    ...beside.map((name) => ({ name, kind: "folder", depth: 1 } as const)),
   ];
 }
 
-export function MyWorkspaces({ dialog, children }: { dialog?: ReactNode; children?: ReactNode }) {
+export function MyWorkspaces({ dialog, menu, beside, children }: {
+  dialog?: ReactNode; beside?: string[]; children?: ReactNode;
+  /** Home options is open. */
+  menu?: boolean;
+}) {
   return (
-    <AppWindow view="workspaces" tree={tree("home")} dialog={dialog}>
+    <AppWindow view="workspaces" tree={tree("home", undefined, undefined, undefined, beside)} dialog={dialog}>
       <PageHead t="page" eyebrow={app.homeEyebrow} title={app.myWorkspaces} sub={HOME} actions={<>
         <Btn t="create-workspace" primary icon={Plus}>{app.createWorkspace}</Btn>
         <Btn>{app.switchHome}</Btn>
-        <Btn t="home-options" link>{app.homeOptions}</Btn>
+        <span className="sc-hasmenu"><Btn t="home-options" link>{app.homeOptions}</Btn>{menu ? <span className="sc-appmenu"><Btn t="import-workspace" link>{app.importWorkspace}</Btn></span> : null}</span>
       </>} />
       {children}
     </AppWindow>
   );
 }
 
-export function WorkspacePage({ message, dialog, children }: { message?: ReactNode; dialog?: ReactNode; children?: ReactNode }) {
+export function WorkspacePage({ message, dialog, name = WORKSPACE, beside, children }: {
+  message?: ReactNode; dialog?: ReactNode; name?: string; beside?: string[]; children?: ReactNode;
+}) {
   return (
-    <AppWindow tree={tree("workspace")} dialog={dialog}>
+    <AppWindow tree={tree("workspace", undefined, undefined, name, beside)} dialog={dialog}>
       {message}
-      <PageHead t="page" eyebrow={app.workspaceEyebrow} title={WORKSPACE} sub={app.workspaceText} actions={<>
+      <PageHead t="page" eyebrow={app.workspaceEyebrow} title={name} sub={app.workspaceText} actions={<>
         <Btn t="create-project" primary icon={Plus}>{app.createProject}</Btn>
         <Btn t="import-project" icon={FolderOpen}>{app.importProject}</Btn>
       </>} />
@@ -72,7 +80,7 @@ export function ChangesPage({ message, dialog, cases, name = "Main", since, chan
         <div className="sc-panel sc-grow" data-t="changed">
           <div className="sc-panelhead">
             <span>{changes.length} {app.changedFile}{changes.length === 1 ? "" : "s"}</span>
-            {since && changes.length ? <Btn t="discard-all">{app.discardAll}</Btn> : null}
+            {changes.length ? <Btn t="discard-all">{app.discardAll}</Btn> : null}
             <span className="sc-row">
               {(["Added", "Modified", "Deleted"] as const).map((kind) => <span key={kind} className={`sc-badge ${kind}`}>{kind} {count(kind)}</span>)}
             </span>

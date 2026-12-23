@@ -183,39 +183,6 @@ let count = 0;
   }
 
   try {
-    // Tutorial 3: bringing existing work in.
-    await scenario('import', async (ui) => {
-      const { page } = ui;
-      await ui.openHome();
-      await page.getByText('Home options', { exact: true }).click();
-      const importWorkspace = page.getByRole('button', { name: /Import existing workspace/ }).first();
-      await ui.mark(importWorkspace);
-      await page.setViewportSize({ width: 1100, height: 440 });
-      await ui.shot('bring-existing-work/step-2-import-action', page.locator('main'));
-      await page.setViewportSize({ width: 1100, height: 1000 });
-      await importWorkspace.click();
-      const dialog = ui.dialog('Import existing workspace');
-      await ui.mark(dialog.getByRole('button', { name: 'Choose workspace folder' }));
-      await ui.shot('bring-existing-work/step-2-import-dialog', dialog);
-      await dialog.getByRole('button', { name: 'Cancel' }).click();
-      await ui.button('Open workspace').click(); await ui.idle();
-      const importProject = page.getByRole('button', { name: /Import existing project/ }).first();
-      await ui.mark(importProject);
-      await page.setViewportSize({ width: 1100, height: 520 });
-      await ui.shot('bring-existing-work/step-4-import-action', page.locator('main'));
-      await page.setViewportSize({ width: 1100, height: 1000 });
-      await importProject.click();
-      const project = ui.dialog('Import existing project');
-      await ui.mark(project.getByRole('button', { name: 'Choose project folder' }));
-      await ui.shot('bring-existing-work/step-4-import-dialog', project);
-      await page.evaluate(() => { window.nextPick = 'project'; });
-      await project.getByRole('button', { name: 'Choose project folder' }).click(); await ui.idle({ keepMessage: true });
-      await ui.mainFolderMessage('bring-existing-work/step-6-main-folder-path');
-      await ui.nav('Changes').click(); await ui.idle();
-      await page.waitForSelector('[data-scanned-at]');
-      await ui.shot('bring-existing-work/step-6-managed-main', page.locator('.project-context-header'), page.locator('.changes-page:visible').first());
-    });
-
     // Tutorials 4 and 5: design cases, compare, copy, bring back, get a file, export.
     await scenario('cases', async (ui) => {
       const { page } = ui;

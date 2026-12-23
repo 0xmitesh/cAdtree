@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { ArrowRight, File, Folder, FolderOpen, House } from "lucide-react";
-import { SAVE_FIRST_VERSION, START_WITH_CADTREE, type TutorialEntry } from "../tutorials/catalog";
+import { BRING_EXISTING_WORK, SAVE_FIRST_VERSION, START_WITH_CADTREE, type TutorialEntry } from "../tutorials/catalog";
 import type { ImageTutorial } from "../tutorials/image-tutorial";
-import { BRING_EXISTING_WORK_TUTORIAL } from "../tutorials/bring-existing-work";
 import { EXPLORE_DESIGN_ALTERNATIVES_TUTORIAL } from "../tutorials/explore-design-alternatives";
 import { COMPARE_APPLY_RECOVER_TUTORIAL } from "../tutorials/compare-apply-recover";
 import { TutorialViewerModal } from "./TutorialViewerModal";
@@ -41,12 +40,12 @@ const TUTORIAL_CARDS: TutorialCard[] = [
   },
   {
     id: "existing-work",
-    title: BRING_EXISTING_WORK_TUTORIAL.title,
-    description: "Copy an existing workspace or project into cAdtree.",
+    title: BRING_EXISTING_WORK.title,
+    description: BRING_EXISTING_WORK.description,
     preview: "existing",
     category: "secondary",
     status: "available",
-    tutorial: BRING_EXISTING_WORK_TUTORIAL,
+    tutorial: BRING_EXISTING_WORK,
   },
   {
     id: "design-alternatives",

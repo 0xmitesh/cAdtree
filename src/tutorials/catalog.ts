@@ -26,4 +26,12 @@ export const SAVE_FIRST_VERSION: TutorialEntry = {
   load: () => import("./save-first-revision").then((module) => module.TUTORIAL),
 };
 
-export const TUTORIALS: TutorialEntry[] = [START_WITH_CADTREE, SAVE_FIRST_VERSION];
+export const BRING_EXISTING_WORK: TutorialEntry = {
+  id: "bring-existing-work",
+  title: "Bring existing work into cAdtree",
+  description: "Copy an existing folder or workspace into cAdtree.",
+  steps: 4,
+  load: () => import("./bring-existing-work").then((module) => module.TUTORIAL),
+};
+
+export const TUTORIALS: TutorialEntry[] = [START_WITH_CADTREE, SAVE_FIRST_VERSION, BRING_EXISTING_WORK];

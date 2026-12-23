@@ -21,7 +21,7 @@ export function Mark({ size = 14 }: { size?: number }) {
 }
 
 export type RailView = "workspaces" | "history" | "changes" | "references" | "settings";
-export interface TreeRow { name: string; kind: "home" | "folder" | "case"; on?: boolean; t?: string }
+export interface TreeRow { name: string; kind: "home" | "folder" | "case"; on?: boolean; t?: string; /** For a row that is not one level below the row above it. */ depth?: number }
 
 const NAV: [RailView, AppText, LucideIcon][] = [
   ["history", app.navHistory, History],
@@ -43,7 +43,7 @@ export function AppWindow({ view, tree = [], project, changed, dialog, children 
           <span className={`sc-nav${view === "workspaces" ? " on" : ""}`} data-t="nav-workspaces"><FolderOpen size={13} />{app.navWorkspaces}</span>
           {tree.length ? <span className="sc-raillabel">{app.explorer}</span> : null}
           {tree.map((row, index) => (
-            <span key={row.name} className={`sc-nav${row.on ? " on" : ""}`} style={{ paddingLeft: 8 + treeDepth(tree, index) * 9 }} data-t={row.t ?? `tree-${row.name}`}>
+            <span key={row.name} className={`sc-nav${row.on ? " on" : ""}`} style={{ paddingLeft: 8 + (row.depth ?? treeDepth(tree, index)) * 9 }} data-t={row.t ?? `tree-${row.name}`}>
               {row.kind === "home" ? <House size={12} /> : row.kind === "case" ? <GitBranch size={12} /> : <Folder size={12} />}
               <span className="sc-clip">{row.name}</span>
             </span>
@@ -132,6 +132,11 @@ export function Dialog({ title, children, actions, wide }: { title: AppText; chi
   );
 }
 
+/** A workspace or a project in a list, with its button. */
+export function ListRow({ t, name, text, action }: Target & { name: string; text: ReactNode; action: AppText }) {
+  return <div className="sc-panel sc-listrow" data-t={t}><span className="sc-col sc-grow"><span className="sc-strong">{name}</span><span className="sc-muted">{text}</span></span><Btn>{action}</Btn></div>;
+}
+
 export function Doc({ name }: { name: string }) {
   return <span className="sc-doc">{name.split(".").pop()!.slice(0, 4).toUpperCase()}</span>;
 }
@@ -174,12 +179,22 @@ export function OsWindow({ title, address, addressOn, files, menu, picker }: {
 }
 
 /** A drawn window of the app the reader designs in. It is no real product. */
-export function EditorWindow({ file, dirty, children }: { file: string; dirty?: boolean; children: ReactNode }) {
+export function EditorWindow({ file, dirty, links, children }: {
+  file: string; dirty?: boolean; children: ReactNode;
+  /** The other files this file uses, and the folder each one is read from. */
+  links?: { name: string; from: string; old?: boolean }[];
+}) {
   return (
     <div className="sc-win sc-os sc-editor" data-pane="os">
       <div className="sc-ostitle"><Doc name={file} />{file}{dirty ? " (not saved)" : ""}<span className="sc-muted">- your design app</span><OsControls /></div>
       <div className="sc-tools"><i /><i /><i /><i /><i /></div>
       <div className="sc-canvas" data-t="canvas">{children}</div>
+      {links ? (
+        <div className="sc-linked" data-t="links">
+          <b>Linked files</b>
+          {links.map((link) => <span key={link.name} className={link.old ? "old" : ""} data-t={`link-${link.name}`}><Doc name={link.name} /><span className="sc-clip">{link.name}</span><i className="sc-clip">{link.from}</i></span>)}
+        </div>
+      ) : null}
     </div>
   );
 }

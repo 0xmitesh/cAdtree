@@ -126,6 +126,16 @@ export const SCENE_CSS = `
 .sc-keys{position:absolute;left:20px;top:22px;padding:3px 8px;border:1px solid #1d2b2f;border-bottom-width:3px;border-radius:6px;background:#fff;color:#1d2b2f;font-size:11.5px;font-weight:700;white-space:nowrap}
 .sc-keys.flip{left:auto;right:6px}
 
+.sc-hasmenu{position:relative;align-self:center}
+.sc-appmenu{position:absolute;right:0;top:calc(100% + 5px);z-index:3;padding:8px 12px;border:1px solid #d9e3d4;border-radius:8px;background:#fff;box-shadow:0 10px 26px #122d3029;white-space:nowrap}
+.sc-moving .sc-appmenu{animation:sc-pop .18s ease both}
+.sc-listrow{display:flex;align-items:center;gap:10px;padding:12px 14px}
+.sc-linked{position:relative;display:flex;flex-direction:column;gap:3px;padding:8px 12px 10px;border-top:1px solid #dfe4e8;background:#fbfcfd}
+.sc-linked>span{position:relative;display:flex;align-items:center;gap:8px;padding:2px 5px;border-radius:4px}
+.sc-linked .sc-clip{width:76px;flex:none}
+.sc-linked i{flex:1!important;font-style:normal;color:#39745a}
+.sc-linked .old{background:#fdf1dc}
+.sc-linked .old i{color:#93590f}
 .sc-editor{left:24px;right:auto;width:min(440px,calc(100% - 28px));height:min(330px,calc(100% - 40px))}
 .sc-tools{display:flex;gap:8px;padding:7px 12px;border-bottom:1px solid #e3e7ec;background:#f7f8fa;flex:none}
 .sc-tools i{width:15px;height:15px;border:1.5px solid #93a1ad;border-radius:3px}
@@ -177,6 +187,7 @@ export const SCENE_CSS = `
 .sc-scroll{padding:12px 12px 16px}
 .sc-os{right:8px;bottom:8px;width:calc(100% - 16px);height:min(300px,calc(100% - 16px))}
 .sc-editor{left:8px}
+.sc-appmenu{left:0;right:auto}
 .sc-world[data-focus=os] .sc-app{opacity:.35}
 .sc-world:not([data-focus=os]) .sc-os{display:none}
 .sc-menu{left:64px}

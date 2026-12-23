@@ -1,22 +1,19 @@
 # Tutorial 3: Bring existing work into cAdtree
 
-The text and picture list live in `src/tutorials/bring-existing-work.ts`. That file is the source of truth; this page is an overview.
+The steps, their drawn scenes and the notes live in `src/tutorials/bring-existing-work.tsx`. That file is the source of truth; this page is an overview.
 
 The tutorial is read-only. Its controls only browse tutorial content.
 
 ## Steps
 
-1. **Create or import?** - Create starts new work. Import copies existing work into your cAdtree home. (1 picture: drawn diagram)
-2. **Import an existing workspace** - In My workspaces, open Home options and choose Import existing workspace. (3 pictures: real app capture, drawn Windows picture)
-3. **What happens to the workspace?** - cAdtree makes a checked copy inside cAdtree home. The original stays unchanged. (1 picture: drawn diagram)
-4. **Import an existing project** - Inside a workspace, choose Import existing project. (3 pictures: real app capture, drawn Windows picture)
-5. **Your files and cAdtree's copy** - For an ordinary folder, cAdtree copies your files into the new project's Main folder (working/main). (1 picture: drawn diagram)
-6. **Copy the Main folder path now** - The imported project opens. Copy its Main folder path so you can find the files you will edit. (2 pictures: real app capture)
+1. **Import a folder as a project** - Import existing project makes a copy of an ordinary folder. The folder itself stays unchanged.
+2. **Work in the copy** - Open the files in the project's Main folder, and check that their links do not lead back to the old folder. cAdtree does not rewrite links inside files.
+3. **Save the first version** - Importing an ordinary folder does not save a version. Save V1 before you change anything.
+4. **Import a whole workspace** - Home options, Import existing workspace. This is only for a workspace that cAdtree made.
 
-## Pictures
+## Scenes
 
-Pictures are in `public/tutorials/`. Real app captures use synthetic sample files on disposable in-memory folders; they are not valid CAD documents.
+The scenes are drawn in HTML and CSS with made-up names and files. The shared parts are in `src/tutorials/scenes/`.
 
-- Regenerate the app captures: `npm run build`, then `node tests/tutorial-capture.cjs`.
-- Check every pane at desktop and phone widths: `node tests/tutorial-check.cjs`.
-- Drawn pictures and diagrams are edited by hand.
+- Every app label a scene shows is listed in `src/tutorials/scenes/app-labels.ts`. `npm test` fails when the app no longer has one of them.
+- Check every action at desktop and phone widths, in dark mode and with reduced motion: `npm run build`, then `node tests/tutorial-check.cjs Bring`.

@@ -37,6 +37,10 @@ export const APP_TEXT = {
     firstWorkspaceText: "Group projects by client, app, or any name that works for you.",
     workspaceName: "Workspace name",
     workspaceNameHelp: "A new folder will be allocated inside {} automatically.",
+    importWorkspace: "Import existing workspace",
+    chooseWorkspaceFolder: "Choose workspace folder",
+    importWorkspaceText: "Create a checked copy inside {}, including changes you have not saved as a version yet. The original workspace and its files remain untouched.",
+    openWorkspace: "Open workspace",
     cancel: "Cancel",
   },
   "src/components/ChooseFolderPrompt.tsx": {
@@ -45,6 +49,7 @@ export const APP_TEXT = {
     windowStep1: "Create or find the folder.",
     windowStep2: "Copy the folder's path.",
     windowStep3: "Select the folder. Paste the path if cAdtree asks for it.",
+    selectInWindow: "In the window that opens, select the folder. cAdtree will not ask for its path.",
   },
   "src/components/FolderAddressDialog.tsx": {
     setupTitle: "Complete home setup",
@@ -58,6 +63,10 @@ export const APP_TEXT = {
     workspaceCreated: "Created workspace at",
     projectCreated: "Created project \"{}\". Put your files in {}/{}/.",
     copyMainPath: "Copy Main folder path",
+    importedWorkspace: "Copy ready and checked. Continue working in",
+    importedWorkspaceOriginal: "The original workspace was left unchanged; keep working only in this copy.",
+    importedProject: "Continue working in this copy: {}/{}.",
+    importedOriginal: "was left unchanged and is not tracked by this project. Open the new copy in the app you use and check its references. Save the first version yourself.",
   },
   "src/components/WorkspaceProjectsView.tsx": {
     workspaceEyebrow: "YOUR LOCAL WORKSPACE",
@@ -69,6 +78,11 @@ export const APP_TEXT = {
     firstProjectText: "Create an empty project, or import a checked copy of an existing folder of files. Your original stays untouched.",
     projectName: "Project name",
     projectNameHelp: "A new project folder will be created inside {} automatically.",
+    chooseProjectFolder: "Choose project folder",
+    importText: "Import a checked copy inside {}. An ordinary folder of files becomes a new project named after the folder. A complete cAdtree project keeps its name, file identities and saved history. The original folder and its files remain untouched.",
+    importClose: "Save and close your files in the app you use before selecting the folder. Continue working in the new copy after import and check that its links to other files still work.",
+    openProject: "Open project",
+    ready: "Ready",
   },
   "src/components/ProjectContextHeader.tsx": {
     caseLabel: "Case:",

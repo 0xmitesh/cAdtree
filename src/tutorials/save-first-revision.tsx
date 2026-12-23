@@ -63,7 +63,7 @@ const changeAFile = defineScene<{ editor: boolean; base: number; dirty: boolean;
   start: { editor: true, base: 26, dirty: false, changes: [] },
   beats: [
     { say: "Base.step is open from the Main folder, in the app you design in.", at: "canvas" },
-    { say: "Change the design. Here the base gets wider.", at: "canvas", do: "click", set: { base: 46, dirty: true } },
+    { say: "Change the design. Here the base gets wider.", at: "canvas", do: "click", set: { base: 56, dirty: true } },
     { say: "Save the file there, as you always do.", at: "canvas", do: "press", keys: "Ctrl+S", set: { dirty: false } },
     { say: "Close the file, so cAdtree can read it.", at: "os-close", do: "click", set: { editor: false } },
     { say: "Go back to the cAdtree tab. It checks the folder by itself.", at: "tab", do: "click", set: { changes: BASE_CHANGED } },
