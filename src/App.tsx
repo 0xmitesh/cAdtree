@@ -633,6 +633,7 @@ export default function App({
   };
   // Shows the open project as it was just read from disk. The read-only reason and the records it is about
   // change together, so no screen shows older history under a newer warning. It never writes and unblocks nothing.
+  // Returns the case now shown (undefined if the operation was replaced first): callers go on with that one.
   const showProjectRead = async (
     context: Context,
     project: ManagedProject,
@@ -652,19 +653,27 @@ export default function App({
     setWorkingDir(project.workingFolders[shown] ?? null);
     // A project that must stay read-only shows no earlier check of the files, the same as when it is opened.
     if (isProjectBlocked(project)) setScanResult(null);
+    return shown;
   };
   // Re-find the open project by its ID (a rename in Explorer or Finder changes only its location).
   // A rename is rebound in memory; none, several or duplicate copies make the project read-only. Never writes.
   const refindOpenProject = async (
     context: Context,
     prescanned?: WorkspaceState,
+    // open: the project as the caller last read it. reshow: show the read even when nothing is wrong
+    // (Reconnect, Reset). remember: store where a renamed project was found.
+    {
+      open = managedProject,
+      reshow = false,
+      remember = true,
+    }: { open?: ManagedProject | null; reshow?: boolean; remember?: boolean } = {},
   ): Promise<OpenProjectLookup | null> => {
-    if (!managedProject || !workspace) return null;
+    if (!open || !workspace) return null;
     const current = prescanned ?? (await openWorkspace(workspace.root));
     const found = locateProjectById(
       current,
-      managedProject.record.projectId,
-      managedProject.record.containerPath,
+      open.record.projectId,
+      open.record.containerPath,
     );
     if (!context.current()) return found;
     setWorkspace(current);
@@ -673,21 +682,20 @@ export default function App({
       return found;
     }
     setProjectUnavailable(null);
+    const { project, renamed } = found;
     // Damage that appeared, or was put right, is shown at once, not at the next open.
-    if (!found.renamed && (isProjectBlocked(found.project) || (managedProject && isProjectBlocked(managedProject))))
-      await showProjectRead(context, found.project);
-    if (found.renamed) {
-      const project = found.project;
-      await showProjectRead(context, project);
-      if (!context.current()) return found;
-      setVaultDir(project.vaultDir);
-      setScanResult(null);
+    if (!reshow && !renamed && !isProjectBlocked(project) && !isProjectBlocked(open)) return found;
+    const shown = await showProjectRead(context, project);
+    if (shown === undefined || (!reshow && !renamed)) return found;
+    setVaultDir(project.vaultDir);
+    setScanResult(null);
+    if (reshow) setCheckFailed(false);
+    if (renamed && remember)
       void persistWorkspace(
         current,
         { path: project.record.containerPath, id: project.record.projectId },
-        activeBranchId,
+        shown,
       );
-    }
     return found;
   };
   // Run before every write: a project that was renamed, removed or duplicated while open must not be written to.
@@ -697,8 +705,9 @@ export default function App({
   const assertProjectWritable = async (
     context: Context,
     readOnlyOperation = false,
+    open?: ManagedProject,
   ): Promise<ManagedProject | null> => {
-    const found = await refindOpenProject(context);
+    const found = await refindOpenProject(context, undefined, { open });
     if (!found) return null;
     if (found.kind === "unavailable") throw new Error(found.reason);
     if (found.renamed)
@@ -717,16 +726,9 @@ export default function App({
       const current = await openWorkspace(workspace.root);
       if (context.current()) setWorkspace(current);
       if (managedProject) {
-        const found = await refindOpenProject(context, current);
-        if (found?.kind === "ok" && context.current()) {
-          setManagedProject(found.project);
-          applyVaultState(found.project.vaultState);
-          setWorkingFolders(found.project.workingFolders);
-          setWorkingDir(found.project.workingFolders[activeBranchId] ?? null);
-          setScanResult(null);
-          if (found.renamed)
-            setStatusBanner({ type: "info", message: renamedNotice(found.project) });
-        }
+        const found = await refindOpenProject(context, current, { reshow: true });
+        if (found?.kind === "ok" && found.renamed && context.current())
+          setStatusBanner({ type: "info", message: renamedNotice(found.project) });
       }
     });
   };
@@ -1227,9 +1229,6 @@ export default function App({
   } = useDiagnosticsActions({
     vaultDir,
     vaultState,
-    activeBranchId,
-    managedProject,
-    workspace,
     homeAddressCache,
     perform,
     assertProjectWritable,
@@ -1239,13 +1238,7 @@ export default function App({
     setConvenienceEpoch,
     setRememberedWorkspace,
     setRememberedHome,
-    setWorkspace,
-    setProjectUnavailable,
-    setManagedProject,
     setVaultState,
-    setWorkingFolders,
-    setWorkingDir,
-    setScanResult,
     setActiveTab,
     setStatusBanner,
   });

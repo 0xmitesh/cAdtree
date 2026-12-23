@@ -90,7 +90,8 @@ export function useBranchActions({
     setScanResult(null);
     setStatusBanner(null);
     await perform("scan", async (context) => {
-      await assertProjectWritable(context, true);
+      // The folders come from this read: a case folder that was just put right is connected in it.
+      const folders = (await assertProjectWritable(context, true))?.workingFolders ?? workingFolders;
       const state = await openExistingVault(vaultDir);
       if (!context.current()) return;
       applyVaultState(state);
@@ -102,7 +103,7 @@ export function useBranchActions({
       setActiveBranchId(branchId);
       if (outcome) outcome.switched = true;
       setWorkingDir(null);
-      const folder = workingFolders[branchId];
+      const folder = folders[branchId];
       let readable = false;
       try {
         readable = Boolean(
@@ -114,7 +115,7 @@ export function useBranchActions({
       if (folder && readable) {
         if (!context.current()) return;
         setWorkingDir(folder);
-        await scan(vaultDir, workingFolders, branchId, context);
+        await scan(vaultDir, folders, branchId, context);
       } else {
         setWorkingFolders((previous) => {
           const updated = { ...previous };

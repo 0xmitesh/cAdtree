@@ -7,9 +7,10 @@ import App from "../App";
 import { appBusy, currentBranchId, openHomeWorkspace, selectBranch, waitForScan } from "../../tests/app-controls";
 import { createHome, createHomeWorkspace } from "../engine/home-service";
 import { createManagedBranch, importProject } from "../engine/workspace-service";
-import { InMemoryFileSystemAdapter } from "../engine/fs-adapter";
+import { InMemoryFileSystemAdapter, type FileSystemDirectoryAdapter } from "../engine/fs-adapter";
 import { captureRevision } from "../engine/revision-service";
 import { openExistingVault } from "../engine/vault-service";
+import { copyVerifiedTree } from "../engine/copy-service";
 import { clearAllConvenienceMetadata } from "../engine/idb-store";
 
 // A project that is open while its saved records change on disk: what is on screen must be what was last read,
@@ -85,6 +86,30 @@ const historyShown = (ui: Ui) => ({
   detail: detail(ui).textContent,
 });
 
+/** Presses a button in Settings -> Troubleshooting and waits for the operation it starts. */
+async function troubleshoot(ui: Ui, name: string) {
+  nav(ui, "Settings");
+  const settings = ui.container.querySelector<HTMLElement>(".settings-page")!;
+  const section = settings.querySelector<HTMLDetailsElement>("details.settings-troubleshooting")!;
+  if (!section.open) fireEvent.click(section.querySelector("summary")!);
+  fireEvent.click(within(settings).getByRole("button", { name }));
+  await idle(ui);
+}
+const reconnect = (ui: Ui) => troubleshoot(ui, "Reconnect workspace");
+const verifyAll = (ui: Ui) => troubleshoot(ui, "Verify all file contents");
+async function resetConnections(ui: Ui) {
+  await troubleshoot(ui, "Reset all remembered folder connections in this browser");
+  fireEvent.click(within(ui.getByRole("dialog")).getByRole("button", { name: "Reset all remembered folder connections" }));
+  await idle(ui);
+}
+/** The two parts of the line above the file list on Changes: which folder, and how the last check went. */
+const strip = (ui: Ui) =>
+  [...ui.container.querySelectorAll(".scan-strip")]
+    .filter((line) => !line.closest("[hidden]"))
+    .flatMap((line) => [...line.children].map((part) => part.textContent!));
+const addCase = async (root: FileSystemDirectoryAdapter, containerPath: string, sourceRevisionId: string) =>
+  (await createManagedBranch(root, containerPath, { name: "Wider bracket", reason: "try", sourceRevisionId })).createdBranchId;
+
 test("damage found on return is shown at once, as a reopen shows it, and clears when the record is put back", async () => {
   const { home, second, damage, manifest, savedCount } = await sample();
   let ui = await open(home);
@@ -152,19 +177,11 @@ test("damage found by the check before a save is shown, and nothing is saved", a
 test("Verify file contents shows the read-only reason with the damaged record it reads", async () => {
   const { home, second, damage, manifest } = await sample();
   const ui = await open(home);
-  const verifyAll = async () => {
-    nav(ui, "Settings");
-    const settings = ui.container.querySelector<HTMLElement>(".settings-page")!;
-    const section = settings.querySelector<HTMLDetailsElement>("details.settings-troubleshooting")!;
-    if (!section.open) fireEvent.click(section.querySelector("summary")!);
-    fireEvent.click(within(settings).getByRole("button", { name: "Verify all file contents" }));
-    await idle(ui);
-  };
   const repair = await damage(manifest(second.manifest.revisionId));
-  await verifyAll();
+  await verifyAll(ui);
   await waitFor(() => assert.match(text(ui), /This project is read-only\./));
   await repair();
-  await verifyAll();
+  await verifyAll(ui);
   await waitFor(() => assert.doesNotMatch(text(ui), /This project is read-only\./));
 });
 
@@ -227,4 +244,95 @@ test("a project that can't be read keeps the last records, says they may be out 
   assert.doesNotMatch(text(ui), /This project is read-only\./);
   assert.doesNotMatch(text(ui), /may be out of date/);
   assert.equal(await savedCount(), 3);
+});
+
+for (const [button, press] of [["Reconnect workspace", reconnect], ["Reset connections", resetConnections]] as const) {
+  test(`${button} after a case record is damaged shows Main with its folder`, async () => {
+    const { home, root, project, second, damage } = await sample();
+    const caseId = await addCase(root, project.record.containerPath, second.manifest.revisionId);
+    const ui = await open(home);
+    await selectBranch(ui, caseId);
+    await damage(["branches", `${caseId}.branch.json`]);
+    await press(ui);
+    assert.equal(currentBranchId(ui), "branch-main");
+    assert.match(text(ui), /This project is read-only\./);
+    nav(ui, "Changes");
+    assert.doesNotMatch(strip(ui)[0], /No working folder connected/);
+    assert.match(strip(ui)[0], /^Main/);
+  });
+}
+
+test("Verify file contents after a folder rename reads and notes the folder that was just found", async () => {
+  const { home, root, project, first, second } = await sample();
+  const object = (sha256: string) => ["objects", sha256.slice(0, 2), `${sha256}.bin`];
+  const [inBoth, inNewOnly] = [second, first].map((revision) => revision.manifest.files[0].sha256);
+  await project.vaultDir.writeFileBytes(object(inBoth), bytes("rot"));
+  const ui = await open(home);
+  const to = `${project.record.containerPath}-renamed`;
+  await copyVerifiedTree(
+    await root.getDirectory(project.record.containerPath.split("/")),
+    await root.getDirectory(to.split("/"), { create: true }),
+  );
+  await root.removeEntry(project.record.containerPath.split("/"), { recursive: true });
+  const moved = await root.getDirectory([...to.split("/"), "vault"]);
+  await moved.writeFileBytes(object(inNewOnly), bytes("rot"));
+
+  await verifyAll(ui);
+  assert.match(text(ui), /V1 and V2 failed the content check/);
+  assert.equal(await project.vaultDir.hasFile(["cache", "content-check.json"]), false, "nothing is written in the old folder");
+  const noted = JSON.parse(await moved.readFileText(["cache", "content-check.json"]));
+  assert.deepEqual(noted.damagedObjects, [inBoth, inNewOnly].sort());
+  assert.doesNotMatch(text(ui), /could not be noted/);
+});
+
+test("Verify file contents reads and writes nothing while the project can't be read", async () => {
+  const { home, project, second, damage, manifest } = await sample();
+  const sha256 = second.manifest.files[0].sha256;
+  await project.vaultDir.writeFileBytes(["objects", sha256.slice(0, 2), `${sha256}.bin`], bytes("rot"));
+  const ui = await open(home);
+  nav(ui, "History");
+  fireEvent.click(versionRow(ui, /V1: Original housing/));
+  const before = historyShown(ui);
+  await damage(["project.json"]);
+  await damage(manifest(second.manifest.revisionId));
+  await verifyAll(ui);
+  const reason = "This project location needs attention. Open the workspace to inspect it.";
+  assert.equal(ui.container.querySelector(".app-status-feedback .notice")?.textContent?.includes(reason), true, "the button answers with the reason");
+  assert.doesNotMatch(text(ui), /failed the content check|Verified file contents/);
+  assert.equal(await project.vaultDir.hasFile(["cache", "content-check.json"]), false);
+  nav(ui, "History");
+  assert.deepEqual(historyShown(ui), before);
+});
+
+test("a case selected after its folder record is put back uses the folder that was just read", async () => {
+  const { home, root, project, second } = await sample();
+  const caseId = await addCase(root, project.record.containerPath, second.manifest.revisionId);
+  const location = [...project.record.containerPath.split("/"), ".cadtree", "branches", `${caseId}.json`];
+  const original = await root.readFileBytes(location);
+  await root.writeFileBytes(location, bytes("{ damaged"));
+  const ui = await open(home);
+  await root.writeFileBytes(location, original);
+  await selectBranch(ui, caseId);
+  await idle(ui);
+  assert.doesNotMatch(text(ui), /Connect this case.s working folder/);
+  nav(ui, "Changes");
+  assert.doesNotMatch(strip(ui)[0], /No working folder connected/);
+  await waitForScan(ui);
+});
+
+test("the check line on Changes is never blank, and a project that can't be read says so", async () => {
+  const { home, root, project } = await sample();
+  const ui = await open(home);
+  nav(ui, "Changes");
+  await waitForScan(ui);
+  const location = [...project.record.containerPath.split("/"), ".cadtree", "branches", "branch-main.json"];
+  await root.writeFileBytes(location, bytes("{ damaged"));
+  await focusWindow(ui);
+  await focusWindow(ui);
+  assert.match(strip(ui)[0], /No working folder connected/);
+  assert.equal(strip(ui)[1], "Not checked yet");
+  // Now nothing can be read at all: that is a failure, not "nothing to check".
+  home.setHooks({ readPermission: "prompt" });
+  await focusWindow(ui);
+  assert.match(strip(ui)[1], /Couldn't read the project . Retry/);
 });

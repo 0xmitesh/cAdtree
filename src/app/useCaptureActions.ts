@@ -36,13 +36,15 @@ export type UseCaptureActionsArgs = {
   refindOpenProject: (context: Context, prescanned?: WorkspaceState) => Promise<OpenProjectLookup | null>;
   /** Set while the open project can't be re-found by its ID. */
   projectUnavailable: string | null;
-  showProjectRead: (context: Context, project: ManagedProject, branchId: string) => Promise<void>;
+  showProjectRead: (context: Context, project: ManagedProject, branchId: string) => Promise<string | undefined>;
   applyVaultState: (next: VaultState) => void;
   setScanResult: Dispatch<SetStateAction<ScanResult | null>>;
   /** True when the last check of the files failed (shown as a quiet "Couldn't check files" line with Retry). */
   setCheckFailed: (failed: boolean) => void;
   setStatusBanner: Dispatch<SetStateAction<StatusBanner | null>>;
 };
+
+class NoWorkingFolderError extends Error {}
 
 /** Scan and capture: scan a branch's working folder against its saved revision, and save a revision. */
 export function useCaptureActions({
@@ -65,6 +67,11 @@ export function useCaptureActions({
   setCheckFailed,
   setStatusBanner,
 }: UseCaptureActionsArgs) {
+  /** A stop because there is no folder to check: the project was read, so no check has failed. */
+  const noFolder = (context: Context, message: string) => {
+    if (context.current()) setCheckFailed(false);
+    return new NoWorkingFolderError(message);
+  };
   const scan = async (
     vault: FileSystemDirectoryAdapter,
     folders: WorkingFolderBindings,
@@ -117,19 +124,22 @@ export function useCaptureActions({
         }
       }
       // Shown before the stop below, so a read-only project shows what is on disk now.
-      await showProjectRead(context, current, branchId);
-      if (isProjectBlocked(current))
-        throw new Error(
-          `This project is read-only. ${current.issues.join(" ")}`,
-        );
+      const shown = await showProjectRead(context, current, branchId);
+      // A case the read took out of the list is gone from the screen too: go on with the case shown instead,
+      // and reuse nothing that was learnt about the other folder.
+      if (shown !== undefined && shown !== branchId) {
+        branchId = shown;
+        knownHashes = undefined;
+      }
+      if (isProjectBlocked(current)) {
+        const message = `This project is read-only. ${current.issues.join(" ")}`;
+        throw current.workingFolders[branchId] ? new Error(message) : noFolder(context, message);
+      }
       folders = current.workingFolders;
       folder = folders[branchId];
       state = current.vaultState;
     } else state = await openExistingVault(vault);
-    if (!folder)
-      throw new Error(
-        "Connect the selected case’s working folder first.",
-      );
+    if (!folder) throw noFolder(context, "Connect the selected case’s working folder first.");
     if (!context.current()) return;
     if (!managedContext) applyVaultState(state);
     await validateWorkingFolderBindings(state, vault, folders, false);
@@ -177,8 +187,9 @@ export function useCaptureActions({
       );
     } catch (error) {
       // Not current any more: say so quietly (no banner). A cancelled scan is not a failure.
-      if (context.current() && !(error instanceof DOMException && error.name === "AbortError"))
-        setCheckFailed(true);
+      const failed = !(error instanceof NoWorkingFolderError) &&
+        !(error instanceof DOMException && error.name === "AbortError");
+      if (context.current() && failed) setCheckFailed(true);
       throw error;
     }
   };

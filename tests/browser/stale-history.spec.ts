@@ -62,6 +62,53 @@ test("actual App: a saved record damaged while the project is open shows in Hist
   expect(errors).toEqual([]);
 });
 
+test("actual App: a renamed project with a damaged case record remembers the case it shows", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto("/");
+  const fixture = await page.evaluate(async () => {
+    const url = "/tests/apply-preview-seed.ts";
+    return (await import(/* @vite-ignore */ url)).seedApplyPreviewReview();
+  });
+  await page.reload();
+  await page.getByRole("button", { name: /Return to Synthetic application preview/ }).click();
+  await page.getByRole("textbox", { name: "cAdtree home folder address" }).fill("D:\\Synthetic application");
+  await completeSetup(page);
+  const tree = page.getByRole("tree", { name: "Workspace explorer" });
+  await tree.getByRole("treeitem", { name: "Application preview review", exact: true }).click();
+  await tree.getByRole("treeitem", { name: "Actuator preview, Application preview review", exact: true }).click();
+  await expect(page.locator("main")).toHaveAttribute("aria-busy", "false");
+  await tree
+    .getByRole("treeitem", { name: "Part-X redesign, Actuator preview, Application preview review", exact: true })
+    .click();
+  const remembered = () =>
+    page.evaluate(async () => {
+      const url = "/src/engine/idb-store.ts";
+      return (await (await import(/* @vite-ignore */ url)).getRememberedWorkspace())?.activeBranchId;
+    });
+  await expect.poll(remembered).toBe(fixture.safeCaseId);
+
+  const container: string[] = fixture.vaultPath.slice(0, -1);
+  await rewrite(page, fixture.rootName, [...fixture.vaultPath, "branches", `${fixture.safeCaseId}.branch.json`], "{ damaged");
+  await page.evaluate(
+    async ({ rootName, container }) => {
+      const adapterUrl = "/src/engine/fs-adapter.ts";
+      const copyUrl = "/src/engine/copy-service.ts";
+      const { RealFileSystemAdapter } = await import(/* @vite-ignore */ adapterUrl);
+      const { copyVerifiedTree } = await import(/* @vite-ignore */ copyUrl);
+      const root = new RealFileSystemAdapter(await (await navigator.storage.getDirectory()).getDirectoryHandle(rootName));
+      const renamed = [...container.slice(0, -1), `${container[container.length - 1]} renamed`];
+      await copyVerifiedTree(await root.getDirectory(container), await root.getDirectory(renamed, { create: true }));
+      await root.removeEntry(container, { recursive: true });
+    },
+    { rootName: fixture.rootName, container },
+  );
+  await waitForReread(page);
+  await expect(page.getByText(/^This project is read-only\./).first()).toBeVisible();
+  await expect.poll(remembered).toBe("branch-main");
+});
+
 /** Returns to the window. A read-only project gets no new scan result, so there is no scan time to wait for. */
 async function waitForReread(page: Page) {
   await page.evaluate(async () => {

@@ -1,6 +1,5 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { HomeAddress } from "../components/FolderAddressDialog";
-import type { WorkingFolderBindings } from "../engine/branch-state";
 import { rememberContentCheck, withoutRepaired } from "../engine/content-check";
 import type { FileSystemDirectoryAdapter } from "../engine/fs-adapter";
 import {
@@ -8,39 +7,33 @@ import {
   type RememberedHome,
   type RememberedWorkspace,
 } from "../engine/idb-store";
-import type { ReconstructedRevision, ScanResult, VaultState } from "../engine/types";
+import type { ReconstructedRevision, VaultState } from "../engine/types";
 import {
   formatRevisionNumber,
   openExistingVault,
   verifyRevisionObjects,
 } from "../engine/vault-service";
-import { openWorkspace, type ManagedProject, type WorkspaceState } from "../engine/workspace-service";
 import { listNames, plural } from "../utils/format";
-import { locateProjectById } from "./project-lookup";
+import { renamedNotice, type OpenProjectLookup } from "./project-lookup";
 import type { ActiveTab, AssertProjectWritable, Context, Perform, StatusBanner } from "./types";
 
 export type UseDiagnosticsActionsArgs = {
   vaultDir: FileSystemDirectoryAdapter | null;
   vaultState: VaultState | null;
-  activeBranchId: string;
-  managedProject: ManagedProject | null;
-  workspace: WorkspaceState | null;
   homeAddressCache: RefObject<HomeAddress[]>;
   perform: Perform;
   assertProjectWritable: AssertProjectWritable;
-  refindOpenProject: (context: Context) => Promise<unknown>;
+  refindOpenProject: (
+    context: Context,
+    prescanned?: undefined,
+    options?: { reshow?: boolean; remember?: boolean },
+  ) => Promise<OpenProjectLookup | null>;
   applyVaultState: (state: VaultState) => void;
   setHomeAddress: Dispatch<SetStateAction<HomeAddress | null>>;
   setConvenienceEpoch: Dispatch<SetStateAction<number>>;
   setRememberedWorkspace: Dispatch<SetStateAction<RememberedWorkspace | null>>;
   setRememberedHome: Dispatch<SetStateAction<RememberedHome | null>>;
-  setWorkspace: Dispatch<SetStateAction<WorkspaceState | null>>;
-  setProjectUnavailable: Dispatch<SetStateAction<string | null>>;
-  setManagedProject: Dispatch<SetStateAction<ManagedProject | null>>;
   setVaultState: Dispatch<SetStateAction<VaultState | null>>;
-  setWorkingFolders: Dispatch<SetStateAction<WorkingFolderBindings>>;
-  setWorkingDir: Dispatch<SetStateAction<FileSystemDirectoryAdapter | null>>;
-  setScanResult: Dispatch<SetStateAction<ScanResult | null>>;
   setActiveTab: Dispatch<SetStateAction<ActiveTab>>;
   setStatusBanner: Dispatch<SetStateAction<StatusBanner | null>>;
 };
@@ -49,9 +42,6 @@ export type UseDiagnosticsActionsArgs = {
 export function useDiagnosticsActions({
   vaultDir,
   vaultState,
-  activeBranchId,
-  managedProject,
-  workspace,
   homeAddressCache,
   perform,
   assertProjectWritable,
@@ -61,13 +51,7 @@ export function useDiagnosticsActions({
   setConvenienceEpoch,
   setRememberedWorkspace,
   setRememberedHome,
-  setWorkspace,
-  setProjectUnavailable,
-  setManagedProject,
   setVaultState,
-  setWorkingFolders,
-  setWorkingDir,
-  setScanResult,
   setActiveTab,
   setStatusBanner,
 }: UseDiagnosticsActionsArgs) {
@@ -78,9 +62,12 @@ export function useDiagnosticsActions({
       let processedFiles = 0,
         processedBytes = 0;
       // Read the records again too, so a repaired or newly damaged record is reported as it is now.
-      // The project is read first, so the read-only reason agrees with those records.
-      await refindOpenProject(context);
-      const fresh = await openExistingVault(vaultDir);
+      // The project is read first: the records, their folder and the read-only reason come from that one read.
+      const found = await refindOpenProject(context);
+      // Where the project can't be found, nothing is read or written and the screen keeps what it had.
+      if (found?.kind === "unavailable") throw new Error(found.reason);
+      const dir = found?.project.vaultDir ?? vaultDir;
+      const fresh = found?.project.vaultState ?? (await openExistingVault(dir));
       if (context.current()) applyVaultState(fresh);
       const targets = fresh.revisions.filter(
         (r) => !ids || ids.includes(r.manifest.revisionId),
@@ -111,7 +98,7 @@ export function useDiagnosticsActions({
             message: `Verifying ${formatRevisionNumber(revision.manifest.displayNumber)}…`,
           });
           const verified = await verifyRevisionObjects(
-            vaultDir,
+            dir,
             revision,
             context.signal,
           );
@@ -138,8 +125,8 @@ export function useDiagnosticsActions({
       } finally {
         // Also after a cancel: what was found must still be there on the next open.
         try {
-          await rememberContentCheck(vaultDir, fresh.project.projectId, checked,
-            () => assertProjectWritable(context));
+          await rememberContentCheck(dir, fresh.project.projectId, checked,
+            () => assertProjectWritable(context, false, found?.project));
         } catch (error) {
           notRemembered = ` This result could not be noted in the project folder, so it will not be remembered after you close the project: ${error instanceof Error ? error.message : String(error)}`;
         }
@@ -151,6 +138,7 @@ export function useDiagnosticsActions({
         setStatusBanner({
           type: failed.length || notRemembered ? "error" : "success",
           message:
+            (found?.renamed ? `${renamedNotice(found.project)} ` : "") +
             (failed.length
               ? `${listNames(failed)} failed the content check. Settings → Troubleshooting shows what is affected.`
               : `Verified file contents across ${plural(targets.length, "version")}.`) +
@@ -161,35 +149,20 @@ export function useDiagnosticsActions({
   const handleVerifySingleRevisionObjects = (id: string) =>
     handleVerifyObjects([id]);
   const handleVerifyAllObjects = () => handleVerifyObjects(null);
-  const clearConnections = async () => {
+  const clearConnections = async (context: Context) => {
     await clearAllConvenienceMetadata();
     homeAddressCache.current = [];
     setHomeAddress(null);
     setConvenienceEpoch((value) => value + 1);
     setRememberedWorkspace(null);
     setRememberedHome(null);
-    // Settings only exists for an open project, so both are always set here.
-    if (!workspace || !managedProject) return;
-    const current = await openWorkspace(workspace.root);
-    const found = locateProjectById(
-      current,
-      managedProject.record.projectId,
-      managedProject.record.containerPath,
-    );
+    // The project is read again and shown as any other read shows it. Nothing is remembered again.
+    const found = await refindOpenProject(context, undefined, { reshow: true, remember: false });
+    if (!found || !context.current()) return;
     if (found.kind === "unavailable") {
-      setWorkspace(current);
-      setProjectUnavailable(found.reason);
       setStatusBanner({ type: "error", message: found.reason });
       return;
     }
-    setProjectUnavailable(null);
-    const managed = found.project;
-    setWorkspace(current);
-    setManagedProject(managed);
-    applyVaultState(managed.vaultState);
-    setWorkingFolders(managed.workingFolders);
-    setWorkingDir(managed.workingFolders[activeBranchId] ?? null);
-    setScanResult(null);
     setActiveTab("history");
     setStatusBanner({
       type: "info",
