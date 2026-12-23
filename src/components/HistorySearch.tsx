@@ -10,14 +10,33 @@ import { formatRevisionNumber } from "../engine/vault-service";
 import { plural } from "../utils/format";
 import { Notice } from "./ui";
 
-/** A short piece of a long note, around the first word found in it. */
+/** A short piece of a long note, with every word that is found in it. */
 function excerpt(text: string, patterns: RegExp[]) {
   const found = patterns
-    .map((pattern) => text.search(pattern))
-    .filter((index) => index >= 0);
-  const start = Math.max(0, (found.length ? Math.min(...found) : 0) - 40);
-  const end = start + 140;
-  return `${start ? "…" : ""}${text.slice(start, end).trim()}${end < text.length ? "…" : ""}`;
+    .map((pattern) => pattern.exec(text))
+    .filter((match) => match !== null)
+    .map((match) => [match.index, match.index + match[0].length])
+    .sort((a, b) => a[0] - b[0]);
+  const spans: number[][] = [];
+  for (const [from, to] of found.length ? found : [[0, 0]]) {
+    const last = spans.at(-1);
+    if (last && to <= last[1]) continue;
+    const start = Math.max(0, from - 40);
+    const end = Math.max(to, start + (last ? 90 : 140));
+    if (last && start <= last[1]) last[1] = end;
+    else spans.push([start, end]);
+  }
+  // Cut only between whole characters: an emoji or an accented letter can be several units long.
+  const characters = new Intl.Segmenter().segment(text);
+  const pieces = spans.map(([start, end]) => {
+    const tail = characters.containing(end - 1);
+    return [
+      characters.containing(start)?.index ?? 0,
+      tail ? tail.index + tail.segment.length : text.length,
+    ];
+  });
+  const body = pieces.map(([start, end]) => text.slice(start, end).trim()).join(" … ");
+  return `${pieces[0][0] ? "…" : ""}${body}${pieces.at(-1)![1] < text.length ? "…" : ""}`;
 }
 
 function highlight(text: string, patterns: RegExp[]): ReactNode {

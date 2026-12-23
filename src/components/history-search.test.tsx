@@ -142,3 +142,34 @@ test("says which records were not searched, also when nothing matches", () => {
     /^Not searched: V4 could not be read; 1 design case could not be read; 1 unfinished save is not part of History\. 1 other record is damaged\. See Settings, under Troubleshooting\./,
   );
 });
+
+const longNote = (text: string) => {
+  const state = searchable();
+  state.revisions[2].manifest.notes.problem = text;
+  return state;
+};
+const shown = (ui: ReturnType<typeof view>["ui"]) =>
+  ui.container.querySelector(".history-search-match")!.textContent!;
+
+test("an excerpt never cuts a character in half", () => {
+  // A surrogate pair, and a letter with a mark that has no single-character form, each across a place where the text is cut.
+  const note = `${"\u{1F527}".repeat(60)} q\u0301 wrench ${"\u{1F527}".repeat(120)}`;
+  for (const text of [note, `x${note}`, `${"q\u0301".repeat(60)}wrench${"q\u0301".repeat(120)}`]) {
+    const { ui, type } = view(longNote(text));
+    type("wrench");
+    const excerpt = shown(ui);
+    assert.match(excerpt, /wrench/);
+    assert.doesNotMatch(excerpt, /\p{Surrogate}/u);
+    assert.doesNotMatch(excerpt, /…\s*\p{Mark}|q(?!\p{Mark})/u);
+    cleanup();
+  }
+});
+
+test("an excerpt for several words shows each of them", () => {
+  const { ui, type } = view(longNote(`alpha ${"x ".repeat(200)}middle ${"y ".repeat(200)}omega end`));
+  type("omega alpha middle");
+  const excerpt = shown(ui);
+  assert.match(excerpt, /alpha.*…\s*.*middle.*…\s*.*omega end/);
+  assert.ok(excerpt.length < 500, `${excerpt.length} characters`);
+  assert.equal(ui.container.querySelectorAll(".history-search-match mark").length, 3);
+});
