@@ -1,8 +1,8 @@
 // Opens every tutorial from the built app and photographs every action of every scene as a still picture,
 // at desktop and phone widths, in light and dark browsers and with reduced motion.
-// Checks that the target of each action and every drawn window are in view, no text is cut off, nothing
-// scrolls sideways, the picture and the step buttons stay in one place, and the page reports no error.
-// It also lets the first scene of each tutorial play to its end once.
+// Checks that the target of each action and the window it is in are whole, the edge of the picture cuts no
+// text, nothing scrolls sideways, the picture, its controls and the step buttons stay in one place and in
+// view, and the page reports no error. It also lets the first step of each tutorial play on into the second.
 // Run after npm run build: node tests/tutorial-check.cjs [first letters of a tutorial]   (needs Google Chrome)
 const fs = require('node:fs');
 const http = require('node:http');
@@ -48,12 +48,28 @@ function problems() {
   const ring = dialog.querySelector('.sc-ring').getBoundingClientRect();
   if (ring.width < 12 || ring.height < 12) found.push('the target is not drawn');
   if (ring.left < stage.left - 1 || ring.top < stage.top - 1 || ring.right > stage.right + 1 || ring.bottom > stage.bottom + 1) found.push('the target is not fully in view');
-  for (const element of dialog.querySelectorAll('.sc-win, .sc-dialog, .sc-menu')) {
+  for (const element of dialog.querySelectorAll('.sc-os, .sc-dialog, .sc-menu')) {
     const box = element.getBoundingClientRect();
     if (box.width && (box.left < stage.left || box.top < stage.top || box.right > stage.right || box.bottom > stage.bottom)) found.push(`a drawn window runs out of the picture: "${element.textContent.slice(0, 40)}"`);
   }
-  const body = dialog.querySelector('.tutorial-body');
-  if (innerWidth > 860 && body.scrollHeight > body.clientHeight) found.push('the notes do not fit');
+  const body = dialog.querySelector('.tutorial-body').getBoundingClientRect();
+  if (dialog.querySelector('.scene-controls').getBoundingClientRect().bottom > body.bottom + 1) found.push('the controls are not in view');
+  // The camera moves in, but never so that the edge of the picture runs through a text.
+  const veil = dialog.querySelector('.sc-stage .sc-dialog');
+  const front = dialog.querySelector('.sc-stage .sc-os')?.getBoundingClientRect();
+  const texts = document.createTreeWalker(dialog.querySelector('.sc-stage'), NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const element = texts.currentNode.parentElement;
+    if (!texts.currentNode.textContent.trim() || !element.offsetParent || (veil && !veil.contains(element)) || element.closest('.sc-keys, .sc-clip')) continue;
+    const range = document.createRange();
+    range.selectNodeContents(texts.currentNode);
+    let { left, right, top, bottom } = range.getBoundingClientRect();
+    if (front && !element.closest('.sc-os') && left >= front.left && right <= front.right && top >= front.top && bottom <= front.bottom) continue;
+    const page = element.closest('[data-scroll]')?.getBoundingClientRect();
+    if (page) { top = Math.max(top, page.top); bottom = Math.min(bottom, page.bottom); }
+    if (bottom - top < 3 || right <= stage.left + 1 || left >= stage.right - 1 || bottom <= stage.top + 1 || top >= stage.bottom - 1) continue;
+    if (left < stage.left - 1 || right > stage.right + 1 || top < stage.top - 1 || bottom > stage.bottom + 1) found.push(`the edge of the picture cuts "${texts.currentNode.textContent}"`);
+  }
   for (const element of dialog.querySelectorAll('.sc-stage *')) {
     if (!element.offsetParent || element.children.length || !element.textContent.trim()) continue;
     if (element.classList.contains('sc-clip') || element.closest('.sc-keys')) continue;
@@ -65,7 +81,7 @@ function problems() {
 
 /** Runs in the page: where the picture and the step buttons are. */
 function places() {
-  return ['dialog', '.sc-stage', '.tutorial-modal-actions'].map((name) => {
+  return ['dialog', '.sc-stage', '.scene-controls', '.tutorial-modal-actions'].map((name) => {
     const { top, height } = document.querySelector(name).getBoundingClientRect();
     return `${name} ${Math.round(top)}+${Math.round(height)}`;
   }).join(', ');
@@ -110,7 +126,11 @@ async function check(browser, base, view, wanted) {
       const actions = dialog.locator('.scene-words li button');
       const count = await actions.count();
       if (step === 1 && !view.reducedMotion) {
-        await page.waitForFunction((last) => document.querySelector('.sc-stage').dataset.action === last && !document.querySelector('.sc-playing'), String(count), { timeout: 60_000 });
+        // The tutorial plays on by itself, like a video.
+        await dialog.getByText(`Step 2 of ${total}`).waitFor({ timeout: 60_000 });
+        assert.equal(await page.evaluate(places), first, `${name} ${title}: the window moved while playing`);
+        await dialog.getByRole('button', { name: /^Step 1:/ }).click();
+        await dialog.getByText(`Step 1 of ${total}`).waitFor();
       } else if (view.reducedMotion) {
         assert.equal(await dialog.locator('.sc-animate, .sc-playing').count(), 0, `${name} ${title} step ${step}: moves with reduced motion`);
       }

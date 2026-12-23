@@ -3452,22 +3452,24 @@ input::placeholder {
   gap: 8px;
 }
 
-/* The scene tutorials: the drawn screen left, the same actions in words right.
+/* The scene tutorials work like a video player: the picture as wide as the window allows, a caption right
+   below it, then the controls. The actions in words and the notes come after them.
    The window keeps one size for every step, so the picture and the step buttons never move. */
 .modal:has(.scene-player),
 .modal:has(.tutorial-loading) {
-  width: min(1140px, calc(100vw - 32px));
-  height: min(868px, calc(100vh - 32px));
+  width: min(1500px, calc(100vw - 32px));
+  height: min(1080px, calc(100vh - 32px));
   max-height: none;
 }
 .modal[open]:has(.scene-player) {
+  --modal-pad: 22px;
   display: flex;
   flex-direction: column;
   padding-bottom: 0;
   overflow: hidden;
 }
 .modal:has(.scene-player) .modal-heading {
-  margin-bottom: 8px;
+  margin-bottom: 4px;
 }
 .tutorial-viewer:has(.scene-player) {
   display: flex;
@@ -3477,59 +3479,114 @@ input::placeholder {
   margin: 0 calc(-1 * var(--modal-pad));
 }
 /* A shadow at the top or bottom edge shows that there is more to scroll to. */
-.tutorial-body,
-.scene-words ol {
+.tutorial-body {
+  flex: 1;
   min-height: 0;
+  padding: 0 var(--modal-pad);
   overflow-y: auto;
+  container-type: size;
   background:
     linear-gradient(#fff 40%, #fff0) top / 100% 36px no-repeat local,
     linear-gradient(#fff0, #fff 60%) bottom / 100% 36px no-repeat local,
     linear-gradient(#1c3b3638, #1c3b3600) top / 100% 11px no-repeat scroll,
     linear-gradient(#1c3b3600, #1c3b3638) bottom / 100% 11px no-repeat scroll;
 }
-.tutorial-body {
-  flex: 1;
-  padding: 0 var(--modal-pad) 6px;
+.tutorial-viewer:has(.scene-player) .tutorial-step-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+  min-height: 28px;
+}
+.tutorial-step-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.tutorial-step-title .eyebrow {
+  margin: 0;
+  white-space: nowrap;
+}
+.tutorial-step-list {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+.tutorial-step-list button {
+  width: 28px;
+  height: 28px;
+  border: 1px solid #d6dfd9;
+  border-radius: 6px;
+  background: #fff;
+  color: #445b57;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tutorial-step-list button:hover {
+  background: #f2f6f3;
+}
+.tutorial-step-list button[aria-current] {
+  border-color: #087f80;
+  background: #087f80;
+  color: #fff;
+}
+.modal:has(.scene-player) .tutorial-summary {
+  margin: 2px 0 8px;
 }
 .scene-player {
-  --sc-h: clamp(280px, calc(100vh - 460px), 440px);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 316px;
-  align-items: start;
-  gap: 14px 22px;
+  /* What is left after the title, the caption, the controls and the first line of the text below. */
+  --sc-h: max(240px, calc(100cqh - 190px));
 }
-.scene-player h4,
-.tutorial-notes h4 {
+.scene-player h4 {
   font-size: 13px;
   font-weight: 650;
 }
 .modal .scene-caption {
-  display: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  margin: 0;
+  padding: 6px 16px;
+  border-radius: 0 0 10px 10px;
+  background: #202d31;
+  color: #f5faf7;
+  font-size: 15px;
+  line-height: 1.4;
+  text-align: center;
+}
+.scene-caption strong {
+  color: #a3e4d5;
 }
 .scene-controls {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 .scene-play {
   min-width: 92px;
 }
 .scene-position {
+  min-width: 42px;
   color: var(--muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  text-align: center;
 }
-.scene-replay {
+.scene-more {
   margin-left: auto;
 }
-.scene-words {
-  display: flex;
-  flex-direction: column;
-  max-height: calc(var(--sc-h) + 48px);
+.scene-more-text {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 14px 36px;
+  padding: 12px 0 18px;
 }
 .scene-words ol {
-  position: relative;
   display: grid;
   gap: 2px;
   margin: 6px 0 0;
@@ -3539,7 +3596,7 @@ input::placeholder {
   display: flex;
   gap: 9px;
   width: 100%;
-  padding: 6px 9px;
+  padding: 5px 9px;
   border-radius: 6px;
   color: #42514f;
   font-size: 13px;
@@ -3561,20 +3618,16 @@ input::placeholder {
   color: #1c3b36;
 }
 .modal .scene-note {
-  flex: none;
   margin: 8px 0 0;
   padding: 0 9px;
   color: var(--muted);
   font-size: 12px;
   line-height: 1.5;
 }
-.tutorial-notes {
-  margin-top: 12px;
-}
 .tutorial-notes ul {
   display: grid;
-  gap: 2px;
-  margin: 4px 0 0;
+  gap: 4px;
+  margin: 8px 0 0;
   padding-left: 18px;
   color: #344b3b;
   font-size: 13px;
@@ -3584,40 +3637,29 @@ input::placeholder {
 .modal:has(.scene-player) .tutorial-modal-actions {
   flex: none;
   margin: 0;
-  padding: 12px var(--modal-pad) 14px;
+  padding: 10px var(--modal-pad) 12px;
   border-top: 1px solid #e4eae3;
 }
-/* Low windows, for example a laptop: less air, so that the notes still fit. */
+/* Low windows, for example a laptop: less air around the picture. */
 @media (min-width: 861px) and (max-height: 800px) {
-  .modal:has(.scene-player) {
-    --modal-pad: 18px;
+  .modal[open]:has(.scene-player) {
+    --modal-pad: 14px;
   }
   .modal:has(.scene-player) .modal-heading {
-    margin-bottom: 4px;
-  }
-  .tutorial-viewer:has(.scene-player) .tutorial-step-header {
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-  }
-  .modal:has(.scene-player) .tutorial-summary {
-    margin: 2px 0 8px;
-  }
-  .modal:has(.scene-player) .tutorial-modal-actions {
-    padding-block: 8px;
+    margin-bottom: 0;
   }
   .scene-player {
-    --sc-h: clamp(274px, calc(100vh - 384px), 440px);
+    --sc-h: max(240px, calc(100cqh - 172px));
+  }
+  .modal .scene-caption {
+    min-height: 34px;
+    padding-block: 4px;
   }
   .scene-controls {
     margin-top: 6px;
   }
-  .tutorial-notes {
-    margin-top: 6px;
-  }
-  .tutorial-notes ul {
-    margin-top: 2px;
-    line-height: 1.4;
+  .modal:has(.scene-player) .tutorial-modal-actions {
+    padding-block: 6px;
   }
 }
 @media (max-width: 860px) {
@@ -3627,27 +3669,58 @@ input::placeholder {
     height: calc(100vh - 16px);
   }
   .scene-player {
-    --sc-h: min(380px, calc(100vh - 330px));
+    --sc-h: clamp(240px, calc(100cqh - 210px), 460px);
+  }
+  .scene-more-text {
     grid-template-columns: minmax(0, 1fr);
   }
-  .scene-words {
-    max-height: none;
-  }
-  .modal .scene-caption {
-    display: block;
-    min-height: 42px;
-    margin: 10px 0 0;
-    color: #253338;
-    line-height: 1.5;
-  }
 }
-@media (max-width: 480px) {
-  .modal:has(.scene-player) {
+@media (max-width: 560px) {
+  .modal[open]:has(.scene-player) {
     --modal-pad: 16px;
+  }
+  .modal:has(.scene-player) .modal-heading h2 {
+    font-size: 18px;
+  }
+  /* The step buttons share the first line with "Step 1 of 5"; the title has the second line to itself. */
+  .tutorial-viewer:has(.scene-player) .tutorial-step-header {
+    position: relative;
+  }
+  .tutorial-viewer:has(.scene-player) .tutorial-step-title {
+    display: block;
+  }
+  .tutorial-step-title .eyebrow {
+    line-height: 30px;
+  }
+  .tutorial-step-list {
+    position: absolute;
+    top: 0;
+    right: 0;
   }
   /* Room for three lines, so that the picture starts at the same height in every step. */
   .modal:has(.scene-player) .tutorial-summary {
     min-height: 67px;
+  }
+  .scene-player {
+    --sc-h: clamp(220px, calc(100cqh - 280px), 420px);
+  }
+  /* Room for three lines. */
+  .modal .scene-caption {
+    min-height: 72px;
+    padding-inline: 12px;
+    font-size: 14px;
+  }
+  .scene-controls {
+    gap: 6px;
+  }
+  .scene-controls .button {
+    padding-inline: 10px;
+  }
+  .scene-play {
+    min-width: 84px;
+  }
+  .scene-wide {
+    display: none;
   }
   .modal:has(.scene-player) .tutorial-modal-actions {
     flex-wrap: nowrap;

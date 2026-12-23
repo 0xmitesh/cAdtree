@@ -7,6 +7,8 @@ import userEvent from "@testing-library/user-event";
 import App from "../App";
 import { TutorialViewerModal } from "./TutorialViewerModal";
 import { ScenePlayer } from "./ScenePlayer";
+import { TutorialSteps } from "./TutorialSteps";
+import { WIDE, fits, frameFor } from "./scene-camera";
 import { COMPARE_AND_RECOVER, START_WITH_CADTREE, TUTORIALS } from "../tutorials/catalog";
 import { TUTORIAL } from "../tutorials/start-with-cadtree";
 import { defineScene } from "../tutorials/types";
@@ -161,7 +163,7 @@ function player(reducedMotion: boolean) {
 test("a scene plays once by itself, then stops at the result until Replay", () => {
   const { ui, stage, wait, press } = player(false);
   assert.ok(ui.getByRole("button", { name: "Pause" }));
-  wait(1720);
+  wait(2920);
   assert.match(stage.textContent!, /^L?Save/, "the name is typed letter by letter");
   wait(20_000);
   assert.equal(stage.dataset.action, "3");
@@ -172,6 +174,44 @@ test("a scene plays once by itself, then stops at the result until Replay", () =
   press("Pause");
   wait(20_000);
   assert.equal(stage.dataset.action, "1", "a paused scene stays where it is");
+});
+
+test("a tutorial plays from its first step to its last without a click, and the controls stay the same", async () => {
+  Object.assign(window, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
+  const steps = ["First", "Second", "Third"].map((title) => ({ id: title, title, summary: title, scene: { ...scene } }));
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const ui = render(<TutorialSteps tutorial={{ id: "test", title: "Test", steps }} initialStep={0} onClose={() => {}} />);
+  const wait = (ms: number) => { for (let at = 0; at < ms; at += 20) act(() => mock.timers.tick(20)); };
+  const pauseButton = ui.getByRole("button", { name: "Pause" });
+  pauseButton.focus();
+  wait(12_000);
+  assert.ok(ui.getByRole("heading", { name: "Second" }), "the next step follows by itself");
+  assert.equal(document.activeElement, pauseButton, "the keyboard focus stays on the same button");
+  fireEvent.click(pauseButton);
+  wait(20_000);
+  assert.ok(ui.getByRole("heading", { name: "Second" }), "a paused tutorial stays where it is");
+  fireEvent.click(ui.getByRole("button", { name: "Play" }));
+  wait(60_000);
+  assert.ok(ui.getByRole("heading", { name: "Third" }));
+  assert.ok(ui.getByRole("button", { name: "Play" }), "it stops at the end of the last step");
+  fireEvent.click(ui.getByRole("button", { name: "Step 1: First" }));
+  assert.ok(ui.getByRole("heading", { name: "First" }));
+  assert.equal(ui.getByRole("button", { name: "Step 1: First" }).getAttribute("aria-current"), "step");
+});
+
+test("the camera moves in on the action, keeps its window whole and never cuts a text", () => {
+  const size = { w: 1000, h: 500 };
+  const word = { x: 300, y: 100, w: 200, h: 20 };
+  const target = { x: 520, y: 100, w: 100, h: 30 };
+  const near = { size, target, words: [word, target], most: 2 };
+  const close = frameFor(near);
+  assert.equal(close.zoom, 2);
+  assert.ok(fits(close, near));
+  assert.equal(fits({ x: 400, y: 0, zoom: 2 }, near), false, "this frame cuts the text on the left");
+  const window = { x: 100, y: 50, w: 700, h: 300 };
+  const whole = frameFor({ ...near, window });
+  assert.ok(whole.zoom > 1 && whole.zoom < 1000 / 700, "the window stays whole");
+  assert.deepEqual(frameFor({ ...near, words: [{ x: 5, y: 110, w: 990, h: 20 }] }), WIDE, "a text across the screen needs the whole screen");
 });
 
 test("a scene steps back and forward with buttons, arrow keys and the list, and says each action", () => {
@@ -198,7 +238,7 @@ test("with reduced motion nothing moves by itself and the same actions are shown
   assert.equal(stage.className, "sc-stage", "no motion styles");
   assert.match(stage.textContent!, /^Lamp/, "a still picture shows the whole typed text");
   press("Play");
-  wait(1720);
+  wait(2920);
   assert.equal(stage.dataset.action, "2", "Play changes the pictures");
   assert.equal(stage.className, "sc-stage");
   assert.equal(ui.container.querySelector<HTMLElement>(".sc-world")!.style.transform, "", "and the camera stays still");

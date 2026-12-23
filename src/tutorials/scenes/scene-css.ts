@@ -1,10 +1,11 @@
 /** Styles for the drawn scenes. They load with the first tutorial, not with the app. */
 export const SCENE_CSS = `
-.sc-stage{position:relative;height:var(--sc-h);overflow:hidden;border-radius:10px;background:#dfe8e4;container:scene/inline-size;perspective:1500px;color:#253338;font-size:12px;line-height:1.45;text-align:left;user-select:none}
-.sc-world{position:absolute;inset:0;transform-origin:50% 50%}
-.sc-moving .sc-enter{animation:sc-enter 1s cubic-bezier(.2,.7,.2,1) both}
-.sc-enter{position:absolute;inset:0;transform-origin:50% 40%}
-@keyframes sc-enter{from{transform:rotateX(14deg) rotateY(-16deg) scale(.86)}}
+.sc-stage{position:relative;height:var(--sc-h);overflow:hidden;border-radius:10px 10px 0 0;background:#dfe8e4;color:#253338;font-size:12px;line-height:1.45;text-align:left;user-select:none}
+.sc-world{position:absolute;left:0;top:0;width:100%;height:100%;transform-origin:0 0;container:scene/inline-size}
+.sc-animate .sc-world{transition:transform .9s cubic-bezier(.45,.05,.25,1)}
+.sc-enter{position:absolute;inset:0}
+.sc-moving .sc-enter{animation:sc-enter .5s ease-out both}
+@keyframes sc-enter{from{opacity:0;transform:scale(.985)}}
 .sc-stage svg{display:block;flex:none}
 .sc-col{display:flex;flex-direction:column}
 .sc-row{display:flex;align-items:center;gap:8px;min-width:0}

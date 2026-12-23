@@ -1,11 +1,18 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Pause, Play, RotateCcw, SkipBack, SkipForward } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowDown, Pause, Play, RotateCcw, SkipBack, SkipForward } from "lucide-react";
 import { SCENE_CSS } from "../tutorials/scenes/scene-css";
 import { stateBefore, type AnyScene, type Beat, type SceneState } from "../tutorials/types";
+import { WIDE, fits, frameFor, type Box, type Frame } from "./scene-camera";
 
 const MOTION_QUERY = "(prefers-reduced-motion: reduce)";
-/** How far the drawing leans while the pointer travels, in degrees. */
-const LEAN = 5;
+/** Below this width the drawing keeps its size and changes its layout instead, as the app does on a phone. */
+const NARROW = 560;
+/** The text size in the drawings, and the size on screen that is easy to read. */
+const TEXT = 12;
+const READABLE = 20;
+/** Time to read the title of a step before its first action, and to look at its result, in milliseconds. */
+const TITLE_TIME = 1200;
+const RESULT_TIME = 1800;
 
 /** True when the reader asked for less motion, or when the browser cannot say. */
 function useStill() {
@@ -44,6 +51,58 @@ function offsetIn(element: HTMLElement, root: HTMLElement) {
   return { x, y };
 }
 
+/** The size a scene is drawn at. The camera then fits it to the picture. */
+function drawingSize(width: number, height: number, screen: boolean) {
+  if (width < NARROW || !height) return { w: width, h: height };
+  const shape = width / height;
+  const w = screen ? Math.max(width / 1.2, 900, 400 * shape) : 430 * shape;
+  return { w, h: w / shape };
+}
+
+const hasText = (element: Element) => [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent!.trim());
+
+/** How far the drawn page `inner` scrolls inside `box` to show `target`, without the edge cutting a line of text. */
+function scrollFor(target: HTMLElement, box: HTMLElement, inner: HTMLElement) {
+  const furthest = Math.max(0, inner.offsetHeight - box.clientHeight);
+  const top = offsetIn(target, box).y;
+  const room = box.clientHeight - 14;
+  const wanted = target.offsetHeight > room ? top - 14 : top + target.offsetHeight - room;
+  if (wanted <= 0) return 0;
+  const lines = [...inner.querySelectorAll<HTMLElement>("*")].filter((element) => hasText(element) && element.offsetWidth)
+    .map((element) => ({ y: offsetIn(element, box).y, h: element.offsetHeight }));
+  const cut = (edge: number) => lines.some((line) => line.y < edge && line.y + line.h > edge);
+  const from = Math.min(wanted, furthest);
+  const places = Array.from({ length: Math.floor((Math.min(furthest, Math.max(from, top - 14)) - from) / 2) + 1 }, (_, at) => from + at * 2);
+  return places.find((scroll) => !cut(scroll) && !cut(scroll + box.clientHeight)) ?? places.find((scroll) => !cut(scroll)) ?? from;
+}
+
+/** Every text in sight, as boxes in `plane`. `above` is the window that covers the rest. */
+function textBoxes(plane: HTMLElement, above: HTMLElement | null, scrolled: Map<HTMLElement, number>) {
+  const cover = above && { ...offsetIn(above, plane), w: above.offsetWidth, h: above.offsetHeight };
+  const veiled = above?.matches(".sc-dialog");
+  const boxes: Box[] = [];
+  for (const element of plane.querySelectorAll<HTMLElement>("span, b, i, div, li")) {
+    if (!hasText(element)) continue;
+    const inAbove = above?.contains(element);
+    if (veiled && !inAbove) continue;
+    if (!element.offsetWidth) continue;
+    const box = { ...offsetIn(element, plane), w: element.offsetWidth, h: element.offsetHeight };
+    const page = element.closest<HTMLElement>("[data-scroll]");
+    if (page) {
+      // Text that the drawn page has scrolled away does not count.
+      const { y: top } = offsetIn(page, plane);
+      const start = Math.max(top, box.y - (scrolled.get(page) ?? 0));
+      const end = Math.min(top + page.clientHeight, box.y - (scrolled.get(page) ?? 0) + box.h);
+      if (end - start < 3) continue;
+      box.y = start;
+      box.h = end - start;
+    }
+    if (cover && !inAbove && box.x >= cover.x && box.y >= cover.y && box.x + box.w <= cover.x + cover.w && box.y + box.h <= cover.y + cover.h) continue;
+    boxes.push(box);
+  }
+  return boxes;
+}
+
 function readingTime(beat: Beat<SceneState>) {
   return Math.min(5500, Math.max(1700, 900 + beat.say.length * 42));
 }
@@ -51,10 +110,17 @@ function readingTime(beat: Beat<SceneState>) {
 const acts = (beat: Beat<SceneState>) => Boolean(beat.do || beat.type);
 
 /**
- * Plays one scene: a drawn screen, a pointer, and the same actions in words beside it.
- * It plays once and stops. With reduced motion nothing moves; Play then changes the pictures one by one.
+ * Plays one scene like a short video: a drawn screen, a pointer, a caption for each action, and the same
+ * actions in words below. It plays once; `onEnd` then shows the next scene, which plays on in the same player.
+ * With reduced motion nothing moves by itself; Play then changes the pictures one by one.
  */
-export function ScenePlayer({ scene }: { scene: AnyScene }) {
+export function ScenePlayer({ scene, onEnd, children }: {
+  scene: AnyScene;
+  /** Moves on to the next scene. Without it the player stops at the result. */
+  onEnd?: () => void;
+  /** Shown beside the list of actions. */
+  children?: ReactNode;
+}) {
   const still = useStill();
   const { beats } = scene;
   const last = beats.length - 1;
@@ -64,7 +130,19 @@ export function ScenePlayer({ scene }: { scene: AnyScene }) {
   const [playing, setPlaying] = useState(!still);
   const [ended, setEnded] = useState(false);
   const [announcement, setAnnouncement] = useState("");
-  const beat = beats[index];
+  // A new scene starts in the same player, so the controls stay in place and keep the keyboard focus.
+  const [now, setNow] = useState({ scene, run: 0 });
+  if (now.scene !== scene) {
+    setNow({ scene, run: now.run + 1 });
+    setIndex(0);
+    setPhase("before");
+    setTyped(0);
+    setEnded(false);
+    setAnnouncement("");
+    setPlaying(playing || !still);
+  }
+  // While React switches to a new scene, `index` can still be that of the old one.
+  const beat = beats[now.scene === scene ? index : 0];
   const moving = playing && !still;
 
   const goTo = useCallback((next: number) => {
@@ -92,20 +170,30 @@ export function ScenePlayer({ scene }: { scene: AnyScene }) {
 
   useEffect(() => {
     if (!playing) return;
+    if (ended) {
+      const timer = setTimeout(() => {
+        // Someone who has scrolled down to the notes is still reading this step.
+        const picture = stage.current!.getBoundingClientRect();
+        const window = root.current!.closest(".tutorial-body")?.getBoundingClientRect();
+        if (!onEnd || (window && picture.bottom < window.top + picture.height / 2)) setPlaying(false);
+        else onEnd();
+      }, RESULT_TIME);
+      return () => clearTimeout(timer);
+    }
     const advance = () => {
       if (index < last) return goTo(index + 1);
-      setPlaying(false);
       setEnded(true);
+      if (!onEnd) setPlaying(false);
     };
     const text = beat.type?.text ?? "";
     const [delay, next] = phase === "before"
-      ? [readingTime(beat), still || !acts(beat) ? advance : () => setPhase("act")] as const
+      ? [readingTime(beat) + (index ? 0 : TITLE_TIME), still || !acts(beat) ? advance : () => setPhase("act")] as const
       : typed < text.length
         ? [48, () => setTyped(typed + 1)] as const
         : [420, advance] as const;
     const timer = setTimeout(next, delay);
     return () => clearTimeout(timer);
-  }, [playing, still, beat, index, last, phase, typed, goTo]);
+  }, [playing, still, beat, index, last, phase, typed, ended, onEnd, goTo]);
 
   useEffect(() => {
     const onHidden = () => { if (document.hidden) pause(); };
@@ -114,6 +202,13 @@ export function ScenePlayer({ scene }: { scene: AnyScene }) {
   }, [pause]);
 
   const root = useRef<HTMLDivElement>(null);
+  const playButton = useRef<HTMLButtonElement>(null);
+  // A control that goes away or stops working hands the keyboard focus to Play.
+  useEffect(() => {
+    const at = document.activeElement;
+    const lost = at === document.body ? now.run > 0 : Boolean(at?.matches(":disabled"));
+    if (lost) playButton.current?.focus({ preventScroll: true });
+  }, [index, now]);
   // The arrow keys work anywhere in the tutorial window; it has no other use for them.
   useEffect(() => {
     const area: HTMLElement | null | undefined = root.current?.closest("dialog") ?? root.current;
@@ -140,32 +235,33 @@ export function ScenePlayer({ scene }: { scene: AnyScene }) {
   const plane = useRef<HTMLDivElement>(null);
   const pointer = useRef<HTMLDivElement>(null);
   const ring = useRef<HTMLDivElement>(null);
-  const placed = useRef(false);
+  const camera = useRef<{ frame: Frame; run: number; index: number; w: number; h: number } | null>(null);
   const place = useCallback(() => {
     if (!stage.current || !world.current || !plane.current || !pointer.current || !ring.current) return;
     const target = [...plane.current.querySelectorAll<HTMLElement>("[data-t]")].find((e) => e.dataset.t === beat.at);
     if (!target) return;
-    const width = stage.current.clientWidth;
-    const height = stage.current.clientHeight;
+    const { clientWidth: width, clientHeight: height } = stage.current;
+    const last = camera.current;
+    const fresh = last?.run !== now.run;
+    const size = drawingSize(width, height, Boolean(plane.current.querySelector(".sc-app")));
+    if (width) Object.assign(world.current.style, { width: `${size.w}px`, height: `${size.h}px` });
     world.current.dataset.focus = target.closest<HTMLElement>("[data-pane]")?.dataset.pane ?? "main";
     let { x, y } = offsetIn(target, plane.current);
     const box = target.closest<HTMLElement>("[data-scroll]");
     const inner = box?.firstElementChild as HTMLElement | null | undefined;
+    const scrolled = new Map<HTMLElement, number>();
     if (box && inner) {
       // Scroll the drawn page just far enough to show the target.
-      const top = offsetIn(target, box).y;
-      const room = box.clientHeight - 14;
-      const wanted = target.offsetHeight > room ? top - 14 : top + target.offsetHeight - room;
-      const scroll = Math.max(0, Math.min(wanted, inner.offsetHeight - box.clientHeight));
+      const scroll = scrollFor(target, box, inner);
       inner.style.transform = scroll ? `translateY(${-scroll}px)` : "";
+      scrolled.set(box, scroll);
       y -= scroll;
     }
     const pointsOnly = !acts(beat);
     const px = x + Math.min(target.offsetWidth / 2, 130);
     const py = y + target.offsetHeight / 2 + (target.offsetHeight < 40 ? 3 : 0);
-    if (!placed.current) {
-      placed.current = true;
-      pointer.current.style.transform = `translate(${width * 0.62}px,${height * 0.86}px)`;
+    if (fresh) {
+      pointer.current.style.transform = `translate(${size.w * 0.62}px,${size.h * 0.86}px)`;
       pointer.current.getBoundingClientRect();
     }
     pointer.current.style.transform = `translate(${px}px,${py}px)`;
@@ -177,23 +273,44 @@ export function ScenePlayer({ scene }: { scene: AnyScene }) {
       height: `${target.offsetHeight + pad * 2}px`,
       opacity: pointsOnly || !moving ? "1" : "0",
     });
-  }, [beat, moving]);
+    if (!width) return;
+    // The camera: a step opens and ends on the whole screen and moves in on the part that is used.
+    const scale = width / size.w;
+    const above = target.closest<HTMLElement>(".sc-dialog, .sc-os");
+    const top = above && offsetIn(above, plane.current);
+    let frame = WIDE;
+    if (index > 0 && !ended && width >= NARROW && plane.current.querySelector(".sc-app")) {
+      const shot = {
+        size,
+        target: { x: x - pad, y: y - pad, w: target.offsetWidth + pad * 2, h: target.offsetHeight + pad * 2 },
+        window: above && top ? { ...top, w: above.offsetWidth, h: above.offsetHeight } : undefined,
+        words: textBoxes(plane.current, above ?? plane.current.querySelector<HTMLElement>(".sc-dialog, .sc-os"), scrolled),
+        most: READABLE / TEXT / scale,
+      };
+      const same = last && !fresh && last.w === size.w && last.h === size.h;
+      if (same && last.index === index && fits(last.frame, shot)) frame = last.frame;
+      else {
+        frame = frameFor(shot);
+        // Small moves only distract.
+        if (same && last.frame.zoom > 1 && frame.zoom - last.frame.zoom < 0.2 && fits(last.frame, shot)) frame = last.frame;
+      }
+    }
+    const jump = fresh || last.w !== size.w || last.h !== size.h;
+    camera.current = { frame, run: now.run, index, ...size };
+    const by = scale * frame.zoom;
+    if (jump) world.current.style.transition = "none";
+    world.current.style.transform = `translate(${-frame.x * by}px,${-frame.y * by}px) scale(${by})`;
+    if (jump) {
+      world.current.getBoundingClientRect();
+      world.current.style.transition = "";
+    }
+  }, [beat, index, ended, moving, now]);
   useLayoutEffect(place, [place, shown]);
   const opening = moving && index === 0;
   // The outline waits until the page has scrolled and new parts have arrived, so it never sits beside its target.
   useLayoutEffect(() => {
     if (!still && (index > 0 || opening)) ring.current?.animate?.([{ opacity: 0, offset: 0 }, { opacity: 0, offset: 0.7 }], 800);
   }, [still, index, beat, opening]);
-  // The drawing leans towards the pointer while it travels, then stands flat again.
-  // It never zooms in: every window stays whole and every word can be read.
-  useEffect(() => {
-    if (!moving || index === 0 || !acts(beat) || !stage.current || !ring.current) return;
-    const area = stage.current.getBoundingClientRect();
-    const target = ring.current.getBoundingClientRect();
-    const side = (start: number, size: number, from: number, room: number) => Math.max(-1, Math.min(1, ((start + size / 2 - from) / room) * 2 - 1));
-    const lean = `rotateX(${-LEAN * side(target.top, target.height, area.top, area.height)}deg) rotateY(${LEAN * side(target.left, target.width, area.left, area.width)}deg) scale(.97)`;
-    world.current?.animate?.([{ transform: "none" }, { transform: lean }, { transform: "none" }], { duration: 900, easing: "ease-in-out" });
-  }, [moving, index, beat]);
   useEffect(() => {
     if (typeof ResizeObserver === "undefined" || !stage.current) return;
     const observer = new ResizeObserver(place);
@@ -207,15 +324,8 @@ export function ScenePlayer({ scene }: { scene: AnyScene }) {
     target?.animate?.([{ scale: 1 }, { scale: 0.96 }, { scale: 1 }], 260);
   }, [moving, phase, beat]);
 
-  // In a low window the list scrolls by itself; keep the current action in it.
-  const list = useRef<HTMLOListElement>(null);
-  useEffect(() => {
-    const item = list.current?.children[index] as HTMLElement | undefined;
-    if (!list.current || !item) return;
-    const end = item.offsetTop + item.offsetHeight - list.current.clientHeight;
-    list.current.scrollTop = Math.max(Math.min(list.current.scrollTop, item.offsetTop), end);
-  }, [index]);
-
+  const words = useRef<HTMLDivElement>(null);
+  const more = children ? "Steps and notes" : "Steps";
   const stageClass = ["sc-stage", !still && "sc-animate", moving && "sc-playing sc-moving"].filter(Boolean).join(" ");
   const act = moving && phase === "act" && beat.do ? ` sc-act${beat.do === "right-click" ? " right" : ""}` : "";
   return (
@@ -224,7 +334,7 @@ export function ScenePlayer({ scene }: { scene: AnyScene }) {
       <div className="scene-screen">
         <div className={stageClass} ref={stage} aria-hidden="true" data-action={index + 1}>
           <div className="sc-world" ref={world}>
-            <div className="sc-enter" ref={plane}>
+            <div className="sc-enter" ref={plane} key={now.run}>
               {drawing}
               <div className="sc-ring" ref={ring} />
               <div className={`sc-pointer${act}`} ref={pointer}>
@@ -235,27 +345,31 @@ export function ScenePlayer({ scene }: { scene: AnyScene }) {
             </div>
           </div>
         </div>
-        <p className="scene-caption" aria-hidden="true"><Rich text={beat.say} /></p>
+        <p className="scene-caption" aria-hidden="true"><span><Rich text={beat.say} /></span></p>
         <div className="scene-controls" role="group" aria-label="Scene controls">
           <button type="button" className="button secondary" aria-label="Previous action" title="Previous action (left arrow key)" disabled={index === 0} onClick={() => stepTo(index - 1)}><SkipBack size={15} aria-hidden="true" /></button>
-          <button type="button" className="button secondary scene-play" onClick={() => (playing ? pause() : play(ended || index === last ? 0 : index))}>
+          <button type="button" className="button secondary scene-play" ref={playButton} onClick={() => (playing ? pause() : play(ended || index === last ? 0 : index))}>
             {playing ? <Pause size={15} aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}{playing ? "Pause" : "Play"}
           </button>
           <button type="button" className="button secondary" aria-label="Next action" title="Next action (right arrow key)" disabled={index === last} onClick={() => stepTo(index + 1)}><SkipForward size={15} aria-hidden="true" /></button>
           <span className="scene-position">{index + 1} / {beats.length}</span>
-          <button type="button" className="button secondary scene-replay" onClick={() => play(0)}><RotateCcw size={14} aria-hidden="true" />Replay</button>
+          <button type="button" className="button secondary" aria-label="Replay" title="Replay" onClick={() => play(0)}><RotateCcw size={14} aria-hidden="true" /><span className="scene-wide">Replay</span></button>
+          <button type="button" className="button secondary scene-more" aria-label={more} title={more} onClick={() => words.current?.scrollIntoView?.({ behavior: still ? "auto" : "smooth" })}><span className="scene-wide">{more}</span><ArrowDown size={14} aria-hidden="true" /></button>
         </div>
       </div>
-      <div className="scene-words">
-        <h4 id="scene-actions-title">What happens</h4>
-        <ol ref={list} aria-labelledby="scene-actions-title">
-          {beats.map((item, at) => (
-            <li key={at}>
-              <button type="button" aria-current={at === index ? "step" : undefined} onClick={() => stepTo(at)}><span><Rich text={item.say} /></span></button>
-            </li>
-          ))}
-        </ol>
-        <p className="scene-note">{scene.alsoShows ? `Drawn example of cAdtree and ${scene.alsoShows}.` : "Drawn example."} Names and files are made up.{still ? " Motion is off, as your computer asks." : ""}</p>
+      <div className="scene-more-text" ref={words}>
+        <div className="scene-words">
+          <h4 id="scene-actions-title">What happens</h4>
+          <ol aria-labelledby="scene-actions-title">
+            {beats.map((item, at) => (
+              <li key={at}>
+                <button type="button" aria-current={at === index ? "step" : undefined} onClick={() => stepTo(at)}><span><Rich text={item.say} /></span></button>
+              </li>
+            ))}
+          </ol>
+          <p className="scene-note">{scene.alsoShows ? `Drawn example of cAdtree and ${scene.alsoShows}.` : "Drawn example."} Names and files are made up.{still ? " Motion is off, as your computer asks." : ""}</p>
+        </div>
+        {children}
       </div>
       <p className="sr-only" role="status">{announcement}</p>
     </div>
