@@ -93,14 +93,19 @@ async function troubleshoot(ui: Ui, name: string) {
   const section = settings.querySelector<HTMLDetailsElement>("details.settings-troubleshooting")!;
   if (!section.open) fireEvent.click(section.querySelector("summary")!);
   fireEvent.click(within(settings).getByRole("button", { name }));
-  await idle(ui);
+  await settled(ui);
 }
+/** An operation that re-reads the workspace also reads the create dialogs' name hints again, in the background. */
+const settled = async (ui: Ui) => {
+  await idle(ui);
+  await sleep(50);
+};
 const reconnect = (ui: Ui) => troubleshoot(ui, "Reconnect workspace");
 const verifyAll = (ui: Ui) => troubleshoot(ui, "Verify all file contents");
 async function resetConnections(ui: Ui) {
   await troubleshoot(ui, "Reset all remembered folder connections in this browser");
   fireEvent.click(within(ui.getByRole("dialog")).getByRole("button", { name: "Reset all remembered folder connections" }));
-  await idle(ui);
+  await settled(ui);
 }
 /** The two parts of the line above the file list on Changes: which folder, and how the last check went. */
 const strip = (ui: Ui) =>
