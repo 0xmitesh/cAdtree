@@ -11,10 +11,11 @@ import type { DriveAuthState } from "../backup/google-drive-auth";
 import type { RealFileSystemAdapter } from "../engine/fs-adapter";
 import type { HomeState } from "../engine/home-service";
 import { BLOCK_PATH_CHARS, homeSetupWorstCase } from "../engine/path-budget";
-import { formatBytes } from "../utils/format";
+import { formatBytes, plural } from "../utils/format";
 import { normalizeFolderPath } from "../utils/folder-path";
 import { shortHomeExample } from "../utils/path-budget-message";
 import { MessageLines, Modal, Notice } from "./ui";
+import { useFolderNameCheck } from "./folder-name-check";
 
 export interface DriveBackupModalProps {
   home: HomeState | null;
@@ -76,6 +77,12 @@ export function DriveBackupModal({
   const addressInputId = useId();
   const addressHelpId = useId();
   const isConnected = driveAuthState.connected && !tokenExpired;
+  const nameCheck = useFolderNameCheck(
+    restoreFolder?.name ?? "",
+    restoreAddress,
+    "Restore with this address",
+    restoreFolder,
+  );
 
   const longRestoreAddress = (() => {
     if (!restoreFolder) return null;
@@ -178,7 +185,7 @@ export function DriveBackupModal({
                 <div>
                   <strong>{progress.message}</strong>
                   <p>
-                    {progress.processedFiles} / {progress.totalFiles} files ·{" "}
+                    {progress.processedFiles} / {plural(progress.totalFiles, "file")} ·{" "}
                     {formatBytes(progress.processedBytes)} /{" "}
                     {formatBytes(progress.totalBytes)}
                   </p>
@@ -269,6 +276,12 @@ export function DriveBackupModal({
                             <li key={`${u.projectName}-${u.branchName}-${idx}`}>
                               {u.workspaceName} / {u.projectName} ({u.branchName}):{" "}
                               {u.reason}
+                              {u.detail ? (
+                                <details className="disclosure technical-details">
+                                  <summary>Technical details</summary>
+                                  <p className="file-path">{u.detail}</p>
+                                </details>
+                              ) : null}
                             </li>
                           ))}
                         </ul>
@@ -438,6 +451,7 @@ export function DriveBackupModal({
                             {longRestoreAddress.example} leaves more room.
                           </Notice>
                         ) : null}
+                        {nameCheck.notice}
                       </div>
                     ) : null}
                   </div>
@@ -469,10 +483,12 @@ export function DriveBackupModal({
                       !restoreFolder ||
                       !restoreAddress.trim()
                     }
-                    onClick={onStartRestore}
+                    onClick={() => {
+                      if (!nameCheck.holdBack()) onStartRestore();
+                    }}
                   >
                     <Cloud size={16} aria-hidden="true" />
-                    Restore into this folder
+                    {nameCheck.asking ? nameCheck.confirmLabel : "Restore into this folder"}
                   </button>
                 </div>
               </div>

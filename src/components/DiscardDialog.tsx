@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { ReplacePlanChangedError, replaceKeepsCopy } from "../engine/apply-preview";
 import type { ReplaceWorkingFilesResult } from "../engine/application-service";
 import { discardedFolderBase } from "../engine/discarded-paths";
+import { PlainError } from "../engine/plain-error";
 import type { ProgressUpdate } from "../engine/types";
 import type { DiscardReview, DiscardSelection } from "../app/useDiscardActions";
 import { Modal, Notice, OperationProgress } from "./ui";
+import { plural } from "../utils/format";
 
 /** What the Changes view and the Bring back dialog need to discard unsaved changes. */
 export interface DiscardController {
@@ -18,7 +20,10 @@ export interface DiscardController {
   blockedReason?: string;
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const failure = (error: unknown) => ({
+  message: error instanceof Error ? error.message : String(error),
+  detail: error instanceof PlainError ? error.detail : undefined,
+});
 
 /**
  * The Discard confirmation: what will happen to each file and folder, built from
@@ -46,7 +51,7 @@ export function DiscardDialog({
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
   const runningRef = useRef(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<ReturnType<typeof failure> | null>(null);
   const [stale, setStale] = useState(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -61,7 +66,7 @@ export function DiscardDialog({
       const next = await controller.review(branchId, selection);
       if (mounted.current) setReview(next ?? null);
     } catch (e) {
-      if (mounted.current) setError(e instanceof Error ? e.message : String(e));
+      if (mounted.current) setError(failure(e));
     } finally {
       if (mounted.current) setLoading(false);
     }
@@ -74,7 +79,7 @@ export function DiscardDialog({
     if (!review || runningRef.current || !review.plan.ready) return;
     runningRef.current = true;
     setRunning(true);
-    setError("");
+    setError(null);
     setStale(false);
     try {
       await controller.discard(review);
@@ -85,7 +90,7 @@ export function DiscardDialog({
         setStale(true);
         setReview(null);
         await load();
-      } else setError(e instanceof Error ? e.message : String(e));
+      } else setError(failure(e));
     } finally {
       runningRef.current = false;
       if (mounted.current) setRunning(false);
@@ -103,6 +108,8 @@ export function DiscardDialog({
   ];
   const count = actions.length + folders.length;
   const nothing = Boolean(plan && !count);
+  // Nothing planned because something could not be read is not the same as nothing to discard.
+  const unread = Boolean(plan?.unread);
   const ready = Boolean(plan?.ready) && !running && !loading && !controller.blockedReason;
   const title =
     selection === "all"
@@ -116,7 +123,17 @@ export function DiscardDialog({
         {stale ? (
           <Notice type="error">Changes differ from what you saw; review again.</Notice>
         ) : null}
-        {error ? <Notice type="error">{error}</Notice> : null}
+        {error ? (
+          <Notice type="error">
+            {error.message}
+            {error.detail ? (
+              <details className="disclosure technical-details">
+                <summary>Technical details</summary>
+                <p className="file-path">{error.detail}</p>
+              </details>
+            ) : null}
+          </Notice>
+        ) : null}
         {controller.blockedReason ? <Notice type="error">{controller.blockedReason}</Notice> : null}
         {folder && selection !== "all" ? (
           <p className="muted small">
@@ -128,9 +145,11 @@ export function DiscardDialog({
           <>
             <p role="status" aria-label="What will change">
               <strong>
-                {nothing
-                  ? "There are no unsaved changes to discard."
-                  : `${plural(count, "change", "changes")} will be discarded`}
+                {!nothing
+                  ? `${plural(count, "change", "changes")} will be discarded`
+                  : unread
+                    ? "Some files could not be read, so nothing can be discarded."
+                    : "There are no unsaved changes to discard."}
               </strong>
             </p>
             {nothing ? null : (
@@ -161,7 +180,7 @@ export function DiscardDialog({
                 </section>
               ) : null,
             )}
-            {!nothing && plan.blockers.length ? (
+            {(!nothing || unread) && plan.blockers.length ? (
               <Notice type="error">
                 <ul>
                   {plan.blockers.map((b) => (

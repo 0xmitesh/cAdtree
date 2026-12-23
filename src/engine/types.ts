@@ -74,7 +74,12 @@ export interface CompletionRecord {
 
 export interface ScanErrorEntry {
   path: string;
+  /** Plain words for the screen. */
   error: string;
+  /** The browser's own message, for support. */
+  detail?: string;
+  /** Set when the entry is there but could not be read: a file, or a folder with everything in it. */
+  unreadable?: 'file' | 'folder';
 }
 
 export interface ModifiedFileChange {

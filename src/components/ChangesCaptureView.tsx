@@ -8,7 +8,7 @@ import type {
   VaultState,
 } from "../engine/types";
 import { formatRevisionNumber } from "../engine/vault-service";
-import { formatBytes, formatTimestamp } from "../utils/format";
+import { formatBytes, formatTimestamp, plural } from "../utils/format";
 import { Notice, OperationProgress, StatusBadge } from "./ui";
 import { NoteEditor } from "./NoteEditor";
 import { CopyPathButton, FilePathActions } from "./FilePathShortcuts";
@@ -352,7 +352,13 @@ export function ChangesCaptureView({
           {scan
             ? "Checked " +
               formatTimestamp(scan.scannedAt) +
-              (checkFailed ? " · Not up to date" : isChecking ? "" : " · Up to date")
+              (checkFailed
+                ? " · Not up to date"
+                : isChecking
+                  ? ""
+                  : scan.errors.length
+                    ? " · Some files could not be read"
+                    : " · Up to date")
             : checkFailed || isChecking
               ? null
               : "Not checked yet"}
@@ -387,13 +393,23 @@ export function ChangesCaptureView({
           <strong>Some files could not be read. Saving is blocked.</strong>
           {scan.errors.map((e) => (
             <p key={e.path} className="file-path">
-              {e.path}: {e.error}
+              {e.path === "." ? "Working folder" : e.path}: {e.error}
             </p>
           ))}
           <p>If a file is open in another app, close it there, then try again.</p>
           <button className="text-button" onClick={onScan}>
             Retry scan
           </button>
+          {scan.errors.some((e) => e.detail) ? (
+            <details className="disclosure technical-details">
+              <summary>Technical details</summary>
+              {scan.errors.filter((e) => e.detail).map((e) => (
+                <p key={e.path} className="file-path">
+                  {e.path}: {e.detail}
+                </p>
+              ))}
+            </details>
+          ) : null}
         </Notice>
       ) : null}
       {scan?.skippedSystemFiles?.length ? (
@@ -431,7 +447,7 @@ export function ChangesCaptureView({
           .
         </Notice>
       ) : null}
-      {scan && !scan.hasChanges && !referenceChanged ? (
+      {scan && !scan.hasChanges && !scan.errors.length && !referenceChanged ? (
         <div className="calm-state">
           <span className="calm-check">✓</span>
           <div>
@@ -443,7 +459,7 @@ export function ChangesCaptureView({
             <p>
               {head
                 ? "Your working folder matches the saved project state."
-                : `Put your design files in ${workingFolderName ? `${caseLabel(vaultState, activeBranchId)}'s working folder` : "your working folder"}. cAdtree checks it automatically so you can save V1 here.`}
+                : `Put your design files in ${workingFolderName ? `${caseLabel(vaultState, activeBranchId)}'s working folder` : "your working folder"}. cAdtree checks it when you come back to this tab or window, so you can save V1 here.`}
               {hasDraft ? " Your draft is kept below." : ""}
             </p>
           </div>
@@ -482,7 +498,7 @@ export function ChangesCaptureView({
               <RefreshCw size={25} />
               <p>
                 Save and close your files in the app you use. cAdtree checks
-                your working folder for changes automatically.
+                your working folder when you come back to this tab or window.
               </p>
             </div>
           ) : (
@@ -563,8 +579,8 @@ export function ChangesCaptureView({
                   aria-expanded={showUnchanged}
                   onClick={() => setShowUnchanged((v) => !v)}
                 >
-                  {showUnchanged ? "Hide" : "Show"} {scan.unchanged.length}{" "}
-                  unchanged files
+                  {showUnchanged ? "Hide" : "Show"}{" "}
+                  {plural(scan.unchanged.length, "unchanged file")}
                 </button>
               ) : null}
               {scan.addedDirectories.length + scan.deletedDirectories.length >

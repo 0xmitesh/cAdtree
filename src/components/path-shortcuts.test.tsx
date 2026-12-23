@@ -150,16 +150,16 @@ test("a first path click offers setup, saves locally, rechecks the file, then co
   assert.equal(copied.length, 0);
   assert.ok(ui.getByText(/How to copy and use a folder address/));
   fireEvent.change(ui.getByRole("textbox", { name: "Workspace folder path" }), {
-    target: { value: '"D:\\CAD Workspace\\"' },
+    target: { value: '"D:\\CAD Workspace\\Root\\"' },
   });
   fireEvent.click(ui.getByRole("button", { name: "Save and copy" }));
   await waitFor(() => assert.equal(copied.length, 1));
   assert.equal(
     copied[0],
-    composeWindowsFilePaths("D:\\CAD Workspace", location).folder,
+    composeWindowsFilePaths("D:\\CAD Workspace\\Root", location).folder,
   );
   assert.equal(checks, 2);
-  assert.equal(await getWorkspacePath("ws-one"), "D:\\CAD Workspace");
+  assert.equal(await getWorkspacePath("ws-one"), "D:\\CAD Workspace\\Root");
   assert.ok(ui.getByText("Folder path copied"));
   fireEvent.click(copyButton(ui));
   await waitFor(() => assert.equal(copied.length, 2));
@@ -171,13 +171,13 @@ test("a first path click offers setup, saves locally, rechecks the file, then co
   await waitFor(() => assert.equal(copied.length, 3));
   assert.equal(
     copied[2],
-    composeWindowsFilePaths("D:\\CAD Workspace", location).file,
+    composeWindowsFilePaths("D:\\CAD Workspace\\Root", location).file,
   );
   assert.ok(ui.getByText("File path copied"));
 });
 
 test("a branch-root file copies its working folder; the secondary action includes its filename", async () => {
-  await saveWorkspacePath("ws-one", "D:\\CAD Workspace");
+  await saveWorkspacePath("ws-one", "D:\\CAD Workspace\\Root");
   const copied: string[] = [];
   clipboard(async (value) => {
     copied.push(value);
@@ -197,7 +197,7 @@ test("a branch-root file copies its working folder; the secondary action include
   await waitFor(() => assert.equal(copied.length, 1));
   assert.equal(
     copied[0],
-    "D:\\CAD Workspace\\projects\\p\\working\\actual-leaf",
+    "D:\\CAD Workspace\\Root\\projects\\p\\working\\actual-leaf",
   );
   assert.ok(ui.getByText("Folder path copied"));
   fireEvent.click(ui.getByLabelText(`File actions — ${rootFile}`));
@@ -210,7 +210,7 @@ test("a branch-root file copies its working folder; the secondary action include
 });
 
 test("clipboard feedback waits for success; denied or unavailable access offers a selectable plain-path fallback", async () => {
-  await saveWorkspacePath("ws-one", "D:\\Workspace");
+  await saveWorkspacePath("ws-one", "D:\\Workspace\\Root");
   let finish!: () => void;
   clipboard(
     () =>
@@ -241,7 +241,7 @@ test("clipboard feedback waits for success; denied or unavailable access offers 
     assert.equal(
       (ui.getByRole("textbox", { name: "Path to copy" }) as HTMLTextAreaElement)
         .value,
-      composeWindowsFilePaths("D:\\Workspace", location).folder,
+      composeWindowsFilePaths("D:\\Workspace\\Root", location).folder,
     );
     assert.ok(ui.queryByText("Folder path copied") === null);
     const field = ui.getByRole("textbox", {
@@ -307,7 +307,7 @@ test("missing files never reach clipboard success or fabricate a fallback; files
   );
   exists = false;
   fireEvent.change(ui.getByRole("textbox", { name: "Workspace folder path" }), {
-    target: { value: "D:\\Workspace" },
+    target: { value: "D:\\Workspace\\Root" },
   });
   fireEvent.click(ui.getByRole("button", { name: "Save and copy" }));
   await waitFor(() =>
@@ -355,14 +355,14 @@ test("unavailable convenience storage keeps an entered location usable for this 
       ui.getByRole("textbox", {
         name: "Workspace folder path",
       }),
-      { target: { value: "D:\\Session" } },
+      { target: { value: "D:\\Session\\Root" } },
     );
     fireEvent.click(ui.getByRole("button", { name: "Save and copy" }));
     await waitFor(() => assert.equal(copied.length, 1));
     assert.ok(ui.getByText(/available for this session only/));
     assert.equal(
       copied[0],
-      composeWindowsFilePaths("D:\\Session", location).folder,
+      composeWindowsFilePaths("D:\\Session\\Root", location).folder,
     );
     fireEvent.click(copyButton(ui));
     await waitFor(() => assert.equal(copied.length, 2));
@@ -471,7 +471,7 @@ test("App keeps the workspace overview separate, copies explicit history-branch/
   nav(ui, "Changes");
   await waitForScan(ui);
   await idle(ui);
-  fireEvent.click(ui.getByRole("button", { name: /Show 1 unchanged files/ }));
+  fireEvent.click(ui.getByRole("button", { name: /Show 1 unchanged file/ }));
   fireEvent.click(copyButton(ui));
   await waitFor(() => assert.equal(copied.length, 1));
   assert.equal(

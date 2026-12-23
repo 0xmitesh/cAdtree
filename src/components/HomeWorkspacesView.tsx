@@ -319,6 +319,17 @@ export function HomeWorkspacesView(props: {
               })}
             </div>
           )}
+          {props.home.workspaces.length ? (
+            <p className="muted small home-copy-note">
+              Your saved versions are in this home folder, on the same disk as
+              your working files. For a second copy, copy the home folder to
+              another drive
+              {props.driveBackupAvailable
+                ? ", or use Google Drive backup, which covers saved versions only"
+                : ""}
+              .
+            </p>
+          ) : null}
         </>
       )}
       <OperationProgress progress={props.progress} onCancel={props.onCancel} />

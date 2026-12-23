@@ -25,7 +25,8 @@ export type AutoRefreshArgs = {
 
 export type RequestOptions = {
   /**
-   * The files are known to have just changed (after Apply or Bring back): skips the minimum interval and the
+   * The files are known to have just changed (after Apply, Bring back, Discard or Get this version): skips the
+   * debounce, the minimum interval and the
    * dialog check, since the only dialog open is the one the user just used and a rescan does not touch it.
    */
   immediate?: boolean;
@@ -105,7 +106,8 @@ export function useAutoRefresh(args: AutoRefreshArgs) {
         timer.current = setTimeout(attempt, autoRefreshTiming.retryMs);
       });
     };
-    timer.current = setTimeout(attempt, autoRefreshTiming.debounceMs);
+    // A change the app just made needs no debounce: the list on screen is already out of date.
+    timer.current = setTimeout(attempt, options.immediate ? 0 : autoRefreshTiming.debounceMs);
   };
 
   const requestRef = useRef(request);

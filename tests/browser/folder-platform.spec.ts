@@ -1,5 +1,6 @@
 import { waitForScan } from "./rescan";
 import { test, expect } from '@playwright/test';
+import { completeSetup } from './complete-setup';
 
 // These addresses simulate platform syntax. The browser runs on the host OS;
 // OPFS and substituted pickers do not qualify native macOS/Linux directories.
@@ -17,9 +18,9 @@ for (const rootAddress of ['D:\\Cadtree', '\\\\server\\share\\Cadtree', '/Users/
   await page.getByRole('button', { name: 'Start my cAdtree home', exact: true }).click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   const setup = page.getByRole('dialog', { name: 'Complete home setup' });
-  await expect(setup).toContainText('cannot compare it with the selected folder');
+  await expect(setup).toContainText('can compare only its last folder name with the selected folder');
   await setup.getByRole('textbox', { name: 'cAdtree home folder address' }).fill(rootAddress);
-  await setup.getByRole('button', { name: 'Complete setup', exact: true }).click();
+  await completeSetup(setup);
   await page.getByRole('button', { name: 'Create workspace', exact: true }).click();
   await page.getByRole('textbox', { name: 'Workspace name' }).fill('Engineering');
   await page.getByRole('dialog').getByRole('button', { name: 'Create workspace', exact: true }).click();
@@ -51,7 +52,7 @@ for (const rootAddress of ['D:\\Cadtree', '\\\\server\\share\\Cadtree', '/Users/
   await nav('Changes');
   await waitForScan(page);
   await save('Initial component');
-  await page.getByRole('button', { name: /Show 1 unchanged files/ }).click();
+  await page.getByRole('button', { name: /Show 1 unchanged file/ }).click();
   await page.getByLabel(/^File actions/).click();
   await page.getByRole('button', { name: /^Copy folder path/ }).click();
   await expect.poll(() => page.evaluate(() => (window as any).copiedPaths.at(-1))).toBe(folder(initial.prefix + '/Parts/工程'));
@@ -80,7 +81,7 @@ for (const rootAddress of ['D:\\Cadtree', '\\\\server\\share\\Cadtree', '/Users/
   await page.getByRole('dialog', { name: 'Match to a new file' }).getByRole('combobox').selectOption(renamed);
   await page.getByRole('dialog', { name: 'Match to a new file' }).getByRole('button', { name: 'Confirm rename', exact: true }).click();
   await save('Confirmed rename');
-  const showUnchanged = page.getByRole('button', { name: /Show 1 unchanged files/ });
+  const showUnchanged = page.getByRole('button', { name: /Show 1 unchanged file/ });
   if (await showUnchanged.isVisible()) await showUnchanged.click();
   await page.getByLabel(/^File actions/).click();
   await page.getByRole('button', { name: /^Copy folder path/ }).click();

@@ -15,7 +15,7 @@ import {
   verifyRevisionObjects,
 } from "../engine/vault-service";
 import { openWorkspace, type ManagedProject, type WorkspaceState } from "../engine/workspace-service";
-import { listNames } from "../utils/format";
+import { listNames, plural } from "../utils/format";
 import { locateProjectById } from "./project-lookup";
 import type { ActiveTab, AssertProjectWritable, Perform, StatusBanner } from "./types";
 
@@ -149,7 +149,7 @@ export function useDiagnosticsActions({
           message:
             (failed.length
               ? `${listNames(failed)} failed the content check. Settings → Troubleshooting shows what is affected.`
-              : `Verified file contents across ${targets.length} versions.`) +
+              : `Verified file contents across ${plural(targets.length, "version")}.`) +
             notRemembered,
         });
     });

@@ -9,6 +9,11 @@ export function formatBytes(bytes: number): string {
   return `${val.toFixed(i === 0 ? 0 : val < 10 ? 2 : 1)} ${units[i]}`;
 }
 
+/** "1 file", "2 files". The plural word is the singular plus "s" unless given. */
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
 /** "V1", "V1 and V2", "V1, V2 and V3". */
 export function listNames(names: string[]): string {
   return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;

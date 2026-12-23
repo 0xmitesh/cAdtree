@@ -1,5 +1,6 @@
 import { pickFile, fileInput } from "./file-picker";
 import { test, expect } from "@playwright/test";
+import { completeSetup } from "./complete-setup";
 
 test("actual App: arbitrary saved comparisons, scoped history, Swap and read-only 5-to-20 snapshots on desktop/mobile", async ({
   page,
@@ -20,9 +21,7 @@ test("actual App: arbitrary saved comparisons, scoped history, Swap and read-onl
   await page
     .getByRole("textbox", { name: "cAdtree home folder address" })
     .fill("D:\\Synthetic comparisons");
-  await page
-    .getByRole("button", { name: "Complete setup", exact: true })
-    .click();
+  await completeSetup(page);
   const tree = page.getByRole("tree", { name: "Workspace explorer" });
   await tree
     .getByRole("treeitem", { name: "Comparison review", exact: true })

@@ -44,6 +44,26 @@ export function normalizeFolderPath(input: string): string {
   return input.trim() ? parseAbsoluteFolderPath(input).path : '';
 }
 
+/** The browser only shares a selected folder's name, so the last part of a typed address is all that can
+ * be compared with it. Returns that part when it differs, or null when it matches or nothing can be compared
+ * (no readable address yet, a drive or share root). Case is ignored: most disks ignore it too. */
+export function mismatchedFolderName(input: string, folderName: string): string | null {
+  let parsed: AbsoluteFolderPath;
+  try {
+    parsed = parseAbsoluteFolderPath(input);
+  } catch {
+    return null;
+  }
+  const windows = parsed.syntax === 'windows';
+  const parts = parsed.path.split(windows ? '\\' : '/').filter(Boolean);
+  // A drive is one part and a network share two; neither has a folder name of its own.
+  const rootParts = !windows ? 0 : parsed.path.startsWith('\\\\') ? 2 : 1;
+  if (parts.length <= rootParts || !folderName) return null;
+  const last = parts[parts.length - 1];
+  const key = (name: string) => name.normalize('NFC').toLowerCase();
+  return key(last) === key(folderName) ? null : last;
+}
+
 export function validateWindowsSegments(parts: string[]) {
   if (parts.some(p => !p || p === '.' || p === '..' || /[\\/:*?"<>|\x00-\x1f\x7f]/.test(p) || /[ .]$/.test(p) || isReservedFolderName(p))) {
     throw new Error('The path contains a name or character that Windows cannot use.');

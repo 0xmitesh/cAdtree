@@ -214,7 +214,8 @@ async function updateHomes(
 }
 // Finding a folder in the list is asynchronous, so a transaction cannot cover find-then-write.
 // One change at a time across tabs, so two saves cannot list the same folder twice.
-const inTurn = <T>(task: () => Promise<T>): Promise<T> => withProjectWriterLock("remembered-homes", task);
+const inTurn = <T>(task: () => Promise<T>): Promise<T> =>
+  withProjectWriterLock("remembered-homes", task, { leaveWarning: false });
 
 /** Makes this the last-used home and adds it to the list, or updates its entry when the folder is already listed. */
 export async function rememberHome(binding: RememberedHome): Promise<void> {

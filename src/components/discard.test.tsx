@@ -7,6 +7,7 @@ import App from "../App";
 import { compareApplyRecoverSample } from "../../tests/compare-apply-recover-sample";
 import { appBusy, openHomeWorkspace, scannedAt, waitForScan } from "../../tests/app-controls";
 import { clearAllConvenienceMetadata } from "../engine/idb-store";
+import { autoRefreshTiming } from "../app/useAutoRefresh";
 import { scenarioState } from "../../tests/history-data";
 import { ChangesCaptureView } from "./ChangesCaptureView";
 import { DiscardDialog, type DiscardController } from "./DiscardDialog";
@@ -21,6 +22,7 @@ import {
 } from "../app/useDiscardActions";
 import type { Context, Perform } from "../app/types";
 import { InMemoryFileSystemAdapter } from "../engine/fs-adapter";
+import { PlainError } from "../engine/plain-error";
 
 Object.assign(globalThis, { indexedDB });
 afterEach(async () => {
@@ -155,6 +157,43 @@ test("Discard dialog: a blocked plan or a blocked case disables Discard", async 
   assert.ok(ui2.getByRole("button", { name: "Discard" }).hasAttribute("disabled"));
 });
 
+test("Discard dialog: when the files could not be read it says so, not that there is nothing to discard", async () => {
+  const plan = { ...fakePlan([], [], ["Can't read A.txt: cAdtree could not read this file."]), unread: true as const };
+  const { controller } = fakeController([reviewOf(plan)]);
+  const ui = render(<DiscardDialog branchId="branch-main" selection="all" caseName="Main" controller={controller} onClose={() => {}} />);
+  await waitFor(() => assert.ok(ui.getByText("Some files could not be read, so nothing can be discarded.")));
+  assert.equal(ui.queryByText("There are no unsaved changes to discard."), null);
+  assert.ok(ui.getByText("Can't read A.txt: cAdtree could not read this file."));
+  assert.ok(ui.getByRole("button", { name: "Discard" }).hasAttribute("disabled"));
+});
+
+test("Discard dialog: an error in plain words keeps its technical text, from the check and from Discard", async () => {
+  const raw = () => new PlainError("cAdtree could not read a file, so it stopped.", "network error");
+  const assertShown = async (ui: ReturnType<typeof render>) => {
+    await waitFor(() => assert.ok(ui.getByText("cAdtree could not read a file, so it stopped.")));
+    const details = ui.getByText("Technical details").closest("details")!;
+    assert.equal(details.open, false);
+    assert.match(details.textContent!, /network error/);
+  };
+  const failing = fakeController([], {
+    review: async () => {
+      throw raw();
+    },
+  });
+  await assertShown(render(<DiscardDialog branchId="branch-main" selection="all" caseName="Main" controller={failing.controller} onClose={() => {}} />));
+  cleanup();
+  const { controller } = fakeController([reviewOf(fakePlan([action("A.txt", entry("A.txt", "2"), entry("A.txt"))]))], {
+    discard: async () => {
+      throw raw();
+    },
+  });
+  const ui = render(<DiscardDialog branchId="branch-main" selection="all" caseName="Main" controller={controller} onClose={() => {}} />);
+  const confirm = () => ui.getByRole("button", { name: "Discard" });
+  await waitFor(() => assert.equal(confirm().hasAttribute("disabled"), false));
+  fireEvent.click(confirm());
+  await assertShown(ui);
+});
+
 test("discardAllPaths takes every change but leaves untracked OS clutter and lock files outside discarded folders alone", () => {
   const scan = {
     added: [entry("New.txt"), entry(".DS_Store"), entry("~$New.SLDPRT"), entry("Added/.DS_Store"), entry("Added/~$x.SLDPRT")],
@@ -162,6 +201,8 @@ test("discardAllPaths takes every change but leaves untracked OS clutter and loc
     deleted: [entry("Gone.txt")],
     addedDirectories: ["Added"],
     deletedDirectories: ["Old"],
+    unchanged: [],
+    errors: [],
   } as unknown as ScanResult;
   const baseline = { files: [entry("A.txt"), entry("Gone.txt")] } as never;
   assert.deepEqual(discardAllPaths(scan, baseline), ["A.txt", "Added", "Gone.txt", "New.txt", "Old"]);
@@ -364,6 +405,25 @@ test("App: Discard one file, then Discard all; files go back, a copy is kept in 
   assert.equal(names.length, 2, `two kept copies: ${names.join(", ")}`);
   const second = names.find((n) => n !== first)!;
   assert.equal(await discarded.readFileText([second, "Note.txt"]), "new note");
+});
+
+test("App: the change list is checked again at once after Discard, not after the focus debounce", async () => {
+  const { sample, ui } = await openSample();
+  await sample.main.writeFileText(["Note.txt"], "new note");
+  await waitForScan(ui);
+  assert.ok(ui.getByText("Note.txt"));
+  const debounceMs = autoRefreshTiming.debounceMs;
+  autoRefreshTiming.debounceMs = 60_000;
+  try {
+    fireEvent.click(ui.getByRole("button", { name: "Discard all…" }));
+    const dialog = await waitFor(() => ui.getByRole("dialog", { name: "Discard all changes in Main" }));
+    await waitFor(() => assert.match(dialog.textContent!, /1 change will be discarded/));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
+    await waitFor(() => assert.ok(ui.getByText(/^Discarded 1 change\./)));
+    await waitFor(() => assert.ok(ui.getByText(/No changes since/)), { timeout: 3000 });
+  } finally {
+    autoRefreshTiming.debounceMs = debounceMs;
+  }
 });
 
 test("App: files that change after the review are not discarded; the dialog asks to review again", async () => {

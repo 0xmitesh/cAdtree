@@ -1,5 +1,6 @@
 import { pickComponent } from './file-picker';
 import { test, expect } from '@playwright/test';
+import { completeSetup } from './complete-setup';
 
 // Disposable origin-private folders. This qualifies browser workflow, not native CAD references.
 for (const width of [1366, 390]) test(`actual App: confirmed rename and component history at ${width}px`, async ({ page }) => {
@@ -29,7 +30,7 @@ for (const width of [1366, 390]) test(`actual App: confirmed rename and componen
   await page.getByRole('button', { name: 'Open my cAdtree home', exact: true }).click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   await page.getByRole('textbox', { name: 'cAdtree home folder address' }).fill('D:\\Cadtree');
-  await page.getByRole('button', { name: 'Complete setup', exact: true }).click();
+  await completeSetup(page);
   await page.getByRole('button', { name: 'Open workspace', exact: true }).click();
   await page.getByRole('button', { name: 'Open project', exact: true }).click();
   await page.getByRole('navigation').getByRole('button', { name: 'Changes', exact: true }).click();
@@ -67,7 +68,7 @@ for (const width of [1366, 390]) test(`actual App: confirmed rename and componen
   await expect(page.getByRole('region', { name: 'Selected file history' }).getByText('Initial design', { exact: true })).toBeVisible();
   await page.screenshot({ path: `artifacts/screenshots/component-history-${width}.png`, fullPage: true });
   await page.getByRole('navigation').getByRole('button', { name: 'Changes', exact: true }).click();
-  await page.getByRole('button', { name: /Show 1 unchanged files/ }).click();
+  await page.getByRole('button', { name: /Show 1 unchanged file/ }).click();
   await page.getByLabel(/^File actions — parts\/cliper\.SLDPRT/).click();
   await page.getByRole('button', { name: /^Treat as a new file/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Treat as a new file' });

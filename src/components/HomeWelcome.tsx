@@ -58,6 +58,8 @@ export function HomeWelcome({
   /** The last-used folder itself. Copies of a home share its ID and name, so only the folder identifies it. */
   const starCandidate = homeRows.find((row) => row.lastUsed && row.entry.starredAt === undefined);
   const hasHomes = homeRows.length > 0;
+  /** The browser forgets folder access between visits and asks again when the home is opened. */
+  const returnNeedsAccess = homeRows.some((row) => row.lastUsed && row.status === "needs-access");
   const ids = useId();
   const anchorRef = useRef<HTMLButtonElement>(null);
   /** A star change removes the button that was focused, so focus goes to a control that stays. */
@@ -101,8 +103,15 @@ export function HomeWelcome({
           </p>
           {remembered ? (
             <>
+              {returnNeedsAccess ? (
+                <p id={`${ids}-permission`} className="welcome-path-hint welcome-permission-hint">
+                  Your browser may ask before cAdtree can view and edit files in
+                  this folder. Allow it to carry on.
+                </p>
+              ) : null}
               <button
                 className="button primary welcome-action welcome-return-action"
+                aria-describedby={returnNeedsAccess ? `${ids}-permission` : undefined}
                 disabled={busy}
                 onClick={onReturn}
                 aria-label={`Return to ${remembered.name}`}

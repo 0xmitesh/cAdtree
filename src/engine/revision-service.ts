@@ -4,6 +4,7 @@ import {
   splitAndValidatePath,
   validateDirectoryIsolation,
 } from './fs-adapter';
+import { errorWithDetail } from './plain-error';
 import { hashString } from './hash';
 import { assertHoldsProjectWriterLock, DRIVE_BACKUP_LOCK_HOLDER, withProjectWriterLock, type ProjectWriterLock } from './locks';
 import { applicationCaptureBlock, branchApplications, linkApplicationCapture } from './application-records';
@@ -265,8 +266,14 @@ export async function captureUnderLock(
 
   if (freshScan.errors.length > 0) {
     const firstErr = freshScan.errors[0];
-    throw new Error(
-      `Nothing was saved because a file could not be read (${firstErr.path}): ${firstErr.error.replace(/\.$/, '')}. If it is open in another app, close it there, then try again.`
+    const reason = firstErr.detail ? '' : `: ${firstErr.error.replace(/\.$/, '')}`;
+    const what =
+      firstErr.path === '.'
+        ? 'the working folder could not be read'
+        : `${firstErr.unreadable === 'folder' ? 'a folder' : 'a file'} could not be read (${firstErr.path})`;
+    throw errorWithDetail(
+      `Nothing was saved because ${what}${reason}. If it is open in another app, close it there, then try again.`,
+      firstErr.detail,
     );
   }
 
@@ -411,8 +418,14 @@ export async function captureUnderLock(
   };
 
   if (postCaptureInventory.errors.length > 0) {
-    throw new Error(
-      `Nothing was saved because the file "${postCaptureInventory.errors[0].path}" became unreadable while saving. If it is open in another app, close it there, then try again.`
+    const [first] = postCaptureInventory.errors;
+    const what =
+      first.path === '.'
+        ? 'the working folder'
+        : `the ${first.unreadable === 'folder' ? 'folder' : 'file'} "${first.path}"`;
+    throw errorWithDetail(
+      `Nothing was saved because ${what} became unreadable while saving. If it is open in another app, close it there, then try again.`,
+      first.detail,
     );
   }
 
