@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { completeSetup } from './complete-setup';
 
 // Real browser handles in disposable storage; native CAD/folder dialogs are separate checks.
 for (const width of [1366, 390]) test(`reference browser: one search box, exact downloads and adding a reference at ${width}px`, async ({ page }) => {
@@ -43,7 +44,7 @@ for (const width of [1366, 390]) test(`reference browser: one search box, exact 
   await page.getByRole('button', { name: 'Open my cAdtree home', exact: true }).click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   await page.getByRole('textbox', { name: 'cAdtree home folder address' }).fill('D:\\Cadtree');
-  await page.getByRole('button', { name: 'Complete setup', exact: true }).click();
+  await completeSetup(page);
   await page.getByRole('button', { name: 'Open workspace', exact: true }).click();
   await page.getByRole('button', { name: 'Open project', exact: true }).click();
   await expect(page.locator('main')).toHaveAttribute('aria-busy', 'false');

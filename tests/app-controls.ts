@@ -46,6 +46,9 @@ export async function completeHomeAddress(
     { target: { value: address } },
   );
   fireEvent.click(dialog.getByRole("button", { name: "Complete setup" }));
+  // Test homes are often named differently from the typed address; setup then asks the user to check it.
+  const confirm = dialog.queryByRole("button", { name: "Use this address" });
+  if (confirm) fireEvent.click(confirm);
   // Finishing setup reads and writes the home, which can also take over 1s there.
   await waitFor(
     () => assert.ok(!ui.queryByRole("dialog", { name: "Complete home setup" })),

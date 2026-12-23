@@ -1825,3 +1825,26 @@ test("a recovery-attempt event is accepted for parents of add/create actions onl
   assert.equal(after.status, "unavailable");
   assert.match(after.error ?? "", /unknown action/);
 });
+
+test("an unreadable destination stops the Apply and keeps the technical text", async () => {
+  for (const locked of ["Stable.txt", "Main"]) {
+    const f = await fixture();
+    const review = await f.review();
+    if (locked === "Stable.txt") f.main.markFileUnreadable(["Stable.txt"], "held elsewhere");
+    else
+      f.main.setHooks({
+        onBeforeListEntries: (path) => {
+          if (path === "Main" || path === "") throw new Error("held elsewhere");
+        },
+      });
+    await assert.rejects(applyReviewed(f.vault, review, f.options), {
+      name: "PlainError",
+      message:
+        locked === "Stable.txt"
+          ? "Destination scan unavailable: Stable.txt: cAdtree could not read this file."
+          : "Destination scan unavailable: the working folder: cAdtree could not read this folder.",
+      detail: locked === "Stable.txt" ? "Stable.txt: held elsewhere" : "the working folder: held elsewhere",
+    });
+    assert.deepEqual(branchApplications(await openExistingVault(f.vault), "branch-main"), []);
+  }
+});

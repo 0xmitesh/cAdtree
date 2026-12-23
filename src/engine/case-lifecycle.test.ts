@@ -247,9 +247,11 @@ test("dirty files, empty-directory changes, missing connections and unreadable e
     if (kind === "missing") delete f.folders[f.a.branch.branchId];
     await assert.rejects(
       f.change("archived"),
-      kind === "unreadable" || kind === "missing"
-        ? /can't be read|unreadable|Reconnect/
-        : /unsaved change/,
+      kind === "unreadable"
+        ? { name: "PlainError", message: /files can't be read: /, detail: /P\.SLDPRT: unreadable part/ }
+        : kind === "missing"
+          ? /Reconnect/
+          : /unsaved change/,
     );
     f.parent.setHooks({ onBeforeRead: undefined });
     assert.deepEqual((await f.state()).caseLifecycles, {});

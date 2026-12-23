@@ -13,7 +13,7 @@ import {
 } from "../engine/application-service";
 import { getBranchBaseline, type WorkingFolderBindings } from "../engine/branch-state";
 import type { FileSystemDirectoryAdapter } from "../engine/fs-adapter";
-import { partitionSystemFiles } from "../engine/scanner";
+import { partitionSystemErrors, partitionSystemFiles } from "../engine/scanner";
 import type { RevisionManifest, ScanResult, VaultState } from "../engine/types";
 import { openExistingVault } from "../engine/vault-service";
 import { resolveManagedProject, type ManagedProject, type WorkspaceState } from "../engine/workspace-service";
@@ -36,11 +36,17 @@ export type DiscardSelection = "all" | string[];
  * alone unless it sits in a folder that is discarded (it then moves with it). */
 export function discardAllPaths(scan: ScanResult, baseline: RevisionManifest): string[] {
   const tracked = new Set(baseline.files.map((file) => file.path));
+  const read = [...scan.added, ...scan.modified.map((change) => change.current), ...scan.unchanged];
   return [
     ...new Set([
       ...partitionSystemFiles(scan.added, tracked).files.map((file) => file.path),
       ...scan.modified.map((change) => change.current.path),
       ...scan.deleted.map((file) => file.path),
+      // What could not be read stays selected, so the plan stops and names it instead of leaving it out.
+      // A case clash is not one: both names were read.
+      ...partitionSystemErrors(scan.errors, read, tracked)
+        .errors.map((error) => error.path)
+        .filter((path) => path !== "(case-collision)"),
       ...scan.addedDirectories,
       ...scan.deletedDirectories,
     ]),

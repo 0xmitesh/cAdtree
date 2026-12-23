@@ -4,6 +4,7 @@ import type { VaultState } from "../engine/types";
 import { describeDamagedFile, formatRevisionNumber } from "../engine/vault-service";
 import { formatTimestamp } from "../utils/format";
 import { Modal, Notice } from "./ui";
+import { plural } from "../utils/format";
 import type { ResolveFilePath } from "../utils/folder-path";
 import { CopyFolderPathButton } from "./FilePathShortcuts";
 
@@ -168,8 +169,9 @@ export function DiagnosticsView({
               read the stored files and compare their checksums.
             </p>
             <p className="muted">
-              {checked} of {state.revisions.length} versions have verified
-              file contents in this session.
+              {checked} of {plural(state.revisions.length, "version")}{" "}
+              {checked === 1 ? "has" : "have"} verified file contents in this
+              session.
             </p>
             <button
               className="button primary"

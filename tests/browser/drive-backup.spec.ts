@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { completeSetup } from "./complete-setup";
 
 type AuthControl = {
   DEFAULT_TEST_USER: unknown;
@@ -47,7 +48,7 @@ test("Google Drive backup is hidden cleanly when client ID is not configured", a
   await page.getByRole("button", { name: "Choose folder" }).click();
   const setup = page.getByRole("dialog", { name: "Complete home setup" });
   await setup.getByLabel("cAdtree home folder address").fill("D:\\HiddenHome");
-  await setup.getByRole("button", { name: "Complete setup" }).click();
+  await completeSetup(setup);
   await expect(page.getByRole("heading", { name: "My workspaces." })).toBeVisible();
   await expect(page.getByRole("button", { name: "Google Drive backup" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Google Drive backup" })).toHaveCount(0);
@@ -86,7 +87,7 @@ for (const width of [1366, 390]) {
     await page.getByRole("button", { name: "Choose folder" }).click();
     const setup = page.getByRole("dialog", { name: "Complete home setup" });
     await setup.getByLabel("cAdtree home folder address").fill(`D:\\DriveSrc-${width}`);
-    await setup.getByRole("button", { name: "Complete setup" }).click();
+    await completeSetup(setup);
     await expect(page.getByRole("heading", { name: "My workspaces." })).toBeVisible();
 
     // Signed-out callout also appears on My workspaces
@@ -172,6 +173,10 @@ for (const width of [1366, 390]) {
     await page.screenshot({ path: `artifacts/screenshots/drive-backup-restore-${width}.png` });
 
     await modal.getByRole("button", { name: "Restore into this folder" }).click();
+    // The typed address ends in another name than the chosen folder, so the app asks to check it first.
+    await expect(modal).toContainText("This address ends in");
+    expect(await noSidewaysScroll(page)).toBe(true);
+    await modal.getByRole("button", { name: "Restore with this address" }).click();
     await expect(modal).toBeHidden();
     await expect(page.getByText(/Restored .* from Google Drive/)).toBeVisible();
     await expect(page.getByRole("article").getByRole("heading", { name: "Client Demo", exact: true })).toBeVisible();
@@ -215,7 +220,7 @@ test("A Save that waits on a running Drive backup says so, then completes", asyn
   await page.getByRole("button", { name: "Choose folder" }).click();
   const setup = page.getByRole("dialog", { name: "Complete home setup" });
   await setup.getByLabel("cAdtree home folder address").fill("D:\\DriveWait");
-  await setup.getByRole("button", { name: "Complete setup" }).click();
+  await completeSetup(setup);
   await page.getByRole("button", { name: "Create workspace" }).click();
   await page.getByLabel("Workspace name").fill("Client Demo");
   await page.getByRole("dialog").getByRole("button", { name: "Create workspace" }).click();

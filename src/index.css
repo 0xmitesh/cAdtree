@@ -505,6 +505,8 @@ h3 {
 .welcome-action svg { flex-shrink: 0; }
 .welcome-action-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .welcome-path .welcome-path-hint { font-size: 11px; line-height: 1.5; color: #6b7e75; margin: 0; }
+.welcome-path .welcome-permission-hint { margin: auto 0 8px; max-width: 450px; }
+.welcome-permission-hint + .welcome-action { margin-top: 0; }
 .welcome-path-foot { margin-top: 12px; min-height: 40px; }
 .welcome-return-actions { display: flex; flex-wrap: nowrap; align-content: flex-start; gap: 10px; }
 .welcome-secondary-action { min-height: 36px; padding: 7px 13px; font-size: 12px; white-space: nowrap; }
@@ -2384,6 +2386,10 @@ input::placeholder {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   gap: 16px;
   margin-bottom: 24px;
+}
+.home-copy-note {
+  max-width: 68ch;
+  margin: 0;
 }
 .home-workspaces .workspace-project {
   min-width: 0;

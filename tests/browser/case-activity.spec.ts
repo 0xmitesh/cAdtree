@@ -1,6 +1,7 @@
 import { waitForScan } from "./rescan";
 import { pickFile, fileInput } from "./file-picker";
 import { test, expect } from "@playwright/test";
+import { completeSetup } from "./complete-setup";
 for (const width of [1366, 390])
   test(`actual App: inspect hidden case activity and Compare with Main without writes or context loss at ${width}px`, async ({
     page,
@@ -21,9 +22,7 @@ for (const width of [1366, 390])
     await page
       .getByRole("textbox", { name: "cAdtree home folder address" })
       .fill("D:\\Synthetic activity");
-    await page
-      .getByRole("button", { name: "Complete setup", exact: true })
-      .click();
+    await completeSetup(page);
     const tree = page.getByRole("tree", { name: "Workspace explorer" });
     const browse = async () => {
       if (width === 390)

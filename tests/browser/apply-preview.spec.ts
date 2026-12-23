@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { completeSetup } from "./complete-setup";
 test("actual App: the Copy files dialog lists only the case's changes, needs a choice for each file changed in both, and writes nothing until Copy files (desktop/mobile)", async ({
   page,
 }) => {
@@ -14,7 +15,7 @@ test("actual App: the Copy files dialog lists only the case's changes, needs a c
   await page.reload();
   await page.getByRole("button", { name: /Return to Synthetic application preview/ }).click();
   await page.getByRole("textbox", { name: "cAdtree home folder address" }).fill("D:\\Synthetic preview");
-  await page.getByRole("button", { name: "Complete setup", exact: true }).click();
+  await completeSetup(page);
   const tree = page.getByRole("tree", { name: "Workspace explorer" });
   await tree.getByRole("treeitem", { name: "Application preview review", exact: true }).click();
   await tree.getByRole("treeitem", { name: "Actuator preview, Application preview review", exact: true }).click();

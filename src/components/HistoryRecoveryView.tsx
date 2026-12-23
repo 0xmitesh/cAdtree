@@ -18,7 +18,7 @@ import {
   formatRevisionNumber,
   describeDamagedFile,
 } from "../engine/vault-service";
-import { formatBytes, formatTimestamp } from "../utils/format";
+import { formatBytes, formatTimestamp, plural } from "../utils/format";
 import { fileHistory, fileHistoryEntries } from "../history/file-history";
 import { FilePicker } from "./FilePicker";
 import { layoutRevisions } from "../history/layout";
@@ -611,8 +611,8 @@ function ProjectHistoryRecoveryView(props: HistoryRecoveryViewProps) {
                         aria-expanded={showAll}
                         onClick={() => setShowAll((v) => !v)}
                       >
-                        {showAll ? "Hide" : "Show"} {diff.unchanged.length}{" "}
-                        unchanged files
+                        {showAll ? "Hide" : "Show"}{" "}
+                        {plural(diff.unchanged.length, "unchanged file")}
                       </button>
                     ) : null}
                     {!filePath &&

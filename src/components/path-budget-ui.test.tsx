@@ -182,7 +182,7 @@ test("home setup warns, without blocking, only when the address leaves less than
       "This address is long: with typical workspace and project names, projects here would need 245 characters (limit 240). A shorter home such as /Users/<you>/Cadtree leaves more room.",
     ),
   );
-  const long = "D:\\" + "h".repeat(120);
+  const long = "D:\\" + "h".repeat(120) + "\\Cadtree";
   type(long);
   assert.match(body(), /would need \d+ characters \(limit 240\)\. A shorter home such as C:\\Cadtree leaves more room\./);
   fireEvent.click(ui.getByRole("button", { name: "Complete setup" }));

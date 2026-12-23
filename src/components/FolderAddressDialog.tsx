@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { normalizeFolderPath } from "../utils/folder-path";
 import { saveWorkspacePath } from "../engine/idb-store";
 import { Modal, Notice } from "./ui";
+import { useFolderNameCheck } from "./folder-name-check";
 import { BLOCK_PATH_CHARS, homeSetupWorstCase } from "../engine/path-budget";
 import { shortHomeExample } from "../utils/path-budget-message";
 import type { HomeState } from "../engine/home-service";
@@ -58,6 +59,7 @@ export function FolderAddressDialog({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const id = useId();
+  const nameCheck = useFolderNameCheck(folderName, input);
   // Non-blocking: saving still works. Measured from the normalized form of what is typed.
   const longHome = (() => {
     if (!home) return null;
@@ -91,7 +93,7 @@ export function FolderAddressDialog({
       </p>
       <p>
         {intro ??
-          "The browser grants folder access but does not share its full absolute address. The address you enter is used for copying locations and to keep paths within Windows' limit; cAdtree cannot compare it with the selected folder."}
+          "The browser grants folder access but does not share its full absolute address. The address you enter is used for copying locations and to keep paths within Windows' limit. cAdtree can compare only its last folder name with the selected folder."}
       </p>
       {note ? <p>{note}</p> : null}
       <form
@@ -104,6 +106,7 @@ export function FolderAddressDialog({
               throw new Error(
                 "Enter the selected folder's full absolute address to continue.",
               );
+            if (nameCheck.holdBack()) return;
             setBusy(true);
             await onSave(path);
           } catch (error) {
@@ -140,6 +143,7 @@ export function FolderAddressDialog({
               This address is long: with typical workspace and project names, projects here would need {longHome.length} characters (limit {BLOCK_PATH_CHARS}). A shorter home such as {longHome.example} leaves more room.
             </Notice>
           ) : null}
+          {nameCheck.notice}
           {error ? <Notice type="error">{error}</Notice> : null}
           <details
             className="disclosure"
@@ -170,7 +174,9 @@ export function FolderAddressDialog({
               Cancel
             </button>
             <button className="button primary">
-              {submitLabel ?? (home ? "Complete setup" : "Save")}
+              {nameCheck.asking
+                ? nameCheck.confirmLabel
+                : (submitLabel ?? (home ? "Complete setup" : "Save"))}
             </button>
           </div>
         </fieldset>

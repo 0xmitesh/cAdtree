@@ -299,6 +299,12 @@ test("unsaved changes block backup with Save a version first, token expiry promp
   await act(async () => {
     fireEvent.click(within(restoredModal).getByRole("button", { name: "Restore into this folder" }));
   });
+  // The address ends in another name than the chosen folder, so nothing is restored before the user checks it.
+  assert.match(restoredModal.textContent!, /This address ends in \u201cRestored Studio\u201d, but the folder you selected is \u201cRestored Empty\u201d/);
+  assert.equal(await emptyDest.hasFile([".cadtree-home.json"]), false);
+  await act(async () => {
+    fireEvent.click(within(restoredModal).getByRole("button", { name: "Restore with this address" }));
+  });
 
   await waitFor(
     () => assert.equal(Boolean(ui.container.querySelector("dialog")), false),
@@ -568,4 +574,78 @@ test("M6 + M9 + N4: failed restore tells user to choose a new empty folder, reme
   assert.equal(latestHook.modalOpen, false);
   assert.equal(restoredNotices.length, 1);
   assert.match(restoredNotices[0] ?? "", /remembered list/i);
+});
+
+const modal = (props: Partial<Parameters<typeof DriveBackupModal>[0]>) => {
+  const nothing = () => {};
+  return (
+    <DriveBackupModal
+      home={null}
+      driveAuthState={{ connected: true, expiresAt: Date.now() + 3600_000 }}
+      activeTab="backup"
+      connecting={false}
+      busy={false}
+      progress={null}
+      error={null}
+      tokenExpired={false}
+      plan={null}
+      backupResult={null}
+      backups={[{ folderId: "f", homeName: "Cadtree", createdAt: "2026-12-22T10:00:00.000Z" } as never]}
+      selectedBackupId="f"
+      onSelectBackup={nothing}
+      restoreFolder={null}
+      restoreAddress=""
+      onRestoreAddressChange={nothing}
+      onSwitchTab={nothing}
+      onConnectDrive={nothing}
+      onDisconnectDrive={nothing}
+      onRefreshPlan={nothing}
+      onStartBackup={nothing}
+      onRefreshBackups={nothing}
+      onPickRestoreFolder={nothing}
+      onStartRestore={nothing}
+      onCancelOperation={nothing}
+      onClose={nothing}
+      {...props}
+    />
+  );
+};
+
+test("backup warnings keep the technical text of an unreadable file", () => {
+  const plan = {
+    unsavedProjects: [
+      { workspaceName: "Client", projectName: "Gripper", branchName: "Main", reason: "Could not read the working folder.", detail: "the working folder: held elsewhere" },
+    ],
+    skippedEntries: [],
+    workspacesToBackup: [],
+    projectsToBackup: [],
+  } as never;
+  const ui = render(modal({ plan, home: { identity: { name: "Cadtree" } } as never }));
+  const details = ui.getByText("Technical details").closest("details")!;
+  assert.equal(details.open, false);
+  assert.match(details.textContent!, /the working folder: held elsewhere/);
+});
+
+test("Restore asks again about the address when another folder is chosen", () => {
+  let restores = 0;
+  const show = (restoreFolder: { name: string }) =>
+    modal({
+      activeTab: "restore",
+      restoreFolder: restoreFolder as never,
+      restoreAddress: "D:\\Elsewhere",
+      onStartRestore: () => restores++,
+    });
+  const ui = render(show({ name: "Restored" }));
+  const click = (name: string) => fireEvent.click(ui.getByRole("button", { name }));
+  click("Restore into this folder");
+  assert.ok(ui.getByRole("button", { name: "Restore with this address" }));
+  // A folder of another name, then another folder of the same name.
+  for (const folder of [{ name: "Cadtree" }, { name: "Cadtree" }]) {
+    ui.rerender(show(folder));
+    click("Restore into this folder");
+    assert.equal(restores, 0);
+    assert.ok(ui.getByRole("button", { name: "Restore with this address" }));
+  }
+  click("Restore with this address");
+  assert.equal(restores, 1);
 });

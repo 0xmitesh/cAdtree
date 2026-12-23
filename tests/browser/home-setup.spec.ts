@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { completeSetup } from "./complete-setup";
 
 // Real Chromium OPFS/IndexedDB; native selection is replaced with test handles.
 test("required home address and compact Home options support cancel, keyboard access and saved reuse", async ({
@@ -37,16 +38,12 @@ test("required home address and compact Home options support cancel, keyboard ac
   await expect(
     setup.getByRole("button", { name: /skip|not now/i }),
   ).toHaveCount(0);
-  await setup
-    .getByRole("button", { name: "Complete setup", exact: true })
-    .click();
+  await completeSetup(setup);
   expect(
     await address.evaluate((el: HTMLInputElement) => el.validity.valueMissing),
   ).toBe(true);
   await address.fill("relative-folder");
-  await setup
-    .getByRole("button", { name: "Complete setup", exact: true })
-    .click();
+  await completeSetup(setup);
   await expect(setup.getByRole("alert")).toBeVisible();
   await page.screenshot({
     path: "artifacts/screenshots/home-address-required.png",
@@ -67,9 +64,7 @@ test("required home address and compact Home options support cancel, keyboard ac
     .click();
   await page.getByRole("button", { name: "Choose folder" }).click();
   await address.fill('"d:\\工程 Designs\\Cadtree\\"');
-  await setup
-    .getByRole("button", { name: "Complete setup", exact: true })
-    .click();
+  await completeSetup(setup);
   await expect(setup).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Create workspace", exact: true }),

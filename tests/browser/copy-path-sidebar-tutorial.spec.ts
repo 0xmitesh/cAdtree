@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { completeSetup } from "./complete-setup";
 
 test("sidebar tutorial entry, home copy-path, and Main working folder copy-path across desktop, mobile, short windows, and fallback", async ({
   page,
@@ -65,7 +66,7 @@ test("sidebar tutorial entry, home copy-path, and Main working folder copy-path 
   await expect(setupDialog.getByText(/Copy as path, or press Ctrl\+Shift\+C/)).toBeVisible();
 
   await page.getByRole("textbox", { name: "cAdtree home folder address" }).fill("D:\\Cadtree");
-  await page.getByRole("button", { name: "Complete setup", exact: true }).click();
+  await completeSetup(page);
 
   await expect(page.getByRole("heading", { name: "My workspaces.", exact: true })).toBeVisible();
   await expect(page.getByText("Create your first workspace")).toBeVisible();
@@ -273,6 +274,7 @@ test("short windows: home setup actions stay reachable and a new project's Main 
 
   await page.getByRole("textbox", { name: "cAdtree home folder address" }).fill("D:\\Cadtree");
   await complete.click();
+  await page.getByRole("button", { name: "Use this address", exact: true }).click();
   await page.getByRole("button", { name: "Create workspace", exact: true }).click();
   await page.getByRole("textbox", { name: "Workspace name" }).fill("Designs");
   await page.getByRole("dialog").getByRole("button", { name: "Create workspace", exact: true }).click();

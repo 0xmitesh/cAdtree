@@ -49,7 +49,7 @@ test("Projects list: copies sharing a project identity get a plain explanation, 
   const card = within(ui.getByRole("heading", { name: "Actuator" }).closest(".workspace-project") as HTMLElement);
   assert.ok(card.getByText("Needs attention"));
   assert.ok(card.getByText(/Two folders in this workspace are copies of the same project, so cAdtree opens neither/));
-  assert.ok(card.getByText(/move the other copy out of the workspace folder; cAdtree checks again automatically/));
+  assert.ok(card.getByText(/move the other copy out of the workspace folder; cAdtree checks again when you come back to this tab or window/));
   assert.ok(card.getByText("Folder in this workspace: projects/Actuator"));
   assert.ok(card.getByText("Folder in this workspace: projects/Actuator copy"));
   // Nothing to choose: no location buttons and no open button for any copy.

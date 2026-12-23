@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PlainError, presentRawError } from "../engine/plain-error";
 import type { ProgressUpdate } from "../engine/types";
 import { folderPermissionError, isFolderAccessError } from "../utils/folder-access";
 import { presentPathBudgetError } from "../utils/path-budget-message";
@@ -99,6 +100,7 @@ export function useOperation({
       error = folderPermissionError(error);
       // Over the path limit: the same wording in the banner and in any dialog that shows the rethrown error.
       error = presentPathBudgetError(error);
+      error = presentRawError(error);
       if (banner && current())
         setStatusBanner({
           type:
@@ -108,6 +110,7 @@ export function useOperation({
               : "error",
           message: error instanceof Error ? error.message : String(error),
           ...(reconnect ? { reconnect: true } : {}),
+          ...(error instanceof PlainError ? { detail: error.detail } : {}),
         });
       if (rethrow) throw error;
     } finally {

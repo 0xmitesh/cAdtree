@@ -123,7 +123,7 @@ test('Treat as a new file lives in each modified or unchanged file menu and need
   const ui = render(<ChangesCaptureView {...changesProps(state,scan)}/>);
   assert.equal(ui.queryByRole('region',{name:'Renamed files'}),null,'no panel until a decision exists');
   assert.equal(ui.queryByText('Replace a component identity'),null);
-  fireEvent.click(ui.getByRole('button',{name:/Show 1 unchanged files/}));
+  fireEvent.click(ui.getByRole('button',{name:/Show 1 unchanged file/}));
   assert.ok(ui.getByRole('button',{name:'Treat as a new file — same.txt'}));
   fireEvent.click(ui.getByRole('button',{name:'Treat as a new file — old'}));
   const dialog = within(ui.getByRole('dialog',{name:'Treat as a new file'}));

@@ -1,4 +1,4 @@
-import type { FileEntry, ReconstructedRevision, ScanResult, VaultState } from "./types";
+import type { FileEntry, ReconstructedRevision, ScanErrorEntry, ScanResult, VaultState } from "./types";
 import { hashString } from "./hash";
 import { formatRevisionNumber } from "./vault-service";
 import { getBranchBaseline } from "./branch-state";
@@ -17,6 +17,7 @@ import {
   checkCaseInsensitiveCollisions,
   splitAndValidatePath,
 } from "./fs-adapter";
+import { isUnread, partitionSystemErrors, shownPath } from "./scanner";
 import { unwritablePaths } from "./path-limits";
 
 export type SourceChange = "added" | "modified" | "deleted";
@@ -743,6 +744,8 @@ export interface ReplacePlan {
    * component tracking has evidence for it (capture keeps this identity).
    */
   componentId?: string;
+  /** Set when something this plan needs could not be read, so no change is planned for it. */
+  unread?: true;
   blockers: string[];
   ready: boolean;
 }
@@ -776,7 +779,9 @@ const related = (a: string, b: string) =>
  * `scan` must be a full-hash scan of the branch's working folder that keeps OS
  * clutter (see `scanForReplace`), so clutter inside a folder being removed is
  * moved to the kept copy instead of being left behind or deleted. Unselected
- * unsaved changes are not part of the plan and never block it.
+ * unsaved changes are not part of the plan and never block it. What the scan
+ * could not read is unknown, never absent: nothing is planned for it, and it
+ * stops the plan when the selection or a change touches it.
  */
 export function buildReplacePlan(
   state: VaultState,
@@ -793,6 +798,10 @@ export function buildReplacePlan(
   const creates = new Set<string>();
   const removes = new Set<string>();
   let componentId: string | undefined;
+  let unread = false;
+  const errorPaths = new Set(scan.errors.map((error) => error.path));
+  const notRead = (path: string) => errorPaths.has(path) || isUnread(path, scan.errors);
+  const cantRead = (error: ScanErrorEntry) => `Can't read ${shownPath(error.path)}: ${error.error}`;
   try {
     if (!isReplaceMode(mode)) throw new Error(`Unknown replace mode "${String(mode)}".`);
     const identityBlock = componentWriteBlock(state);
@@ -809,6 +818,11 @@ export function buildReplacePlan(
     if (endpoint.status !== "available")
       throw new Error(`The saved version is unavailable. ${endpoint.reason}`);
     const target = endpoint.revision.manifest;
+    const rootError = scan.errors.find((error) => error.path === ".");
+    if (rootError) {
+      unread = true;
+      throw new Error(cantRead(rootError));
+    }
     const workingFiles = new Map<string, FileEntry>(
       [...scan.added, ...scan.modified.map((m) => m.current), ...scan.unchanged].map(
         (file) => [file.path, file],
@@ -817,8 +831,14 @@ export function buildReplacePlan(
     const workingDirs = new Set(scan.directories);
     const targetFiles = new Map(target.files.map((file) => [file.path, file]));
     const targetDirs = new Set(target.directories);
+    // Untracked clutter and lock files follow the scan's rule; a file either version holds is tracked.
+    const blocking = partitionSystemErrors(
+      scan.errors,
+      [...workingFiles.values()],
+      new Set([...baseline.files, ...target.files].map((file) => file.path)),
+    ).errors;
     const addFile = (path: string, explicit: boolean) => {
-      if (fileActions.has(path)) return;
+      if (fileActions.has(path) || notRead(path)) return;
       const before = workingFiles.get(path) ?? null;
       const after = targetFiles.get(path) ?? null;
       if (sameBytes(before, after)) {
@@ -862,16 +882,20 @@ export function buildReplacePlan(
               plan.componentId === componentId &&
               plan.destinationRevisionId === baseline.revisionId &&
               action!.path !== path &&
-              current &&
-              sameBytes(current, action!.after)
+              (notRead(action!.path) || (current && sameBytes(current, action!.after)))
               ? [action!.path]
               : [];
           })
         : [];
+      if (elsewhere.length && notRead(elsewhere[0])) {
+        unread = true;
+        throw new Error(`Can't read ${elsewhere[0]}, which may already hold this file.`);
+      }
       if (elsewhere.length)
         throw new Error(`This file is already back as ${elsewhere[0]}. Save or discard that first.`);
     }
     for (const path of [...new Set(paths)].sort()) {
+      if (notRead(path)) continue;
       splitAndValidatePath(path);
       const isFile = workingFiles.has(path) || targetFiles.has(path);
       const isDir = workingDirs.has(path) || targetDirs.has(path);
@@ -895,17 +919,18 @@ export function buildReplacePlan(
       if (inWorking && !inTarget) removes.add(path);
       if (inTarget && !inWorking) creates.add(path);
       for (const dir of new Set([...workingDirs, ...targetDirs])) {
-        if (!isBelow(dir, path)) continue;
+        if (!isBelow(dir, path) || notRead(dir)) continue;
         if (workingDirs.has(dir) === targetDirs.has(dir)) continue;
         (workingDirs.has(dir) ? removes : creates).add(dir);
         differs = true;
       }
       for (const file of new Set([...workingFiles.keys(), ...targetFiles.keys()])) {
-        if (!isBelow(file, path)) continue;
+        if (!isBelow(file, path) || notRead(file)) continue;
         if (!sameBytes(workingFiles.get(file) ?? null, targetFiles.get(file) ?? null)) differs = true;
         addFile(file, false);
       }
-      if (!differs) blockers.push(`${path} has no unsaved change.`);
+      if (!differs && !blocking.some((error) => isBelow(error.path, path)))
+        blockers.push(`${path} has no unsaved change.`);
     }
     // Every missing parent of a written file or created folder is created
     // explicitly, so recovery knows exactly which folders this operation made.
@@ -931,7 +956,8 @@ export function buildReplacePlan(
       const remains =
         [...workingFiles.keys()].some(
           (file) => isBelow(file, folder) && fileActions.get(file)?.after !== null,
-        ) || [...workingDirs].some((dir) => isBelow(dir, folder) && !removes.has(dir));
+        ) ||
+        [...workingDirs].some((dir) => isBelow(dir, folder) && !removes.has(dir) && !notRead(dir));
       if (remains) blockers.push(`${folder} still holds files that are not discarded.`);
     }
     const tooLong = tooLongBlocker(
@@ -943,15 +969,23 @@ export function buildReplacePlan(
         : `Use "Export a copy" to put that version in a folder with a shorter path, or ${SHORTER_HOME}.`,
     );
     if (tooLong) blockers.push(tooLong);
-    // Unreadable entries block only where they touch the selection.
+    // Unreadable entries block only where they touch a change or the selection.
     const touched = [...fileActions.keys(), ...creates, ...removes];
-    for (const error of scan.errors)
-      if (touched.some((path) => related(path, error.path)))
-        blockers.push(`Can't read ${error.path}: ${error.error}`);
+    for (const error of scan.errors) {
+      const selected = blocking.includes(error) ? paths : [];
+      if ([...touched, ...selected].some((path) => related(path, error.path))) {
+        unread = true;
+        blockers.push(cantRead(error));
+      }
+    }
     // A written name must not differ only in capitals from a name in the folder
-    // now, even one this plan removes.
+    // now, even one this plan removes or one that could not be read.
     for (const { now, wanted } of capitalOnlyClashes(
-      [...workingFiles.keys(), ...workingDirs],
+      [
+        ...workingFiles.keys(),
+        ...workingDirs,
+        ...scan.errors.filter((error) => error.unreadable).map((error) => error.path),
+      ],
       [
         ...[...fileActions.values()].filter((a) => a.after && !a.before).map((a) => a.path),
         ...creates,
@@ -984,6 +1018,7 @@ export function buildReplacePlan(
     actions,
     folderActions,
     ...(componentId ? { componentId } : {}),
+    ...(unread ? { unread: true as const } : {}),
     blockers: unique,
     ready: unique.length === 0,
   };
