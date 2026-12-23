@@ -1,21 +1,23 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { HomeAddress } from "../components/FolderAddressDialog";
 import type { WorkingFolderBindings } from "../engine/branch-state";
+import { rememberContentCheck, withoutRepaired } from "../engine/content-check";
 import type { FileSystemDirectoryAdapter } from "../engine/fs-adapter";
 import {
   clearAllConvenienceMetadata,
   type RememberedHome,
   type RememberedWorkspace,
 } from "../engine/idb-store";
-import type { ScanResult, VaultState } from "../engine/types";
+import type { ReconstructedRevision, ScanResult, VaultState } from "../engine/types";
 import {
   formatRevisionNumber,
+  openExistingVault,
   verifyRevisionObjects,
 } from "../engine/vault-service";
 import { openWorkspace, type ManagedProject, type WorkspaceState } from "../engine/workspace-service";
+import { listNames, plural } from "../utils/format";
 import { locateProjectById } from "./project-lookup";
-import { plural } from "../utils/format";
-import type { ActiveTab, Perform, StatusBanner } from "./types";
+import type { ActiveTab, AssertProjectWritable, Perform, StatusBanner } from "./types";
 
 export type UseDiagnosticsActionsArgs = {
   vaultDir: FileSystemDirectoryAdapter | null;
@@ -25,6 +27,8 @@ export type UseDiagnosticsActionsArgs = {
   workspace: WorkspaceState | null;
   homeAddressCache: RefObject<HomeAddress[]>;
   perform: Perform;
+  assertProjectWritable: AssertProjectWritable;
+  applyVaultState: (state: VaultState) => void;
   setHomeAddress: Dispatch<SetStateAction<HomeAddress | null>>;
   setConvenienceEpoch: Dispatch<SetStateAction<number>>;
   setRememberedWorkspace: Dispatch<SetStateAction<RememberedWorkspace | null>>;
@@ -49,6 +53,8 @@ export function useDiagnosticsActions({
   workspace,
   homeAddressCache,
   perform,
+  assertProjectWritable,
+  applyVaultState,
   setHomeAddress,
   setConvenienceEpoch,
   setRememberedWorkspace,
@@ -63,14 +69,17 @@ export function useDiagnosticsActions({
   setActiveTab,
   setStatusBanner,
 }: UseDiagnosticsActionsArgs) {
-  const handleVerifyObjects = async (ids: string[]) => {
+  // `ids` null means every version.
+  const handleVerifyObjects = async (ids: string[] | null) => {
     if (!vaultDir || !vaultState) return;
     await perform("verify", async (context) => {
       let processedFiles = 0,
-        processedBytes = 0,
-        corrupt = false;
-      const targets = vaultState.revisions.filter((r) =>
-        ids.includes(r.manifest.revisionId),
+        processedBytes = 0;
+      // Read the records again too, so a repaired or newly damaged record is reported as it is now.
+      const fresh = await openExistingVault(vaultDir);
+      if (context.current()) applyVaultState(fresh);
+      const targets = fresh.revisions.filter(
+        (r) => !ids || ids.includes(r.manifest.revisionId),
       );
       const totalFiles = targets.reduce(
         (n, r) => n + r.manifest.files.length,
@@ -80,62 +89,74 @@ export function useDiagnosticsActions({
         (n, r) => n + r.manifest.files.reduce((s, f) => s + f.size, 0),
         0,
       );
-      for (const revision of targets) {
-        if (context.signal.aborted)
-          throw new DOMException(
-            "Verification cancelled. Completed checks have been kept.",
-            "AbortError",
+      const checked: ReconstructedRevision[] = [];
+      let notRemembered = "";
+      try {
+        for (const revision of targets) {
+          if (context.signal.aborted)
+            throw new DOMException(
+              "Verification cancelled. Completed checks have been kept.",
+              "AbortError",
+            );
+          context.progress({
+            phase: "verifying_objects",
+            processedFiles,
+            totalFiles,
+            processedBytes,
+            totalBytes,
+            message: `Verifying ${formatRevisionNumber(revision.manifest.displayNumber)}…`,
+          });
+          const verified = await verifyRevisionObjects(
+            vaultDir,
+            revision,
+            context.signal,
           );
-        context.progress({
-          phase: "verifying_objects",
-          processedFiles,
-          totalFiles,
-          processedBytes,
-          totalBytes,
-          message: `Verifying ${formatRevisionNumber(revision.manifest.displayNumber)}…`,
-        });
-        const verified = await verifyRevisionObjects(
-          vaultDir,
-          revision,
-          context.signal,
-        );
-        corrupt ||= verified.integrityStatus === "corrupted";
-        if (context.current())
-          setVaultState((previous) =>
-            previous
-              ? {
-                  ...previous,
-                  revisions: previous.revisions.map((r) =>
-                    r.manifest.revisionId === verified.manifest.revisionId
-                      ? verified
-                      : r,
-                  ),
-                }
-              : previous,
-          );
-        if (verified.integrityStatus === "objects_verified") {
+          checked.push(verified);
+          if (context.current())
+            setVaultState((previous) =>
+              previous
+                ? {
+                    ...previous,
+                    revisions: previous.revisions.map((r) =>
+                      r.manifest.revisionId === verified.manifest.revisionId
+                        ? verified
+                        : withoutRepaired(r, verified),
+                    ),
+                  }
+                : previous,
+            );
           processedFiles += verified.manifest.files.length;
           processedBytes += verified.manifest.files.reduce(
             (n, f) => n + f.size,
             0,
           );
         }
+      } finally {
+        // Also after a cancel: what was found must still be there on the next open.
+        try {
+          await rememberContentCheck(vaultDir, fresh.project.projectId, checked,
+            () => assertProjectWritable(context));
+        } catch (error) {
+          notRemembered = ` This result could not be noted in the project folder, so it will not be remembered after you close the project: ${error instanceof Error ? error.message : String(error)}`;
+        }
       }
+      const failed = checked
+        .filter((r) => r.integrityStatus === "corrupted" || r.damagedFiles)
+        .map((r) => formatRevisionNumber(r.manifest.displayNumber));
       if (context.current())
         setStatusBanner({
-          type: corrupt ? "error" : "success",
-          message: corrupt
-            ? "One or more versions failed content verification."
-            : `Verified file contents across ${plural(targets.length, "version")}.`,
+          type: failed.length || notRemembered ? "error" : "success",
+          message:
+            (failed.length
+              ? `${listNames(failed)} failed the content check. Settings → Troubleshooting shows what is affected.`
+              : `Verified file contents across ${plural(targets.length, "version")}.`) +
+            notRemembered,
         });
     });
   };
   const handleVerifySingleRevisionObjects = (id: string) =>
     handleVerifyObjects([id]);
-  const handleVerifyAllObjects = () =>
-    handleVerifyObjects(
-      vaultState?.revisions.map((r) => r.manifest.revisionId) ?? [],
-    );
+  const handleVerifyAllObjects = () => handleVerifyObjects(null);
   const clearConnections = async () => {
     await clearAllConvenienceMetadata();
     homeAddressCache.current = [];
@@ -161,7 +182,7 @@ export function useDiagnosticsActions({
     const managed = found.project;
     setWorkspace(current);
     setManagedProject(managed);
-    setVaultState(managed.vaultState);
+    applyVaultState(managed.vaultState);
     setWorkingFolders(managed.workingFolders);
     setWorkingDir(managed.workingFolders[activeBranchId] ?? null);
     setScanResult(null);

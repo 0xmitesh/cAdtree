@@ -28,6 +28,8 @@ export interface ApplicationController {
   blockedReason?: string;
   /** Unsaved changes in the destination's working folder, when known from the last check. */
   unsavedChanges?: number;
+  /** Full path of the destination's working folder; unknown means path lengths are unchecked. */
+  workingAddress?: string;
   /** Takes the user to Changes to save their own edits first. */
   onSaveFirst?: () => void;
   /** "Discard them": opens Discard all for the destination case (a copy is kept in
@@ -195,9 +197,10 @@ function ApplyBody({
     () => deriveChoices(context.rows, revert, unticked, decisions),
     [context.rows, revert, unticked, decisions],
   );
+  const workingAddress = application?.workingAddress;
   const plan = useMemo(
-    () => buildApplyPreview(context, choices, reason.trim()),
-    [context, choices, reason],
+    () => buildApplyPreview(context, choices, reason.trim(), workingAddress),
+    [context, choices, reason, workingAddress],
   );
   const sourceLabel = formatRevisionNumber(context.source.manifest.displayNumber);
   const baseLabel = formatRevisionNumber(context.base.manifest.displayNumber);

@@ -734,6 +734,13 @@ h3 {
 .global-integrity:empty {
   display: none;
 }
+/* First on the page: clear the top-bar indicator, like the status notice does. */
+.global-integrity:first-child {
+  margin-top: 30px;
+}
+.damaged-records h3 {
+  margin-bottom: 8px;
+}
 /*
  * The status notice is docked in the page flow at the top of the content (below
  * the top-bar indicator), so it never covers a form. When a success or info notice
@@ -3303,14 +3310,31 @@ input::placeholder {
     gap: 6px;
   }
 }
+/* Inset like the page below it, at each of the page's widths. */
 .application-status {
-  margin-bottom: 20px;
+  margin: 16px 34px 0;
+}
+@media (max-width: 1150px) {
+  .application-status {
+    margin-inline: 24px;
+  }
+}
+@media (max-width: 760px) {
+  .application-status {
+    margin-inline: 18px;
+  }
+}
+@media (max-width: 460px) {
+  .application-status {
+    margin-inline: 12px;
+  }
 }
 .application-status-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
+  margin-top: 10px;
 }
 .application-actions {
   list-style: disc;

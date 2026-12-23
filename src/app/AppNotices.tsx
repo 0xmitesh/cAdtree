@@ -13,7 +13,30 @@ import {
 } from "../components/ui";
 import { CopyFolderPathButton } from "../components/FilePathShortcuts";
 import type { ProgressUpdate, VaultState } from "../engine/types";
+import { formatRevisionNumber } from "../engine/vault-service";
+import { listNames } from "../utils/format";
 import type { ActiveTab, BannerScope, StatusBanner } from "./types";
+
+/** Names each version whose record is still on disk but unfinished; other leftovers are only counted. */
+function unfinishedText({ incompleteAttempts, revisions }: VaultState) {
+  const named = incompleteAttempts.flatMap((attempt) =>
+    attempt.version ? [{ id: attempt.id, ...attempt.version }] : [],
+  );
+  // One unfinished save can also leave component and reference files under the same ID.
+  const ids = new Set(named.map((version) => version.id));
+  const others = incompleteAttempts.filter((attempt) => !ids.has(attempt.id)).length;
+  if (!named.length)
+    return `${others} unfinished operation(s) were kept. They are not saved versions.`;
+  const names = named.slice(0, 3).map(({ displayNumber, summary }) => {
+    const reused = revisions.some((r) => r.manifest.displayNumber === displayNumber);
+    return `${reused ? "an earlier " : ""}${formatRevisionNumber(displayNumber)} “${summary}”`;
+  });
+  if (named.length > names.length) names.push(`${named.length - names.length} more`);
+  const list = listNames(names);
+  return `${list[0].toUpperCase()}${list.slice(1)} ${named.length === 1 ? "is" : "are"} incomplete and not in History.${
+    others ? ` ${others} other unfinished operation(s) were kept.` : ""
+  }`;
+}
 
 export interface AppNoticesProps {
   progress: ProgressUpdate | null;
@@ -76,8 +99,7 @@ export function AppNotices({
           <IntegrityNotice state={vaultState} />
           {vaultState.incompleteAttempts.length ? (
             <Notice>
-              {vaultState.incompleteAttempts.length} unfinished
-              operation(s) were kept. They are not saved versions.
+              {unfinishedText(vaultState)}{" "}
               <button
                 className="text-button"
                 disabled={busy}

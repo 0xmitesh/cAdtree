@@ -142,7 +142,7 @@ export function useDiscardActions({
           onProgress: context.progress,
         });
         const paths = selection === "all" ? discardAllPaths(scan, baseline) : [...selection];
-        const plan = buildReplacePlan(state, scan, baseline.revisionId, paths, "discard");
+        const plan = buildReplacePlan(state, scan, baseline.revisionId, paths, "discard", working.address);
         return {
           projectId: state.project.projectId,
           branchId,

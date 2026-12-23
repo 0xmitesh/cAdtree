@@ -120,7 +120,7 @@ for (const op of ['file', 'writable', 'write', 'close'] as const) {
     const check = (error: unknown) => {
       assert.ok(error instanceof PathTooLongError);
       assert.equal(error.operation, 'file');
-      assert.equal(error.maxAllowed, 251);
+      assert.equal(error.maxAllowed, op === 'file' ? 251 : 252); // 'file' is the create step
       assert.equal(error.fullPath, expected);
       return true;
     };
@@ -218,7 +218,7 @@ test('design case creation surfaces the real path when a deep user file cannot b
     createManagedBranch(root, containerPath, { sourceRevisionId: first.revision.manifest.revisionId, name: 'Lighter collar', reason: 'try' }),
     (error) => {
       assert.ok(error instanceof Error);
-      assert.ok(error.message.includes(`Path too long: ${failing} (${failing.length} characters; this computer's limit is 251)`), error.message);
+      assert.ok(error.message.includes(`Path too long: ${failing} (${failing.length} characters; this computer's limit is 252)`), error.message);
       return true;
     },
   );

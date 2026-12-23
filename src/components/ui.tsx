@@ -5,7 +5,8 @@ import type {
   RevisionNotes,
   VaultState,
 } from "../engine/types";
-import { formatBytes, plural } from "../utils/format";
+import { formatBytes, listNames, plural } from "../utils/format";
+import { formatRevisionNumber } from "../engine/vault-service";
 
 export function Modal({
   title,
@@ -153,21 +154,34 @@ export function NotesText({ notes, file }: { notes: RevisionNotes; file?: boolea
   );
 }
 export function IntegrityNotice({ state }: { state: VaultState }) {
-  const damaged =
-    state.revisions.filter((r) => r.integrityStatus === "corrupted").length +
-    state.corruptedRecords.length;
+  const damagedVersions = state.revisions.filter(
+    (r) => r.integrityStatus === "corrupted",
+  ).length;
+  const damaged = damagedVersions + state.corruptedRecords.length;
+  const badFiles = state.revisions
+    .filter((r) => r.damagedFiles)
+    .map((r) => formatRevisionNumber(r.manifest.displayNumber));
   const conflicts = Object.values(state.competingHeads).some(
     (h) => h.length > 0,
   );
   const blocked = Object.keys(state.damagedBranchHeads).length > 0;
-  if (!damaged && !conflicts && !blocked) return null;
+  if (!damaged && !conflicts && !blocked && !badFiles.length) return null;
+  const savingBlocked = damagedVersions > 0 || conflicts || blocked;
   return (
     <Notice type="error">
       <strong>History needs attention.</strong>{" "}
       {damaged > 0 ? `${damaged} damaged record(s). ` : ""}
+      {badFiles.length
+        ? `Saved files in ${listNames(badFiles)} are damaged or missing. `
+        : ""}
       {conflicts ? "A case has two latest versions. " : ""}
       {blocked ? "A case's starting version is damaged. " : ""}Check Settings →
-      Troubleshooting. Saving stays blocked until this is fixed.
+      Troubleshooting.{" "}
+      {savingBlocked
+        ? "Saving stays blocked until this is fixed."
+        : badFiles.length
+          ? "You can keep saving. A save that needs a damaged stored file stops with an error."
+          : ""}
     </Notice>
   );
 }

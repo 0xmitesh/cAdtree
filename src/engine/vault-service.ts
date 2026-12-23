@@ -4,19 +4,22 @@ import {
 } from './fs-adapter';
 import { hashString } from './hash';
 import { compareSnapshotContents } from './snapshot-comparison';
-import { verifyStoredObject } from './object-store';
+import { getObjectPathSegments, verifyStoredObject } from './object-store';
 import { readApplicationOperations } from './application-records';
-import { readCaseLifecycles } from './case-lifecycle';
-import { readComponentEvidence, writeComponentBoundary } from './component-identity';
+import { caseWriteBlock, readCaseLifecycles } from './case-lifecycle';
+import { listNames } from '../utils/format';
+import { componentWriteBlock, readComponentEvidence, writeComponentBoundary } from './component-identity';
 import { readReferenceEvidence } from './references';
+import { revisionListingPath } from './offline-guide-paths';
 import { reconstructKnowledgeRecords } from '../knowledge/records/store';
 import type { KnowledgeSchemaRegistry } from '../knowledge/records/registry';
-import { branchNameKey, getBranchBaseline } from './branch-state';
+import { branchNameKey, getBranchBaseline, historyBlocksWrites } from './branch-state';
 import {
   BranchRecord,
   CADTREE_SCHEMA_VERSION,
   CompletionRecord,
   CorruptedVaultRecord,
+  DamagedFile,
   FileEntry,
   FileSpecificNote,
   IncompleteAttemptRecord,
@@ -568,6 +571,7 @@ export async function openExistingVault(
   // 4. Load manifests and pair with completion records
   const revisions: ReconstructedRevision[] = [];
   const seenManifestRevisionIds = new Set<string>();
+  const unmarkedVersions: { attempt: IncompleteAttemptRecord; manifest: RevisionManifest }[] = [];
 
   if (await vaultDir.hasDirectory(['revisions'])) {
     const revisionsDir = await vaultDir.getDirectory(['revisions']);
@@ -620,12 +624,15 @@ export async function openExistingVault(
 
       if (!completionEntry) {
         // Manifest exists without a completion record -> interrupted / unpublished attempt
-        incompleteAttempts.push({
+        const attempt: IncompleteAttemptRecord = {
           id: revIdFromFilename,
           kind: 'uncompleted_manifest',
           path: recordPath,
           detail: `Unpublished manifest ${entry.name} has no completion record and is excluded from committed history.`,
-        });
+        };
+        incompleteAttempts.push(attempt);
+        const manifest = readUnmarkedManifest(rawManifestText, parsedProject.projectId, revIdFromFilename);
+        if (manifest) unmarkedVersions.push({ attempt, manifest });
         continue;
       }
 
@@ -859,6 +866,7 @@ export async function openExistingVault(
   state.applicationOperations = await readApplicationOperations(vaultDir, state);
   state.caseLifecycles = await readCaseLifecycles(vaultDir, state);
   state.components = await readComponentEvidence(vaultDir, state);
+  await describeUnmarkedVersions(vaultDir, state, unmarkedVersions);
   state.references = await readReferenceEvidence(vaultDir, state);
   state.knowledge = await reconstructKnowledgeRecords(vaultDir, state, options.knowledgeSchemas);
   return state;
@@ -956,23 +964,138 @@ export async function verifyRevisionObjects(
   revision: ReconstructedRevision,
   signal?: AbortSignal
 ): Promise<ReconstructedRevision> {
+  // A damaged record can't list its files truthfully.
   if (revision.integrityStatus === 'corrupted') {
     return revision;
   }
 
-  const errors: string[] = [...revision.integrityErrors];
+  const damaged: DamagedFile[] = [];
   for (const file of revision.manifest.files) {
     const res = await verifyStoredObject(vaultDir, file.sha256, file.size, signal);
-    if (!res.valid && res.reason) {
-      errors.push(`File "${file.path}": ${res.reason}`);
-    }
+    if (!res.valid) damaged.push({ path: file.path, sha256: file.sha256, missing: res.missing === true });
   }
 
+  return withContentResult(revision, damaged, new Date().toISOString());
+}
+
+/**
+ * The version as a content check leaves it: intact, or with the affected files named.
+ * Damaged stored files don't make the record damaged, so it stays `manifest_verified`
+ * and saving, comparing and History treat it as before.
+ */
+export function withContentResult(
+  revision: ReconstructedRevision,
+  damaged: DamagedFile[],
+  checkedAt: string
+): ReconstructedRevision {
   return {
     ...revision,
-    integrityStatus: errors.length > 0 ? 'corrupted' : 'objects_verified',
-    integrityErrors: errors,
+    integrityStatus: damaged.length > 0 ? 'manifest_verified' : 'objects_verified',
+    damagedFiles: damaged.length > 0 ? damaged : undefined,
+    checkedAt,
   };
+}
+
+export function describeDamagedFile(file: DamagedFile): string {
+  return `"${file.path}": the stored copy is ${file.missing ? 'missing' : 'damaged'} (vault/${getObjectPathSegments(file.sha256).join('/')}).`;
+}
+
+/**
+ * Says what each unfinished version means for the project as it is now. Runs after the
+ * case blocks are known, so it never promises a save that the app would refuse.
+ */
+async function describeUnmarkedVersions(
+  vaultDir: FileSystemDirectoryAdapter,
+  state: VaultState,
+  unmarked: { attempt: IncompleteAttemptRecord; manifest: RevisionManifest }[]
+): Promise<void> {
+  const { branches, revisions } = state;
+  const caseName = (branchId: string) => branches.find((branch) => branch.branchId === branchId)?.name ?? 'an unknown case';
+  const readOnly = historyBlocksWrites(state);
+  const rebuild = 'To get a saved version’s files out, open _RESTORE cAdtree.html in the project folder in Chrome or Edge.';
+  const byId = new Map(unmarked.map(({ manifest }) => [manifest.revisionId, manifest]));
+  // Another save already follows the same parent, so putting this one back would fork the case.
+  const replaced = (manifest: RevisionManifest) => revisions.some((r) =>
+    r.manifest.branchId === manifest.branchId && r.manifest.parentRevisionId === manifest.parentRevisionId);
+  const number = (manifest: RevisionManifest) => formatRevisionNumber(manifest.displayNumber);
+
+  for (const { attempt, manifest } of unmarked) {
+    const { displayNumber, summary, branchId, revisionId } = manifest;
+    attempt.version = { displayNumber, summary, branchId };
+
+    // Unfinished versions this one was saved on top of, and ones saved on top of it.
+    const below: RevisionManifest[] = [];
+    for (let at = byId.get(manifest.parentRevisionId ?? ''); at && !below.includes(at); at = byId.get(at.parentRevisionId ?? '')) below.push(at);
+    const family = new Set([revisionId]);
+    const above: RevisionManifest[] = [];
+    for (const id of family) for (const other of byId.values()) {
+      if (other.parentRevisionId !== id || family.has(other.revisionId)) continue;
+      family.add(other.revisionId);
+      above.push(other);
+    }
+    const cases = branches.filter((branch) => family.has(branch.startingRevisionId ?? ''));
+    const later = revisions.filter((r) => family.has(r.manifest.parentRevisionId ?? '') && !cases.some((c) => c.branchId === r.manifest.branchId));
+    const dependents = [
+      ...later.map((r) => `${number(r.manifest)} on ${caseName(r.manifest.branchId)}`),
+      ...cases.map((branch) => `design case ${branch.name}`),
+    ];
+    const needed = [manifest, ...below, ...(dependents.length ? above : [])];
+    const others = needed.slice(1).map(number);
+    const files = others.length ? `that file and the one for ${listNames(others)}` : 'that file';
+    const them = others.length ? 'them' : 'it';
+    const taken = needed.find(replaced);
+    const sameNumber = !taken && revisions.some((r) => r.manifest.displayNumber === displayNumber);
+    const name = caseName(branchId);
+    const canSave = !readOnly && !componentWriteBlock(state) && !caseWriteBlock(state, branchId);
+
+    const listing = (await vaultDir.hasFile(revisionListingPath(revisionId)))
+      ? `Its file list is in vault/${revisionListingPath(revisionId).join('/')}.`
+      : '';
+    const advice: string[] = [
+      `${number(manifest)} “${summary}” on ${name} is incomplete: the file that marks it finished (vault/completed/${revisionId}.done.json) is missing, so it is not in History.`,
+      listing,
+    ];
+    if (below.length) advice.push(`It was saved on top of ${listNames(below.map(number))}, incomplete too.`);
+    if (dependents.length) {
+      const list = listNames(dependents);
+      const effect = readOnly ? ', so cAdtree keeps the whole project read-only: no saving on any case, no new design cases and no Export a copy' : '';
+      advice.push(`${list[0].toUpperCase()}${list.slice(1)} ${dependents.length === 1 ? 'depends' : 'depend'} on it${effect}.`);
+    }
+
+    if (taken) {
+      advice.push(`A later save has taken ${taken === manifest ? 'its place' : `the place of ${number(taken)}`}, so don’t put that file back.`);
+      if (dependents.length) {
+        const putting = taken === manifest ? 'Putting it back' : `Putting it back with the one for ${number(taken)}`;
+        advice.push(`${putting} would leave two latest versions on one case, which also keeps the project read-only. cAdtree can’t lift the block yet.`, rebuild);
+      }
+    } else {
+      if (sameNumber) advice.push(`A later save also has the number ${number(manifest)}, so two versions will show it if you put this one back.`);
+      // Saving on the lost version's case takes its place, so say which save to hold back.
+      const when = canSave && sameNumber ? ` before you save on ${name}` : '';
+      const together = others.length ? ` together with the one for ${listNames(others)}` : '';
+      if (dependents.length) {
+        advice.push(`If you have ${files} in a backup, put ${them} back to lift the block. Without ${them}, the block stays.`, rebuild);
+      } else {
+        advice.push(sameNumber
+          ? `If you have that file in a backup, you can put it back${together}${when}.`
+          : `If you have that file in a backup, put it back${together} before you save again.`);
+        if (!below.length && !above.length) advice.push(`If the save was interrupted, there is no such file${sameNumber ? ' and nothing more is needed' : canSave ? ' and you can just save again' : ''}.`);
+      }
+    }
+    attempt.detail = advice.filter(Boolean).join(' ');
+  }
+}
+
+/** A version record that never got its completion marker, only if it is still whole and belongs here. */
+function readUnmarkedManifest(text: string, projectId: string, revisionId: string): RevisionManifest | null {
+  try {
+    const raw = JSON.parse(text) as RevisionManifest;
+    const whole = validateManifestStructure(raw).valid
+      && computeManifestPayloadChecksum(raw) === raw.manifestPayloadSha256;
+    return whole && raw.projectId === projectId && raw.revisionId === revisionId ? raw : null;
+  } catch {
+    return null;
+  }
 }
 
 export function formatRevisionNumber(displayNumber: number): string {

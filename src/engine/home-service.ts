@@ -560,7 +560,7 @@ async function register(
                 rev,
                 options.signal,
               );
-              if (checked.integrityStatus === "corrupted")
+              if (checked.integrityStatus === "corrupted" || checked.damagedFiles)
                 throw new Error(
                   "Existing workspace contains damaged historical content.",
                 );

@@ -144,6 +144,7 @@ export const INTERNAL_PATH_TEMPLATES: readonly InternalPathTemplate[] = [
   template('vault version completion marker', 'file', below(V, revisionCompletionPath(REV)), 'vault/completed/{recordId}.done.json'),
   template('vault version listing', 'file', below(V, revisionListingPath(REV)), 'vault/revisions/{rev}.txt'),
   template('vault cache index', 'file', [V, 'cache', 'index.json'], 'vault/cache/index.json'),
+  template('vault content check record', 'file', [V, 'cache', 'content-check.json'], 'vault/cache/content-check.json'),
   template('vault content object', 'file', below(V, getObjectPathSegments(SHA)), 'vault/objects/{sha2}/{sha}.bin'),
   template('vault quarantined object', 'file', below(V, getQuarantineObjectPathSegments(SHA, SEQ)), 'vault/quarantine/{sha}.{seq}.bin'),
   template('vault staged object', 'file', below(V, getStagingObjectPathSegments('sample-session', SHA)), 'vault/staging/{b64uuid}/{b64}.tmp'),

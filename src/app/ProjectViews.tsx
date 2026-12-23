@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApplicationStatus } from "../components/ApplicationStatus";
+import { CreateBranchDialog } from "../components/CreateBranchDialog";
 import { ChangesCaptureView, type CaptureDraft } from "../components/ChangesCaptureView";
 import { DesignCases } from "../components/DesignCases";
 import { DiagnosticsView } from "../components/DiagnosticsView";
@@ -12,7 +13,7 @@ import {
   branchApplications,
   isFinishedOperation,
 } from "../engine/application-records";
-import { caseLifecycle, caseWriteBlock } from "../engine/case-lifecycle";
+import { caseLabel, caseLifecycle, caseWriteBlock } from "../engine/case-lifecycle";
 import { componentWriteBlock } from "../engine/component-identity";
 import type { FileSystemDirectoryAdapter } from "../engine/fs-adapter";
 import { joinAddress } from "../engine/path-budget";
@@ -173,6 +174,15 @@ export function ProjectViews({
     handledBringBack.current = bringBackNonce;
     if (bringBackRequest?.projectId === vaultState.project.projectId) navigate("history");
   }, [bringBackNonce]);
+  // The blocked notice's Create design case. It stays open while the app moves to the new case.
+  const [caseSourceId, setCaseSourceId] = useState<string | null>(null);
+  const caseSource = vaultState.revisions.find(
+    (r) => r.manifest.revisionId === caseSourceId,
+  )?.manifest;
+  const projectAddress =
+    managedProject && workspaceBudgetAddress
+      ? joinAddress(workspaceBudgetAddress, managedProject.record.containerPath)
+      : undefined;
   const activeScan =
     scanResult?.branchId === activeBranchId ? scanResult : null;
   const unsavedChanges = activeScan?.hasChanges
@@ -229,7 +239,26 @@ export function ProjectViews({
           handleSaveNow(op);
           navigate("changes");
         }}
+        onCreateCase={
+          managedProject && !managedBlockReason && !missingConnections.length
+            ? setCaseSourceId
+            : undefined
+        }
       />
+      {caseSource && managedProject ? (
+        <CreateBranchDialog
+          source={caseSource}
+          sourceBranchName={caseLabel(vaultState, caseSource.branchId)}
+          branchNames={vaultState.branches.map((b) => b.name)}
+          busy={isCreatingBranch}
+          progress={progress}
+          onCreate={handleCreateBranch}
+          onClose={() => setCaseSourceId(null)}
+          onCancel={handleCancelOperation}
+          managedDestination={`${managedProject.record.containerPath}/working`}
+          projectAddress={projectAddress}
+        />
+      ) : null}
       {vaultState.branches.map((branch) => (
         <div
           key={branch.branchId}
@@ -247,6 +276,11 @@ export function ProjectViews({
               branch.branchId === activeBranchId
                 ? (workingDir?.name ?? null)
                 : null
+            }
+            workingAddress={
+              branch.branchId === activeBranchId
+                ? workingDir?.address
+                : undefined
             }
             vaultFolderName={vaultDir.name}
             scanResult={
@@ -319,6 +353,7 @@ export function ProjectViews({
             progress,
             cancel: handleCancelOperation,
             unsavedChanges,
+            workingAddress: workingDir?.address,
             onSaveFirst: () => navigate("changes"),
             discard: discardController(activeBranchId),
             blockedReason:
@@ -365,11 +400,7 @@ export function ProjectViews({
           onGoToChanges={() => navigate("changes")}
           onPrepareWrite={onPrepareWrite}
           managedDestination={managedProject?.record.containerPath}
-          projectAddress={
-            managedProject && workspaceBudgetAddress
-              ? joinAddress(workspaceBudgetAddress, managedProject.record.containerPath)
-              : undefined
-          }
+          projectAddress={projectAddress}
           operationsBlockedReason={
             managedBlockReason ??
             (managedProject && missingConnections.length

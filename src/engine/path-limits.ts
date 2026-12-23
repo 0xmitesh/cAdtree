@@ -31,7 +31,7 @@ export type PathStage = 'folder' | 'file-create' | 'file-write';
 
 /** FAILING lengths measured with Chrome (full absolute path, UTF-16 units; a write adds the 7-char `.crswap`). Used for detection only. */
 export const REAL_LIMITS = {
-  windows: { folder: 248, 'file-create': 252, 'file-write': 252 },
+  windows: { folder: 248, 'file-create': 252, 'file-write': 253 },
   posix: { folder: 1024, 'file-create': 1024, 'file-write': 1017 },
 } as const;
 
@@ -53,6 +53,27 @@ export class PathTooLongError extends Error {
     );
     this.name = 'PathTooLongError';
   }
+}
+
+/**
+ * The files and folders under `address` that this computer cannot write, longest first, with the
+ * longest full path it does allow. Address unknown -> none: unchecked, never "ok".
+ */
+export function unwritablePaths(
+  address: string | undefined,
+  files: Iterable<string>,
+  folders: Iterable<string> = [],
+): { path: string; length: number; max: number }[] {
+  if (!address) return [];
+  const limits = addressSeparator(address) === '\\' ? REAL_LIMITS.windows : REAL_LIMITS.posix;
+  const tooLong = (paths: Iterable<string>, failsAt: number) =>
+    [...paths].flatMap((path) => {
+      const { length } = joinAddress(address, path);
+      return length >= failsAt ? [{ path, length, max: failsAt - 1 }] : [];
+    });
+  return [...tooLong(files, limits['file-write']), ...tooLong(folders, limits.folder)].sort(
+    (a, b) => b.length - a.length,
+  );
 }
 
 /** True for the opaque DOMExceptions Chrome throws when a path is too long. */

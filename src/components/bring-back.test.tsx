@@ -482,6 +482,48 @@ test("an interrupted write is labelled Put files back as they were and needs the
   await waitFor(() => assert.equal(recovers, 1));
 });
 
+test("an incomplete record is said on screen: the change may have finished, and putting back undoes it", () => {
+  const state = capturedOperation("revert");
+  const op = state.applicationOperations![0];
+  op.status = "unresolved";
+  op.emptyEvents = 1;
+  const ui = render(
+    <ApplicationStatus state={state} branchId="branch-main" busy={false} progress={null} onCancel={() => {}} onRecover={async () => {}} onSaveNow={() => {}} onDontSave={async () => {}} />,
+  );
+  const region = ui.getByRole("region").textContent!;
+  assert.match(region, /cAdtree can't tell whether a Bring back finished\./);
+  assert.doesNotMatch(region, /was interrupted/);
+  fireEvent.click(ui.getByRole("button", { name: "Put files back as they were" }));
+  const dialog = ui.getByRole("dialog", { name: "Put files back as they were" }).textContent!;
+  assert.match(dialog, /records about this Bring back is incomplete, so cAdtree cannot tell how far it got; it may have finished\. Putting the files back returns them to how they were before it\./);
+  assert.doesNotMatch(dialog, /was interrupted|empty file/);
+});
+
+test("after putting files back, the swap file left beside a file is named", async () => {
+  const f = await project();
+  const h = hook(f, await openExistingVault(f.vault));
+  f.main.setHooks({
+    onBeforeWrite: (path) => {
+      if (path.endsWith("/A.txt")) throw new Error("stopped");
+    },
+  });
+  await act(async () => {
+    await h.rendered.result.current.handleApplyAndSave(revertReview(h.state(), f.r1.revisionId)).catch(() => undefined);
+  });
+  f.main.setHooks({ onBeforeWrite: undefined });
+  await f.main.writeFileText(["A.txt.crswap"], "a");
+  const op = branchApplications(h.state(), "branch-main").at(-1)!;
+  assert.equal(op.status, "unresolved");
+  await act(async () => {
+    await h.rendered.result.current.handleRecoverApplication(op.operationId);
+  });
+  assert.equal(
+    h.banners.at(-1)!.message,
+    "The files are back as they were before the interrupted change. Other files were not touched. The temporary .crswap file A.txt.crswap was left in place; delete the file yourself if you do not need it.",
+  );
+  assert.equal(await f.main.readFileText(["A.txt.crswap"]), "a");
+});
+
 test("Save now fills the normal save once per request: summary, and Why with the description shown", async () => {
   const { ChangesCaptureView } = await import("./ChangesCaptureView");
   const state = scenarioState("single");
