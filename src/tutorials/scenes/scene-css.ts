@@ -20,28 +20,47 @@ export const SCENE_CSS = `
 .sc-tab{display:flex;align-items:center;gap:6px;height:22px;padding:0 14px 0 10px;border-radius:7px 7px 0 0;background:#f5f6f4;font-size:11px;font-weight:600}
 .sc-tab svg{color:#087f80}
 .sc-body{position:relative;display:flex;flex:1;min-height:0;background:#f5f6f4}
-.sc-rail{position:relative;display:flex;flex-direction:column;gap:2px;width:158px;flex:none;padding:12px 9px;background:#202d31;color:#c4cfcd}
-.sc-brand{display:flex;align-items:center;gap:6px;padding:0 5px 8px;color:#f5faf7;font-size:17px;font-weight:650;letter-spacing:-.6px}
+.sc-rail{position:relative;display:flex;flex-direction:column;gap:2px;width:186px;flex:none;padding:14px 10px 0;background:#202d31;color:#c4cfcd}
+.sc-brand{display:flex;align-items:center;gap:8px;padding:0 7px;color:#f5faf7;font-size:20px;font-weight:650;letter-spacing:-.6px}
 .sc-brand svg,.sc-brand i{color:#65c2b3;font-style:normal}
+.sc-railcaption{padding:5px 7px 9px;color:#91a29f;font-size:9px;letter-spacing:1.3px}
 .sc-nav{position:relative;display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:5px;min-width:0}
 .sc-nav.on{background:#304b4c;color:#a3e4d5;box-shadow:inset 2px 0 #6ac6b6}
 .sc-nav .sc-dot{margin-left:auto}
 .sc-dot{width:6px;height:6px;border-radius:50%;background:#8ce1cd;flex:none}
-.sc-raillabel{padding:8px 8px 2px;color:#91a29f;font-size:10px;letter-spacing:1px}
+.sc-raillabel{display:flex;align-items:center;justify-content:space-between;padding:8px 8px 2px;color:#91a29f;font-size:9.5px;letter-spacing:1px}
+.sc-raillabel.project{margin-top:7px;border-top:1px solid #35464a}
+.sc-tree{gap:5px;padding-block:3.5px}
+.sc-tree i{position:absolute;top:-1px;bottom:-1px;width:1px;background:#3b4d50}
+.sc-tree .gap{width:10px;flex:none}
+.sc-tree small{color:#91a29f;font-size:10px}
+.sc-railfoot{display:flex;flex:1;flex-flow:column wrap;justify-content:flex-end;min-height:0;margin-top:4px;overflow:hidden}
+.sc-railfoot>*{width:100%}
+.sc-local{display:flex;align-items:center;gap:9px;margin-top:5px;padding:7px 8px 10px;border-top:1px solid #35464a;color:#91a29f;font-size:10.5px;line-height:1.4}
+.sc-local b{color:#d5dfdc;font-weight:600}
+.sc-where{display:flex;align-items:center;align-self:flex-end;gap:6px;margin:-8px 0 -9px;color:#68777b;font-size:10px}
+.sc-where i{width:4px;height:4px;border-radius:50%;background:#3f9a7c}
 .sc-page{position:relative;flex:1;min-width:0;overflow:hidden}
 .sc-scroll{position:relative;display:flex;flex-direction:column;gap:12px;padding:16px 18px 20px}
 .sc-animate .sc-scroll{transition:transform .5s ease}
 .sc-eyebrow{color:#637468;font-size:10px;font-weight:700;letter-spacing:1.2px}
-.sc-title{position:relative;font-size:22px;font-weight:650;letter-spacing:-.7px;line-height:1.25}
+.sc-title{position:relative;font-size:25px;font-weight:650;letter-spacing:-.9px;line-height:1.25}
 .sc-title i{color:#087f80;font-style:normal}
 .sc-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px}
 .sc-actions{display:flex;flex-wrap:wrap;gap:7px}
 .sc-context{display:flex;justify-content:space-between;gap:8px;color:#68777b;font-size:11px}
 .sc-context b{color:#253338}
+.sc-context>b{color:#5b6d70}
+.sc-strip{position:relative;display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px;padding:7px 0;border:solid #dfe5e2;border-width:1px 0;color:#68777b;font-size:11px}
+.sc-strip b{color:#445b57}
 
 .sc-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:6px 11px;border:1px solid #d6dfd9;border-radius:6px;background:#fff;color:#445b57;font-weight:600;white-space:nowrap}
 .sc-btn.primary{border-color:#087f80;background:#087f80;color:#fff}
 .sc-btn.link{padding:2px 0;border-color:transparent;background:none;color:#087f80}
+.sc-pad>.sc-btn.link{align-self:flex-start}
+.sc-fold{border:solid transparent;border-width:3.5px 0 3.5px 6px;border-left-color:currentColor}
+.sc-fold.open{transform:rotate(90deg)}
+.sc-btn[data-t=more-detail]{color:#5b6d70}
 .sc-btn.off{opacity:.45}
 .sc-btn.wide{display:flex}
 .sc-panel{position:relative;border:1px solid #dfe5e2;border-radius:8px;background:#fff}
@@ -49,13 +68,14 @@ export const SCENE_CSS = `
 .sc-pad{display:flex;flex-direction:column;gap:9px;padding:11px 12px}
 .sc-empty{padding:26px 18px;border-color:#e3ead9;background:#fbfdf6;text-align:center}
 .sc-empty .sc-strong{font-size:15px}
-.sc-banner{position:relative;display:flex;gap:9px;padding:11px 12px;border:1px solid #d9e6d4;border-radius:8px;background:#eff6ec}
-.sc-banner svg{margin-top:2px;color:#4c8a4a}
+.sc-banner{position:relative;display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid #d9e6d4;border-radius:8px;background:#eff6ec}
+.sc-banner>i{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#d5ebcd;color:#4c8a4a;flex:none}
 .sc-msg{position:relative;display:flex;align-items:flex-start;gap:8px;padding:9px 11px;border:1px solid #cfe3d8;border-radius:7px;background:#e8f4ee;color:#2f5146}
 .sc-moving .sc-msg{animation:sc-drop .35s ease both}
 @keyframes sc-drop{from{transform:translateY(-10px);opacity:0}}
+.sc-msg.info{border-color:#cfdedd;background:#e9f1f0}
 .sc-msg>svg{margin-top:2px}
-.sc-msg .sc-btn{display:flex;width:max-content;margin-top:5px}
+.sc-msg .sc-btn{margin:-3px 0 -3px 4px;vertical-align:top}
 .sc-field{position:relative;display:flex;flex-direction:column;gap:4px;font-weight:600}
 .sc-input{position:relative;display:flex;align-items:center;min-height:31px;padding:5px 9px;border:1px solid #d2ddd3;border-radius:5px;background:#fff;color:#314739;font-weight:400;overflow-wrap:anywhere}
 .sc-input.on{border-color:#229894;box-shadow:0 0 0 1px #229894}
@@ -63,6 +83,7 @@ export const SCENE_CSS = `
 .sc-input.on::after{content:"";width:1px;height:15px;margin-left:1px;background:#253338}
 .sc-moving .sc-input.on::after{animation:sc-blink 1s steps(2) 6}
 @keyframes sc-blink{50%{opacity:0}}
+.sc-required{color:#b0691f}
 .sc-help{color:#68777b;font-weight:400;font-size:11px}
 .sc-badge{display:inline-block;padding:1px 6px;border-radius:4px;background:#e9efec;color:#4c625c;font-size:11px;font-weight:600;white-space:nowrap}
 .sc-badge.Added{background:#e9f3e9;color:#4b6f33}
@@ -73,17 +94,40 @@ export const SCENE_CSS = `
 .sc-moving .sc-file{animation:sc-in .35s ease both}
 @keyframes sc-in{from{opacity:0;transform:translateX(-8px)}}
 
+.sc-appfile{color:#68777b}
+.sc-more{color:#087f80;letter-spacing:1px}
+.sc-under{flex-wrap:wrap;gap:2px 8px;padding-left:23px}
+.sc-center{text-align:center}
+.sc-rule{padding-top:9px;border-top:1px solid #edf0ec}
+.sc-filter{margin-top:5px;color:#4c625c;font-size:11px}
+.sc-filter .sc-input{width:150px;min-height:24px;padding:2px 8px}
+.sc-lanekeys{display:flex;flex-wrap:wrap;gap:6px;padding:7px 10px;border-bottom:1px solid #edf0ec;background:#fafcf8}
+.sc-lanekeys span{display:flex;align-items:center;gap:4px;padding:2px 8px;border:1px solid;border-radius:20px;background:#fff;font-size:10.5px}
 .sc-split{display:flex;align-items:flex-start;gap:12px}
 .sc-save{width:210px;flex:none}
 .sc-big{font-size:15px}
 .sc-welcome{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.sc-dark{border-color:#1f5a53;background:#1d4a46;color:#dcefe9}
+.sc-path{display:flex;flex-direction:column;align-items:flex-start;gap:9px;padding:16px 18px;border-top:3px solid #087f80;border-radius:10px}
+.sc-path .sc-row{gap:9px}
+.sc-path i{display:flex;padding:6px;border-radius:7px;background:#e8f3ef;color:#087f80}
+.sc-path .sc-row small{font-size:9.5px;font-weight:600;letter-spacing:1px;color:#5d716d}
+.sc-path>.sc-strong{font-size:17px;line-height:1.25;letter-spacing:-.4px}
+.sc-path .sc-btn{margin-top:auto;padding:8px 12px}
+.sc-path.sc-dark{border-color:#32665c;border-top-color:#64bea9;background:linear-gradient(135deg,#173e3e,#24584f);color:#d0e4d9}
+.sc-dark i{background:#ffffff18;color:#a5e0cb}
+.sc-dark .sc-row small{color:#b8ddce}
+.sc-dark>small{font-size:10.5px;color:#b5d1c4}
+.sc-dark .sc-strong{color:#f2fbf6}
+.sc-dark .sc-btn{border-color:#b9ead5;background:#b9ead5;color:#153e35}
+.sc-list{position:relative;gap:3px}
+.sc-list>span{position:relative;padding-left:16px}
+.sc-list>span:before{content:"";position:absolute;left:4px;top:.65em;width:4px;height:4px;border-radius:50%;background:currentColor}
 
-.sc-veil{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:12px;background:#19333b70}
+.sc-veil{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:12px;background:#19333b70;backdrop-filter:blur(2.5px)}
 .sc-dialog{position:relative;display:flex;flex-direction:column;width:min(390px,100%);max-height:100%;border:1px solid #d9e3d4;border-radius:10px;background:#fff;color:#344b3b;box-shadow:0 18px 50px #122d303d;overflow:hidden}
 .sc-moving .sc-dialog{animation:sc-pop .28s ease both}
 @keyframes sc-pop{from{transform:translateY(12px) scale(.97);opacity:0}}
-.sc-dialoghead{padding:13px 16px 6px;font-size:16px;font-weight:650;flex:none}
+.sc-dialoghead{display:flex;align-items:center;justify-content:space-between;padding:13px 16px 6px;font-size:16px;font-weight:650;flex:none}
 .sc-dialogbody{position:relative;flex:1;min-height:0;overflow:hidden}
 .sc-dialogbody .sc-scroll{gap:9px;padding:3px 16px 12px}
 .sc-pick{position:relative;display:flex;align-items:center;gap:7px;padding:2px 0}
@@ -216,7 +260,10 @@ export const SCENE_CSS = `
 @container scene (max-width:560px){
 .sc-app{inset:8px}
 .sc-rail{display:none}
-.sc-world[data-focus=rail] .sc-rail{display:flex;width:100%}
+.sc-where,.sc-filter,.sc-more,.sc-railfoot,.sc-railcaption{display:none}
+.sc-world[data-focus=rail] .sc-rail{display:flex;width:100%;gap:1px;padding-top:9px}
+.sc-rail .sc-nav{padding-block:4px}
+.sc-rail .sc-tree{padding-block:2.5px}
 .sc-world[data-focus=rail] .sc-page{display:none}
 .sc-scroll{padding:12px 12px 16px}
 .sc-os{right:8px;bottom:8px;width:calc(100% - 16px);height:min(300px,calc(100% - 16px))}
@@ -249,5 +296,9 @@ export const SCENE_CSS = `
 .sc-lanes .sc-card .sc-muted{padding:0 4px;font-size:11px;line-height:1.3}
 .sc-elbow{inset:60px 25% calc(50% - 50px)}
 .sc-welcome{grid-template-columns:1fr}
+.sc-path{gap:6px;padding:9px 13px 11px}
+.sc-path>.sc-strong{font-size:15px}
+.sc-path .sc-btn{padding:6px 11px}
+.sc-path>small{display:none}
 }
 `;

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { ArrowLeftRight } from "lucide-react";
 import { app, fill, type AppText } from "./scenes/app-labels";
-import { Btn, ChevronDown, Dialog, Field, Msg, OsWindow, Pick } from "./scenes/kit";
+import { Btn, ChevronDown, Dialog, Field, FileList, Msg, OsWindow, Pick } from "./scenes/kit";
 import { ChangesPage, HistoryPage, HOME, PROJECT, type Change, type HistoryFile, type Version } from "./scenes/screens";
 import { defineScene, type TutorialDefinition } from "./types";
 
@@ -154,10 +154,7 @@ const bringBack = defineScene<{ picked?: number; dialog: boolean; done: boolean 
         <Dialog title={fill(app.bringBackTitle, "V2", "Main")} wide actions={<><Btn>{app.cancel}</Btn><Btn t="confirm" primary>{app.bringBackConfirm}</Btn></>}>
           <b>3 files {app.bringBackChange}</b>
           <span className="sc-help">{fill(app.bringBackText, "Main", "V2")}</span>
-          <div className="sc-col" data-t="files" style={{ position: "relative", gap: 3 }}>
-            <b>{app.bringBackReplaced} (3)</b>
-            {[LAMP, PARTS, SHADE].map((name) => <span key={name}>{name}</span>)}
-          </div>
+          <FileList t="files" title={<>{app.bringBackReplaced} (3)</>} names={[LAMP, PARTS, SHADE]} />
           <Field t="why" label={app.whyOptional} value="" hint={app.bringBackWhyHint} />
         </Dialog>
       ) : null}
@@ -218,10 +215,7 @@ const discardChanges = defineScene<{ dialog: boolean; done: boolean }>({
           <b>2 changes {app.discardCount}</b>
           <span className="sc-help">{app.discardText}</span>
           <span data-t="kept" style={{ position: "relative" }}>{fill(app.discardCopy, KEPT)}</span>
-          <div className="sc-col" data-t="files" style={{ position: "relative", gap: 3 }}>
-            <b>{app.discardPutBack} (2)</b>
-            {EDITS.map(({ name }) => <span key={name}>{name}</span>)}
-          </div>
+          <FileList t="files" title={<>{app.discardPutBack} (2)</>} names={EDITS.map(({ name }) => name)} />
         </Dialog>
       ) : null}
     />
@@ -258,7 +252,7 @@ const exportCopy = defineScene<{ dialog: boolean; picker: boolean; on: boolean; 
             <span>{app.exportFolder} <b>{EXPORTED}/</b></span>
             <span>{app.exportSaveIn} <b>{s.chosen ? TARGET : app.exportNoFolder}</b></span>
             <span className="sc-row"><Btn t="choose">{s.chosen ? app.exportChange : app.exportChoose}</Btn></span>
-            {s.done ? <Msg t="ready">{fill(app.exportReady, TARGET, EXPORTED)} 4 saved files and _CADTREE_REVIEW.txt.</Msg> : null}
+            {s.done ? <Msg t="ready" inside>{fill(app.exportReady, TARGET, EXPORTED)} 4 saved files and _CADTREE_REVIEW.txt.</Msg> : null}
           </Dialog>
         ) : null}
       />

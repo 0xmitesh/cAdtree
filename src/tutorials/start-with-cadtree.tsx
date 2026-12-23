@@ -1,3 +1,4 @@
+import { ArrowRight, FolderOpen, House, Plus } from "lucide-react";
 import { BROWSER_SUPPORT } from "../utils/folder-access";
 import { app, fill } from "./scenes/app-labels";
 import { AppWindow, Btn, Copy, Dialog, EmptyPanel, Field, Msg, OsWindow, type OsFile } from "./scenes/kit";
@@ -8,15 +9,18 @@ function Welcome({ dialog }: { dialog?: React.ReactNode }) {
   return (
     <AppWindow view="workspaces" dialog={dialog}>
       <div className="sc-welcome">
-        <div className="sc-panel sc-pad">
-          <span className="sc-strong sc-big">{app.welcomeHome}</span>
+        <div className="sc-panel sc-path">
+          <span className="sc-row"><i><House size={16} /></i><small>{app.openCaption}</small></span>
+          <span className="sc-strong">{app.welcomeHome}</span>
           <span className="sc-muted">{app.welcomeText}</span>
-          <span><Btn t="open-home" primary>{app.openHome}</Btn></span>
+          <Btn t="open-home" primary after={FolderOpen}>{app.openHome}</Btn>
         </div>
-        <div className="sc-panel sc-pad sc-dark">
-          <span className="sc-strong sc-big">{app.startTitle}</span>
+        <div className="sc-panel sc-path sc-dark">
+          <span className="sc-row"><i><Plus size={16} /></i><small>{app.startCaption}</small></span>
+          <span className="sc-strong">{app.startTitle}</span>
           <span>{app.startText}</span>
-          <span><Btn t="start-home">{app.startHome}</Btn></span>
+          <Btn t="start-home" after={ArrowRight}>{app.startHome}</Btn>
+          <small>{app.startHint}</small>
         </div>
       </div>
     </AppWindow>
@@ -28,7 +32,7 @@ function SetupDialog({ address, on }: { address: string; on?: boolean }) {
     <Dialog wide title={app.setupTitle} actions={<><Btn>{app.cancel}</Btn><Btn t="complete" primary off={!address}>{app.completeSetup}</Btn></>}>
       <span data-t="selected" style={{ position: "relative", alignSelf: "flex-start" }}>{app.selectedFolder} <b>{HOME}</b></span>
       <Field t="address" label={app.homeAddress} value={address} help={app.homeAddressHelp} on={on} />
-      <span className="sc-btn-row"><Btn t="how-to" link>{app.addressHowTo}</Btn></span>
+      <span className="sc-btn-row"><Btn t="how-to" link fold="shut">{app.addressHowTo}</Btn></span>
     </Dialog>
   );
 }
@@ -102,7 +106,7 @@ const createWorkspace = defineScene<{ at: "home" | "dialog" | "workspace"; name:
 });
 
 const projectMessage = (
-  <Msg action={<Btn t="copy-main" link icon={Copy}>{app.copyMainPath}</Btn>}>
+  <Msg info action={<Btn t="copy-main" link icon={Copy}>{app.copyMainPath}</Btn>}>
     {fill(app.projectCreated, PROJECT, WORKSPACE, `projects/${PROJECT}/working/main`)}
   </Msg>
 );

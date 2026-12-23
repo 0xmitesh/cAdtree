@@ -8,7 +8,7 @@ const ADDED = FILES.map((name): Change => ({ name, kind: "Added" }));
 const OLD_WORKSPACE = "Client Work";
 
 const importedMessage = (
-  <Msg action={<Btn t="copy-main" link icon={Copy}>{app.copyMainPath}</Btn>}>
+  <Msg info action={<Btn t="copy-main" link icon={Copy}>{app.copyMainPath}</Btn>}>
     {fill(app.importedProject, WORKSPACE, `projects/${PROJECT}/working/main`)} The original "{PROJECT}" {app.importedOriginal}
   </Msg>
 );
@@ -38,7 +38,6 @@ const importFolder = defineScene<{ dialog: boolean; picking: boolean; picked: bo
             </div>
           </Dialog>
         ) : null}>
-          <span className="sc-strong">{app.workspaceProjects}</span>
           <div className="sc-panel sc-empty"><div className="sc-strong">{app.firstProject}</div><div className="sc-muted">{app.firstProjectText}</div></div>
         </WorkspacePage>
         {s.picking ? (
@@ -122,7 +121,6 @@ const importWorkspace = defineScene<{ menu: boolean; dialog: boolean; picking: b
   view: (s) => s.imported
     ? (
       <WorkspacePage name={OLD_WORKSPACE} beside={[WORKSPACE]} message={<Msg>{app.importedWorkspace} {HOME}/{OLD_WORKSPACE}/. {app.importedWorkspaceOriginal}</Msg>}>
-        <span className="sc-strong">{app.workspaceProjects}</span>
         <div className="sc-col" style={{ position: "relative", gap: 8 }} data-t="projects">
           <ListRow name="Garden Bench" text={app.ready} action={app.openProject} />
           <ListRow name="Wall Shelf" text={app.ready} action={app.openProject} />

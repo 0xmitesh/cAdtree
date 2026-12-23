@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import {
-  BookOpen, Check, ChevronDown, ChevronRight, Copy, Folder, FolderOpen, GitBranch, History, House, Plus, ScanLine, Settings,
+  BookOpen, Check, ChevronDown, ChevronsDownUp, CircleAlert, Copy, File, Folder, FolderOpen, GitBranch, GraduationCap,
+  HardDrive, History, House, Plus, ScanLine, Settings, X,
   type LucideIcon,
 } from "lucide-react";
 import { app, type AppText } from "./app-labels";
@@ -39,25 +40,31 @@ export function AppWindow({ view, tree = [], project, changed, dialog, children 
       <div className="sc-tabs"><span className="sc-tab" data-t="tab"><Mark size={11} />cAdtree</span></div>
       <div className="sc-body">
         <div className="sc-rail" data-pane="rail">
-          <span className="sc-brand"><Mark size={18} /><span>cAdtree<i>.</i></span></span>
-          <span className={`sc-nav${view === "workspaces" ? " on" : ""}`} data-t="nav-workspaces"><FolderOpen size={13} />{app.navWorkspaces}</span>
-          {tree.length ? <span className="sc-raillabel">{app.explorer}</span> : null}
-          {tree.map((row, index) => (
-            <span key={row.name} className={`sc-nav${row.on ? " on" : ""}`} style={{ paddingLeft: 8 + (row.depth ?? treeDepth(tree, index)) * 9 }} data-t={row.t ?? `tree-${row.name}`}>
-              {row.kind === "home" ? <House size={12} /> : row.kind === "case" ? <GitBranch size={12} /> : <Folder size={12} />}
-              <span className="sc-clip">{row.name}</span>
-            </span>
-          ))}
+          <span className="sc-brand"><Mark size={20} /><span>cAdtree<i>.</i></span></span>
+          <span className="sc-railcaption">{app.railCaption}</span>
+          <span className={`sc-nav${view === "workspaces" ? " on" : ""}`} data-t="nav-workspaces"><FolderOpen size={14} />{app.navWorkspaces}</span>
+          {tree.length ? <span className="sc-raillabel">{app.explorer}<ChevronsDownUp size={11} /></span> : null}
+          {tree.map((row, index) => <TreeLine key={row.name} row={row} {...treePlace(tree, index)} />)}
           {project ? <>
-            <span className="sc-raillabel">{app.railProject}</span>
+            <span className="sc-raillabel project">{app.railProject}</span>
             {NAV.map(([id, label, Icon]) => (
               <span key={id} className={`sc-nav${view === id ? " on" : ""}`} data-t={`nav-${id}`}>
-                <Icon size={13} />{label}{id === "changes" && changed ? <span className="sc-dot" /> : null}
+                <Icon size={14} />{label}{id === "changes" && changed ? <span className="sc-dot" /> : null}
               </span>
             ))}
           </> : null}
+          <div className="sc-railfoot">
+            <i />
+            <span className="sc-nav"><GraduationCap size={14} />{app.railLearn}</span>
+            <span className="sc-local"><HardDrive size={13} /><span className="sc-col"><b>{app.railLocal}</b><span>{app.railLocalText}</span></span></span>
+          </div>
         </div>
-        <div className="sc-page" data-scroll><div className="sc-scroll">{children}</div></div>
+        <div className="sc-page" data-scroll>
+          <div className="sc-scroll">
+            {view === "workspaces" ? null : <span className="sc-where"><i />{app.localWorkspace}</span>}
+            {children}
+          </div>
+        </div>
         {dialog}
       </div>
     </div>
@@ -66,14 +73,36 @@ export function AppWindow({ view, tree = [], project, changed, dialog, children 
 
 /** Home, workspace and project rows step in one level each; all cases share the last level. */
 function treeDepth(tree: TreeRow[], index: number) {
-  return tree.slice(0, index).filter((row) => row.kind !== "case").length;
+  return tree[index]?.depth ?? tree.slice(0, index).filter((row) => row.kind !== "case").length;
 }
 
-export function Btn({ t, primary, link, off, wide, icon: Icon, children }: Target & {
-  primary?: boolean; link?: boolean; off?: boolean; wide?: boolean; icon?: LucideIcon; children: AppText;
+/** The level of a row and how many rows stand one level below it. */
+function treePlace(tree: TreeRow[], index: number) {
+  const depth = treeDepth(tree, index);
+  let inside = 0;
+  for (let next = index + 1; next < tree.length && treeDepth(tree, next) > depth; next += 1) if (treeDepth(tree, next) === depth + 1) inside += 1;
+  return { depth, inside };
+}
+
+function TreeLine({ row, depth, inside }: { row: TreeRow; depth: number; inside: number }) {
+  const Icon = row.kind === "home" ? House : row.kind === "case" ? GitBranch : inside || row.on ? FolderOpen : Folder;
+  return (
+    <span className={`sc-nav sc-tree${row.on ? " on" : ""}`} style={{ paddingLeft: 6 + depth * 11 }} data-t={row.t ?? `tree-${row.name}`}>
+      {Array.from({ length: depth }, (_, level) => <i key={level} style={{ left: 11 + level * 11 }} />)}
+      {inside ? <ChevronDown size={10} /> : <span className="gap" />}
+      <Icon size={12} /><span className="sc-clip sc-grow">{row.name}</span>
+      {inside && row.kind !== "home" ? <small>{inside}</small> : null}
+    </span>
+  );
+}
+
+export function Btn({ t, primary, link, off, wide, fold, icon: Icon, after: After, children }: Target & {
+  primary?: boolean; link?: boolean; off?: boolean; wide?: boolean; icon?: LucideIcon; /** An icon behind the text. */ after?: LucideIcon; children: AppText;
+  /** The button opens more below it: show the small triangle for shut or open. */
+  fold?: "shut" | "open";
 }) {
   const look = [primary && "primary", link && "link", off && "off", wide && "wide"].filter(Boolean).join(" ");
-  return <span className={`sc-btn ${look}`} data-t={t}>{Icon ? <Icon size={13} /> : null}{children}</span>;
+  return <span className={`sc-btn ${look}`} data-t={t}>{fold ? <i className={`sc-fold ${fold}`} /> : null}{Icon ? <Icon size={13} /> : null}{children}{After ? <After size={14} /> : null}</span>;
 }
 
 export function PageHead({ t, eyebrow, title, sub, actions }: Target & {
@@ -96,24 +125,33 @@ export function ProjectLine({ project, name = "Main" }: { project: string; name?
   return <div className="sc-context"><b>{project}</b><span data-t="case-line" style={{ position: "relative" }}>{app.caseLabel} <b>{name}</b></span></div>;
 }
 
-export function Msg({ t = "message", children, action }: Target & { children: ReactNode; action?: ReactNode }) {
-  return <div className="sc-msg" data-t={t}><Check size={13} /><span className="sc-grow">{children} {action}</span></div>;
+/** The bar with the result of the last action. `info` is the look of a message with something left to do. */
+export function Msg({ t = "message", info, inside, children, action }: Target & {
+  info?: boolean; /** The message stands in a dialog, where it has no close mark. */ inside?: boolean; children: ReactNode; action?: ReactNode;
+}) {
+  const Icon = info ? CircleAlert : Check;
+  return <div className={`sc-msg${info ? " info" : ""}`} data-t={t}><Icon size={14} /><span className="sc-grow">{children} {action}</span>{inside ? null : <X size={13} />}</div>;
 }
 
 export function Banner({ t, title, children }: Target & { title: AppText; children: ReactNode }) {
-  return <div className="sc-banner" data-t={t}><Check size={14} /><span className="sc-col"><span className="sc-strong">{title}</span><span className="sc-muted">{children}</span></span></div>;
+  return <div className="sc-banner" data-t={t}><i><Check size={12} /></i><span className="sc-col"><span className="sc-strong sc-big">{title}</span><span className="sc-muted">{children}</span></span></div>;
+}
+
+/** A plain list of files with a heading, as the dialogs show it. */
+export function FileList({ t, title, names }: Target & { title: ReactNode; names: string[] }) {
+  return <div className="sc-col sc-list" data-t={t}><b>{title}</b>{names.map((name) => <span key={name}>{name}</span>)}</div>;
 }
 
 export function EmptyPanel({ title, children }: { title: AppText; children: AppText }) {
   return <div className="sc-panel sc-empty"><div className="sc-strong">{title}</div><div className="sc-muted">{children}</div></div>;
 }
 
-export function Field({ t, label, value, hint, help, on }: Target & {
-  label: AppText; value: string; hint?: AppText; help?: AppText; on?: boolean;
+export function Field({ t, label, value, hint, help, on, required }: Target & {
+  label: AppText; value: string; hint?: AppText; help?: AppText; on?: boolean; required?: boolean;
 }) {
   return (
     <div className="sc-field">
-      {label}
+      <span>{label}{required ? <span className="sc-required"> *</span> : null}</span>
       <span className={`sc-input${on ? " on" : ""}`} data-t={t}>{value || (hint && !on ? <span className="ph">{hint}</span> : null)}</span>
       {help ? <span className="sc-help">{help}</span> : null}
     </div>
@@ -124,7 +162,7 @@ export function Dialog({ title, children, actions, wide }: { title: AppText; chi
   return (
     <div className="sc-veil">
       <div className="sc-dialog" style={wide ? { width: "min(470px,100%)" } : undefined}>
-        <span className="sc-dialoghead">{title}</span>
+        <span className="sc-dialoghead">{title}<X size={15} /></span>
         <div className="sc-dialogbody" data-scroll><div className="sc-scroll">{children}</div></div>
         <div className="sc-dialogfoot">{actions}</div>
       </div>
@@ -142,6 +180,12 @@ export function ListRow({ t, name, text, action }: Target & { name: string; text
   return <div className="sc-panel sc-listrow" data-t={t}><span className="sc-col sc-grow"><span className="sc-strong">{name}</span><span className="sc-muted">{text}</span></span><Btn>{action}</Btn></div>;
 }
 
+/** A file as the app lists it: a plain sheet, whatever the file is. */
+export function AppFile() {
+  return <File className="sc-appfile" size={15} />;
+}
+
+/** A file as Windows shows it. */
 export function Doc({ name }: { name: string }) {
   return <span className="sc-doc">{name.split(".").pop()!.slice(0, 4).toUpperCase()}</span>;
 }
@@ -227,4 +271,4 @@ export function VersionCard({ t, name, look, text, tone }: Target & { name: stri
   );
 }
 
-export { ChevronDown, ChevronRight, Copy, Folder, FolderOpen, GitBranch, Plus };
+export { ChevronDown, Copy, Folder, FolderOpen, GitBranch, Plus };

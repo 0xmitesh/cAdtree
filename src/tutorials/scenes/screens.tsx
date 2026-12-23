@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { app, fill, type AppText } from "./app-labels";
-import { ArrowLeftRight, Download } from "lucide-react";
-import { AppWindow, Banner, Btn, ChevronDown, ChevronRight, Copy, Dialog, Doc, Field, FolderOpen, GitBranch, PageHead, Plus, ProjectLine, type TreeRow } from "./kit";
+import { ArrowLeftRight, Download, Save, StickyNote } from "lucide-react";
+import { AppFile, AppWindow, Banner, Btn, Copy, Dialog, Field, FolderOpen, GitBranch, PageHead, Plus, ProjectLine, type TreeRow } from "./kit";
 
 /** Whole cAdtree screens that several tutorials share. The names are made up. */
 export const HOME = "Cadtree";
@@ -30,11 +30,12 @@ export function MyWorkspaces({ dialog, menu, beside, children }: {
 }) {
   return (
     <AppWindow view="workspaces" tree={tree("home", undefined, undefined, undefined, beside)} dialog={dialog}>
-      <PageHead t="page" eyebrow={app.homeEyebrow} title={app.myWorkspaces} sub={HOME} actions={<>
+      <PageHead t="page" eyebrow={app.homeEyebrow} title={app.myWorkspaces} sub={<span className="sc-row">{HOME}<Btn link icon={Copy}>{app.copyHomePath}</Btn></span>} actions={<>
         <Btn t="create-workspace" primary icon={Plus}>{app.createWorkspace}</Btn>
-        <Btn>{app.switchHome}</Btn>
-        <span className="sc-hasmenu"><Btn t="home-options" link>{app.homeOptions}</Btn>{menu ? <span className="sc-appmenu"><Btn t="import-workspace" link>{app.importWorkspace}</Btn></span> : null}</span>
+        <Btn icon={ArrowLeftRight}>{app.switchHome}</Btn>
+        <span className="sc-hasmenu"><Btn t="home-options" link fold={menu ? "open" : "shut"}>{app.homeOptions}</Btn>{menu ? <span className="sc-appmenu"><Btn t="import-workspace" link>{app.importWorkspace}</Btn></span> : null}</span>
       </>} />
+      <span>{beside?.length ?? 0} workspace{beside?.length === 1 ? "" : "s"}</span>
       {children}
     </AppWindow>
   );
@@ -50,10 +51,15 @@ export function WorkspacePage({ message, dialog, name = WORKSPACE, beside, child
         <Btn t="create-project" primary icon={Plus}>{app.createProject}</Btn>
         <Btn t="import-project" icon={FolderOpen}>{app.importProject}</Btn>
       </>} />
+      <span className="sc-strong">{app.workspaceProjects}</span>
       {children}
+      <span className="sc-help sc-center">{app.workspaceNote}</span>
     </AppWindow>
   );
 }
+
+/** A made-up size that stays the same for the same file. */
+const sizeOf = (name: string) => `${16 + [...name].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % 70}.0 KB`;
 
 export interface Change { name: string; kind: "Added" | "Modified" | "Deleted" }
 
@@ -72,7 +78,7 @@ export function ChangesPage({ message, dialog, cases, name = "Main", since, chan
       {message}
       <ProjectLine project={PROJECT} name={name} />
       <PageHead t="page" title={app.changes} sub={app.changesText} actions={<Btn t="copy-working" icon={Copy}>{app.copyWorkingPath}</Btn>} />
-      <span className="sc-muted" data-t="since"><b>{name}</b> {since ? `${app.since} ${since}` : app.firstVersion}</span>
+      <div className="sc-strip" data-t="since"><span><b>{name}</b> {since ? `${app.since} ${since}` : app.firstVersion}</span><span>{app.checked} Dec 23, 2026, 10:42 AM {app.upToDate}</span></div>
       {changes.length ? null : since
         ? <Banner t="clean" title={fill(app.noChanges, since)}>{app.noChangesText}</Banner>
         : <Banner t="clean" title={app.readyFirst}>{fill(app.readyFirstText, `${name}'s working folder`)}</Banner>}
@@ -88,26 +94,27 @@ export function ChangesPage({ message, dialog, cases, name = "Main", since, chan
           {extra}
           {changes.map((change) => (
             <div className="sc-file" key={change.name} data-t={`file-${change.name}`}>
-              <Doc name={change.name} />
-              <span className="sc-col sc-grow"><span className="sc-clip">{change.name}</span><span><span className={`sc-badge ${change.kind}`}>{change.kind}</span></span></span>
-              <Btn t={`note-${change.name}`} link>{app.addNote}</Btn>
+              <AppFile />
+              <span className="sc-col sc-grow"><span className="sc-clip">{change.name}</span><span><span className={`sc-badge ${change.kind}`}>{change.kind}</span> <span className="sc-help">{sizeOf(change.name)}</span></span></span>
+              <b className="sc-more">&#183;&#183;&#183;</b>
+              <Btn t={`note-${change.name}`} link icon={StickyNote}>{app.addNote}</Btn>
             </div>
           ))}
           {since && unchanged ? <div className="sc-pad" data-t="unchanged"><Btn link>{`Show ${unchanged} ${app.unchangedFile}${unchanged === 1 ? "" : "s"}` as AppText}</Btn></div> : null}
         </div>
         <div className="sc-panel sc-save">
-          <div className="sc-panelhead">{app.saveVersion}</div>
+          <div className="sc-panelhead">{app.saveVersion}<Save size={14} /></div>
           <div className="sc-pad">
             <span className="sc-help">{app.saveVersionText}</span>
-            <Field t="summary" label={app.whatChanged} value={summary} hint={app.whatChangedHint} on={summaryOn} />
-            <span className="sc-links"><Btn t="more-detail" link>{app.moreDetail}</Btn><Btn t="attach" link>{app.attachReferences}</Btn></span>
+            <Field t="summary" label={app.whatChanged} value={summary} hint={app.whatChangedHint} on={summaryOn} required />
+            <span className="sc-links"><Btn t="more-detail" link fold="shut">{app.moreDetail}</Btn><Btn t="attach" link>{app.attachReferences}</Btn></span>
             {note ? <div className="sc-note">
               <span className="sc-strong">{app.noteAppliesTo}</span>
               <span className="sc-clip">{note.file}</span>
               <Field t="note" label={app.noteLink} value={note.text} on={note.on} />
             </div> : null}
-            <span className="sc-help">{app.saveClose}</span>
-            <Btn t="save" primary wide off={!changes.length || !summary}>{app.saveVersion}</Btn>
+            <span className="sc-help sc-rule">{app.saveClose}</span>
+            <Btn t="save" primary wide icon={Save} off={!changes.length || !summary}>{app.saveVersion}</Btn>
           </div>
         </div>
       </div>
@@ -197,8 +204,8 @@ export function HistoryPage({ message, dialog, cases = ["Main"], name = "Main", 
     <AppWindow view="history" tree={tree("project", cases, name)} project changed={changed} dialog={dialog}>
       {message}
       <ProjectLine project={PROJECT} name={name} />
-      <PageHead t="page" title={app.navHistory} sub={app.historyText} actions={<span className="sc-switch"><b>{app.graph}</b><span>{app.list}</span></span>} />
-      {cases.length > 1 ? <span className="sc-links"><Btn t="design-cases" link icon={casesOpen ? ChevronDown : ChevronRight}>{app.designCases}</Btn></span> : null}
+      <PageHead t="page" title={app.navHistory} sub={<>{app.historyText}<span className="sc-row sc-filter">File <span className="sc-input"><span className="ph">{app.allFiles}</span></span></span></>} actions={<span className="sc-switch"><b>{app.graph}</b><span>{app.list}</span></span>} />
+      {cases.length > 1 ? <span className="sc-links"><Btn t="design-cases" link fold={casesOpen ? "open" : "shut"}>{app.designCases}</Btn></span> : null}
       {casesOpen ? (
         <div className="sc-panel" data-t="cases">
           <div className="sc-pad"><span className="sc-help">{app.casesText}</span>
@@ -216,6 +223,7 @@ export function HistoryPage({ message, dialog, cases = ["Main"], name = "Main", 
         <div className="sc-split">
           <div className="sc-panel sc-grow" data-t="graph">
             <div className="sc-panelhead"><span>{versions.length} version{versions.length === 1 ? "" : "s"} <span className="sc-muted">{app.projectStates}</span></span></div>
+            <div className="sc-lanekeys">{cases.map((item, lane) => <span key={item} style={{ color: LANES[lane % LANES.length] }}><GitBranch size={11} />{item}{item === name ? " •" : ""}</span>)}</div>
             <Graph versions={versions} cases={cases} selected={selected} />
           </div>
           {version ? (
@@ -233,8 +241,8 @@ export function HistoryPage({ message, dialog, cases = ["Main"], name = "Main", 
                   <span className="sc-help">{version.parent ? <>{app.comparedWith} V{version.parent} {fill(app.comparedCounts, count("Added"), count("Modified"), count("Deleted"))}</> : app.baselineText}</span>
                   {files.map((file) => (
                     <div className="sc-col" key={file.name} data-t={`version-${file.name}`} style={{ position: "relative", gap: 3 }}>
-                      <span className="sc-row"><Doc name={file.name} />{file.name}</span>
-                      <span className="sc-row"><span className={`sc-badge ${file.kind}`}>{version.parent ? file.kind : app.baseline}</span>{file.note ? <Btn link>{app.noteLink}</Btn> : null}{latest && mine ? null : <Btn t={`get-${file.name}`} link>{app.getVersion}</Btn>}</span>
+                      <span className="sc-row"><AppFile />{file.name}</span>
+                      <span className="sc-row sc-under"><span className={`sc-badge ${file.kind}`}>{version.parent ? file.kind : app.baseline}</span><span className="sc-help">{sizeOf(file.name)}</span>{file.note ? <Btn link>{app.noteLink}</Btn> : null}{latest && mine ? null : <Btn t={`get-${file.name}`} link>{app.getVersion}</Btn>}</span>
                     </div>
                   ))}
                 </div>
@@ -281,6 +289,7 @@ export function ReferencesPage({ message, adding, references }: {
           </div>
         </div>
       ) : null}
+      <Field label={app.searchReferences} value="" hint={app.searchReferencesHint} />
       <span className="sc-muted">{references.length} reference file{references.length === 1 ? "" : "s"}</span>
       {references.length ? references.map((reference) => (
         <div className="sc-panel sc-pad" key={reference.name} data-t={`reference-${reference.name}`}>
