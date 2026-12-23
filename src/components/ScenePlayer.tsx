@@ -179,6 +179,11 @@ export function ScenePlayer({ scene }: { scene: AnyScene }) {
     });
   }, [beat, moving]);
   useLayoutEffect(place, [place, shown]);
+  const opening = moving && index === 0;
+  // The outline waits until the page has scrolled and new parts have arrived, so it never sits beside its target.
+  useLayoutEffect(() => {
+    if (!still && (index > 0 || opening)) ring.current?.animate?.([{ opacity: 0, offset: 0 }, { opacity: 0, offset: 0.7 }], 800);
+  }, [still, index, beat, opening]);
   // The drawing leans towards the pointer while it travels, then stands flat again.
   // It never zooms in: every window stays whole and every word can be read.
   useEffect(() => {

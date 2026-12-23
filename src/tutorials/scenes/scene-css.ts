@@ -131,7 +131,6 @@ export const SCENE_CSS = `
 .sc-ring{position:absolute;z-index:5;left:0;top:0;border:2px solid #e2751d;border-radius:8px;box-shadow:0 0 0 4px #e2751d2e;pointer-events:none}
 .sc-pointer{position:absolute;z-index:6;left:0;top:0;pointer-events:none;filter:drop-shadow(0 2px 2px #0005)}
 .sc-playing .sc-pointer{transition:transform .7s cubic-bezier(.35,.05,.2,1),opacity .2s}
-.sc-playing .sc-ring{transition:opacity .25s}
 .sc-ripple{position:absolute;left:-15px;top:-15px;width:34px;height:34px;border:3px solid #e2751d;border-radius:50%;opacity:0}
 .sc-act .sc-ripple{animation:sc-ripple .4s ease-out both}
 .sc-act.right .sc-ripple{border-style:dashed}
