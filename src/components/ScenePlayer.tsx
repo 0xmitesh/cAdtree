@@ -190,7 +190,7 @@ export function ScenePlayer({ scene, onEnd, children }: {
       ? [readingTime(beat) + (index ? 0 : TITLE_TIME), still || !acts(beat) ? advance : () => setPhase("act")] as const
       : typed < text.length
         ? [48, () => setTyped(typed + 1)] as const
-        : [420, advance] as const;
+        : [520, advance] as const;
     const timer = setTimeout(next, delay);
     return () => clearTimeout(timer);
   }, [playing, still, beat, index, last, phase, typed, ended, onEnd, goTo]);

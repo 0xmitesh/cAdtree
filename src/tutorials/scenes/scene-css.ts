@@ -176,10 +176,10 @@ export const SCENE_CSS = `
 .sc-ring{position:absolute;z-index:5;left:0;top:0;border:2px solid #e2751d;border-radius:8px;box-shadow:0 0 0 4px #e2751d2e;pointer-events:none}
 .sc-pointer{position:absolute;z-index:6;left:0;top:0;pointer-events:none;filter:drop-shadow(0 2px 2px #0005)}
 .sc-playing .sc-pointer{transition:transform .7s cubic-bezier(.35,.05,.2,1),opacity .2s}
-.sc-ripple{position:absolute;left:-15px;top:-15px;width:34px;height:34px;border:3px solid #e2751d;border-radius:50%;opacity:0}
-.sc-act .sc-ripple{animation:sc-ripple .4s ease-out both}
+.sc-ripple{position:absolute;left:-20px;top:-20px;width:44px;height:44px;border:3px solid #e2751d;border-radius:50%;background:#e2751d55;box-shadow:0 0 0 2px #fff,inset 0 0 0 1.5px #fff;opacity:0}
+.sc-act .sc-ripple{animation:sc-ripple .5s ease-out both}
 .sc-act.right .sc-ripple{border-style:dashed}
-@keyframes sc-ripple{from{transform:scale(.25);opacity:1}to{transform:scale(1.15);opacity:0}}
+@keyframes sc-ripple{from{transform:scale(.2);opacity:1}60%{transform:scale(.95);opacity:1}to{transform:scale(1.05);opacity:0}}
 .sc-act .sc-cursor{animation:sc-press .3s ease both}
 @keyframes sc-press{40%{transform:scale(.82)}}
 .sc-keys{position:absolute;left:20px;top:22px;padding:3px 8px;border:1px solid #1d2b2f;border-bottom-width:3px;border-radius:6px;background:#fff;color:#1d2b2f;font-size:11.5px;font-weight:700;white-space:nowrap}
