@@ -8,7 +8,12 @@
  *   and `_RESTORE cAdtree.html`
  * - Excludes `vault/staging/`, `vault/cache/`, `vault/quarantine/`, `working/`, `Discarded/`,
  *   and untracked OS clutter / temporary files.
- * - Refuses backup when a ready project has unsaved changes (tells the user to save a version first).
+ * - Leaves out a project with unsaved changes, and anything not ready, and backs up the rest.
+ *   What was left out is returned and recorded on Drive (`.cadtree-backup-status.json`), so a
+ *   partial backup is never presented as complete, and restoring from it says what it may miss.
+ *   An earlier copy of a left-out project stays on Drive untouched. Refuses only when unsaved
+ *   changes leave no project at all to back up.
+ * - Leaves out the copies kept by a finished Bring back or Copy files that only repeat saved bytes.
  * - Never overwrites a revision record or immutable vault file whose checksum differs on Drive.
  * - Restores only into a new empty local folder, respects path-budget limits, downloads into staging,
  *   verifies every object with `verifyStoredObject`, and validates each project with `openExistingVault`.
@@ -70,7 +75,7 @@ import {
   openWorkspace,
   resolveManagedProject,
 } from "../engine/workspace-service";
-import { applicationCaptureBlock } from "../engine/application-records";
+import { applicationCaptureBlock, isFinishedOperation } from "../engine/application-records";
 import { DRIVE_BACKUP_LOCK_HOLDER, withProjectWriterLock } from "../engine/locks";
 import {
   DRIVE_FOLDER_MIME,
@@ -80,6 +85,7 @@ import {
   DriveConflictError,
   verifyDriveItemIntegrity,
 } from "./drive-adapter";
+import { DriveOfflineError, DriveTokenExpiredError } from "./google-drive-auth";
 import { md5Blob } from "./md5";
 
 export const CADTREE_BACKUPS_FOLDER_NAME = "cAdtree Backups";
@@ -97,6 +103,8 @@ export interface BackupProgress {
 export interface UnsavedProjectWarning {
   workspaceName: string;
   projectName: string;
+  /** Project folder path inside the home. */
+  path: string;
   branchName: string;
   reason: string;
   /** The browser's own message, for support. */
@@ -109,6 +117,20 @@ export interface SkippedBackupEntry {
   workspaceName?: string;
   status: string;
   reason: string;
+  /** Folder path inside the home; absent when the workspace folder could not be found. */
+  path?: string;
+  /** Registration file name under `.cadtree-home/workspaces/` (workspaces only). */
+  registration?: string;
+}
+
+/** Something a backup did not copy. Google Drive keeps any earlier copy of it as it was. */
+export interface LeftOutEntry {
+  kind: "workspace" | "project";
+  name: string;
+  workspaceName?: string;
+  reason: string;
+  path?: string;
+  hasEarlierCopy: boolean;
 }
 
 export interface HomeBackupPlan {
@@ -138,6 +160,8 @@ export interface HomeBackupResult {
   skippedBytes: number;
   workspacesBackedUp: number;
   projectsBackedUp: number;
+  /** Empty only when everything in the home is in the backup. */
+  leftOut: LeftOutEntry[];
   completedAt: string;
 }
 
@@ -150,6 +174,10 @@ export interface DriveBackupSummary {
   modifiedTime?: string;
   workspaceCount: number;
   projectCount: number;
+  /** What the last backup left out. */
+  leftOut: LeftOutEntry[];
+  /** The record of what was left out is there but could not be read. */
+  statusUnreadable?: boolean;
 }
 
 export interface HomeRestoreResult {
@@ -158,6 +186,8 @@ export interface HomeRestoreResult {
   projectsRestored: number;
   filesRestored: number;
   bytesRestored: number;
+  leftOut: LeftOutEntry[];
+  statusUnreadable?: boolean;
 }
 
 export class UnsavedChangesBackupError extends Error {
@@ -211,10 +241,11 @@ async function hashLocalFile(
 async function findProjectUnsavedWarnings(
   workspaceName: string,
   projectName: string,
+  path: string,
   project: ManagedProject,
   signal?: AbortSignal,
 ): Promise<UnsavedProjectWarning[]> {
-  const warnings: UnsavedProjectWarning[] = [];
+  const warnings: Omit<UnsavedProjectWarning, "path">[] = [];
   for (const branch of project.vaultState.branches) {
     throwIfAborted(signal);
     const appBlock = applicationCaptureBlock(project.vaultState, branch.branchId);
@@ -261,7 +292,82 @@ async function findProjectUnsavedWarnings(
       });
     }
   }
-  return warnings;
+  return warnings.map((w) => ({ ...w, path }));
+}
+
+type LeftOutPlan = Omit<LeftOutEntry, "hasEarlierCopy"> & { registration?: string };
+
+/** One entry per project, naming every case that stops it. */
+function unsavedLeftOut(warnings: UnsavedProjectWarning[]): LeftOutPlan[] {
+  const byPath = new Map<string, UnsavedProjectWarning[]>();
+  for (const w of warnings) byPath.set(w.path, [...(byPath.get(w.path) ?? []), w]);
+  return [...byPath].map(([path, list]) => ({
+    kind: "project",
+    name: list[0].projectName,
+    workspaceName: list[0].workspaceName,
+    path,
+    reason: list.map((w) => `${w.reason.replace(/\.$/, "")} in ${w.branchName}.`).join(" "),
+  }));
+}
+
+/** Projects the plan can back up now: ready and with nothing unsaved. */
+export function projectsReadyToBackUp(plan: HomeBackupPlan): HomeBackupPlan["projectsToBackup"] {
+  const unsaved = new Set(plan.unsavedProjects.map((u) => u.path));
+  return plan.projectsToBackup.filter(
+    (p) => !unsaved.has(`${p.workspaceDirectory}/${p.containerPath}`),
+  );
+}
+
+/** How a left-out item is named on screen. */
+function leftOutLabel(entry: Pick<LeftOutEntry, "kind" | "name" | "workspaceName">): string {
+  if (entry.kind === "workspace") return `Workspace ${entry.name}`;
+  return entry.workspaceName ? `${entry.workspaceName} / ${entry.name}` : entry.name;
+}
+
+/** What one left-out item means for the copy on Google Drive, in words for the screen. */
+export function leftOutSentence(entry: LeftOutEntry): string {
+  const copy = entry.hasEarlierCopy
+    ? "Google Drive has an earlier backup of it, which may be missing newer versions."
+    : "Google Drive has no complete backup of it.";
+  return `${leftOutLabel(entry)}: ${entry.reason} ${copy}`;
+}
+
+const BACKUP_STATUS_FILE = ".cadtree-backup-status.json";
+
+function isLeftOutEntry(value: unknown): value is LeftOutEntry {
+  const e = value as LeftOutEntry;
+  return (
+    !!e &&
+    typeof e === "object" &&
+    (e.kind === "workspace" || e.kind === "project") &&
+    typeof e.name === "string" &&
+    typeof e.reason === "string" &&
+    typeof e.hasEarlierCopy === "boolean" &&
+    (e.workspaceName === undefined || typeof e.workspaceName === "string") &&
+    (e.path === undefined || typeof e.path === "string")
+  );
+}
+
+/** What the last backup left out. A record that cannot be read is reported, never taken as "nothing". */
+async function readBackupStatus(
+  drive: DriveAdapter,
+  item: DriveItem | undefined,
+  signal?: AbortSignal,
+): Promise<{ leftOut: LeftOutEntry[]; statusUnreadable?: boolean }> {
+  if (!item) return { leftOut: [] };
+  try {
+    const bytes = await downloadVerifiedBytes(drive, item, BACKUP_STATUS_FILE, signal);
+    const raw = JSON.parse(new TextDecoder().decode(bytes)) as {
+      schemaVersion?: unknown;
+      leftOut?: unknown;
+    };
+    if (raw.schemaVersion === 1 && Array.isArray(raw.leftOut) && raw.leftOut.every(isLeftOutEntry))
+      return { leftOut: raw.leftOut };
+  } catch (error) {
+    throwIfAborted(signal);
+    if (error instanceof DriveTokenExpiredError || error instanceof DriveOfflineError) throw error;
+  }
+  return { leftOut: [], statusUnreadable: true };
 }
 
 /**
@@ -301,6 +407,11 @@ export async function inspectHomeForBackup(
         name: entry.name,
         status: entry.status,
         reason: entry.issues.join(" ") || `Workspace is ${entry.status}.`,
+        path: entry.directory,
+        registration:
+          entry.key.endsWith(".json") && !entry.key.startsWith("unregistered:")
+            ? entry.key
+            : undefined,
       });
       continue;
     }
@@ -326,6 +437,7 @@ export async function inspectHomeForBackup(
           workspaceName: entry.name,
           status: projEntry.status,
           reason: projEntry.issues.join(" ") || `Project is ${projEntry.status}.`,
+          path: `${entry.directory}/${projEntry.containerPath}`,
         });
         continue;
       }
@@ -341,6 +453,7 @@ export async function inspectHomeForBackup(
         ...(await findProjectUnsavedWarnings(
           entry.name,
           projEntry.name,
+          `${entry.directory}/${projEntry.containerPath}`,
           project,
           options?.signal,
         )),
@@ -582,17 +695,43 @@ async function collectSingleProjectUploadFiles(
 
   // Immutable vault/ records (excluding objects/ handled above and staging/cache/quarantine)
   const vaultExcludes = new Set([...EXCLUDED_VAULT_SUBDIRS, "objects"]);
+  const records: PlannedUploadFile[] = [];
   await collectDirectoryEntries(
     vaultDir,
     [],
     [...driveProjPrefix, "vault"],
     "immutable",
     2,
-    files,
+    records,
     emptyDirs,
     signal,
     vaultExcludes,
   );
+
+  // A finished Bring back or Copy files still holds its own working copies under
+  // applications/. One whose bytes are a saved object is left out: the object is uploaded above
+  // and nothing reads the copy once the operation is finished. Never-saved bytes may exist only
+  // there, so those are uploaded. Nothing is removed from this computer or from Drive.
+  const finished = new Set(
+    (project.vaultState.applicationOperations ?? [])
+      .filter(isFinishedOperation)
+      .map((op) => `${op.destinationBranchId}/${op.operationId}`),
+  );
+  for (const file of records) {
+    const [top, branchId, operationId, side] = file.segments;
+    if (
+      file.segments.length === 5 &&
+      top === "applications" &&
+      (side === "before" || side === "source") &&
+      finished.has(`${branchId}/${operationId}`)
+    ) {
+      const digest = await hashLocalFile(vaultDir, file.segments, signal);
+      if (referencedObjects.get(digest.sha256) === digest.size) continue;
+      file.verifiedSha256 = digest.sha256;
+      file.verifiedSize = digest.size;
+    }
+    files.push(file);
+  }
 
   return { files, emptyDirs };
 }
@@ -831,7 +970,8 @@ export async function backupHomeToDrive(params: {
   throwIfAborted(signal);
 
   const plan = params.plan ?? (await inspectHomeForBackup(homeRoot, { signal, onProgress }));
-  if (plan.unsavedProjects.length > 0) {
+  const readyProjects = projectsReadyToBackUp(plan);
+  if (plan.unsavedProjects.length > 0 && readyProjects.length === 0) {
     throw new UnsavedChangesBackupError(plan.unsavedProjects);
   }
 
@@ -940,8 +1080,70 @@ export async function backupHomeToDrive(params: {
     }
   };
 
+  const statusItem = filesByPath.get(BACKUP_STATUS_FILE);
+  const previous = await readBackupStatus(drive, statusItem, signal);
+  const withEarlierCopy = ({ registration, ...entry }: LeftOutPlan): LeftOutEntry => ({
+    ...entry,
+    hasEarlierCopy:
+      (!!registration && filesByPath.has(`.cadtree-home/workspaces/${registration}`)) ||
+      (!!entry.path &&
+        filesByPath.has(
+          `${entry.path}/${entry.kind === "project" ? ".cadtree/ready.json" : ".cadtree-workspace.json"}`,
+        )),
+  });
+  const leftOut = [
+    ...unsavedLeftOut(plan.unsavedProjects),
+    ...plan.skippedEntries.map(
+      ({ kind, name, workspaceName, reason, path, registration }): LeftOutPlan => ({
+        kind,
+        name,
+        workspaceName,
+        reason,
+        path,
+        registration,
+      }),
+    ),
+  ].map(withEarlierCopy);
+
+  const writeBackupStatus = async (entries: LeftOutEntry[]) => {
+    const existing = filesByPath.get(BACKUP_STATUS_FILE);
+    if (!existing && entries.length === 0) return;
+    const text = JSON.stringify({
+      schemaVersion: 1,
+      homeId: plan.home.identity.homeId,
+      leftOut: entries,
+    });
+    const blob = new Blob([text]);
+    const sha256 = hashString(text);
+    if (existing?.sha256Checksum === sha256) return;
+    const uploaded = await drive.uploadFile({
+      parentId: homeFolder.id,
+      name: BACKUP_STATUS_FILE,
+      existingFileId: existing?.id,
+      blob,
+      size: blob.size,
+      sha256,
+      mimeType: "application/json",
+      signal,
+    });
+    const expectedMd5 =
+      !uploaded.sha256Checksum && uploaded.md5Checksum !== undefined
+        ? await md5Blob(blob, signal)
+        : undefined;
+    verifyDriveItemIntegrity(uploaded, blob.size, sha256, BACKUP_STATUS_FILE, expectedMd5);
+    filesByPath.set(BACKUP_STATUS_FILE, uploaded);
+  };
+
+  // Recorded before any project upload, so an interrupted run still reads as partial.
+  if (leftOut.length > 0) {
+    const key = (e: LeftOutEntry) => e.path ?? `${e.kind}:${e.name}`;
+    const current = new Set(leftOut.map(key));
+    await writeBackupStatus([...previous.leftOut.filter((e) => !current.has(key(e))), ...leftOut]);
+  }
+
   // Back up each ready project under its project writer lock (M1)
-  for (const proj of plan.projectsToBackup) {
+  let projectsBackedUp = 0;
+  for (const proj of readyProjects) {
     throwIfAborted(signal);
     const wsRoot = plan.home.workspaces.find((w) => w.directory === proj.workspaceDirectory)!
       .workspace!.root;
@@ -949,20 +1151,29 @@ export async function backupHomeToDrive(params: {
     await withProjectWriterLock(proj.project.record.projectId, async () => {
       throwIfAborted(signal);
       const freshProject = await resolveManagedProject(wsRoot, proj.containerPath);
+      const path = `${proj.workspaceDirectory}/${proj.containerPath}`;
       if (!freshProject.ready || freshProject.issues.length > 0) {
-        throw new Error(
-          freshProject.issues.join(" ") ||
-            `Project "${proj.project.record.name}" is no longer ready for backup.`,
+        leftOut.push(
+          withEarlierCopy({
+            kind: "project",
+            name: proj.project.record.name,
+            workspaceName: proj.workspaceName,
+            path,
+            reason: freshProject.issues.join(" ") || "No longer ready for backup.",
+          }),
         );
+        return;
       }
       const freshUnsaved = await findProjectUnsavedWarnings(
         proj.workspaceName,
         freshProject.record.name,
+        path,
         freshProject,
         signal,
       );
       if (freshUnsaved.length > 0) {
-        throw new UnsavedChangesBackupError(freshUnsaved);
+        leftOut.push(...unsavedLeftOut(freshUnsaved).map(withEarlierCopy));
+        return;
       }
 
       const collected = await collectSingleProjectUploadFiles(
@@ -987,8 +1198,10 @@ export async function backupHomeToDrive(params: {
       totalSkippedFiles += resolved.skipped.length;
       totalSkippedBytes += resolved.skippedBytes;
       await uploadBatch(resolved.toUpload, collected.emptyDirs, resolved.uploadBytes);
+      projectsBackedUp++;
     }, { holder: DRIVE_BACKUP_LOCK_HOLDER });
   }
+  await writeBackupStatus(leftOut);
 
   // Back up home & workspace metadata and guides after all projects succeed
   const homeMeta = await collectHomeAndWorkspaceMetadata(plan, signal);
@@ -1003,7 +1216,7 @@ export async function backupHomeToDrive(params: {
     totalFiles: totalQueuedFiles,
     processedBytes: totalUploadedBytes,
     totalBytes: totalQueuedBytes,
-    message: "Backup complete.",
+    message: leftOut.length ? "Partial backup finished." : "Backup complete.",
   });
 
   return {
@@ -1014,7 +1227,8 @@ export async function backupHomeToDrive(params: {
     uploadedBytes: totalUploadedBytes,
     skippedBytes: totalSkippedBytes,
     workspacesBackedUp: plan.workspacesToBackup.length,
-    projectsBackedUp: plan.projectsToBackup.length,
+    projectsBackedUp,
+    leftOut,
     completedAt: new Date().toISOString(),
   };
 }
@@ -1184,7 +1398,14 @@ export async function listDriveHomeBackups(
         }
       }
 
+      const status = await readBackupStatus(
+        drive,
+        inside.find((f) => f.mimeType !== DRIVE_FOLDER_MIME && f.name === BACKUP_STATUS_FILE),
+        options?.signal,
+      );
+
       summaries.push({
+        ...status,
         folderId: folder.id,
         folderName: folder.name,
         homeId: identity.homeId,
@@ -1319,6 +1540,17 @@ export async function restoreHomeFromDrive(params: {
   );
   if (homeIdentity.homeId !== backup.homeId) {
     throw new Error("Backup home identity does not match the selected backup.");
+  }
+
+  // The record of what was left out is about the backup, not part of the home.
+  const status = await readBackupStatus(drive, filesByPath.get(BACKUP_STATUS_FILE), signal);
+  filesByPath.delete(BACKUP_STATUS_FILE);
+  // A left-out project that never finished uploading has nothing to restore.
+  for (const entry of status.leftOut) {
+    if (entry.kind !== "project" || !entry.path) continue;
+    const prefix = `${entry.path}/`;
+    if (filesByPath.has(`${prefix}.cadtree/ready.json`)) continue;
+    for (const p of [...filesByPath.keys()]) if (p.startsWith(prefix)) filesByPath.delete(p);
   }
 
   // Discover workspaces & projects from the Drive tree
@@ -1812,6 +2044,7 @@ export async function restoreHomeFromDrive(params: {
       projectsRestored,
       filesRestored: processedFiles,
       bytesRestored: processedBytes,
+      ...status,
     };
   });
 }

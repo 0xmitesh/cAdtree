@@ -649,3 +649,33 @@ test("Restore asks again about the address when another folder is chosen", () =>
   click("Restore with this address");
   assert.equal(restores, 1);
 });
+
+test("a partial backup never reads as complete, in the result or in the restore list", () => {
+  const leftOut = [
+    { kind: "project", name: "Gripper", workspaceName: "Client", reason: "Has unsaved working changes in Main.", hasEarlierCopy: true },
+  ];
+  const home = { identity: { name: "Cadtree" } } as never;
+  const plan = {
+    unsavedProjects: [{ workspaceName: "Client", projectName: "Gripper", path: "Client/projects/Gripper", branchName: "Main", reason: "Has unsaved working changes." }],
+    skippedEntries: [],
+    workspacesToBackup: [],
+    projectsToBackup: [{ workspaceDirectory: "Client", containerPath: "projects/Bracket" }],
+  } as never;
+  const ui = render(modal({ home, plan }));
+  assert.match(ui.container.textContent!, /1 project will be left out/);
+  assert.equal((ui.getByRole("button", { name: "Back up now" }) as HTMLButtonElement).disabled, false);
+
+  ui.rerender(modal({ home, plan, backupResult: { uploadedFiles: 0, uploadedBytes: 0, skippedFiles: 4, projectsBackedUp: 1, leftOut } as never }));
+  assert.match(ui.container.textContent!, /Partial backup: 1 project backed up, 1 left out\./);
+  assert.match(ui.container.textContent!, /Client \/ Gripper: Has unsaved working changes in Main\. Google Drive has an earlier backup of it, which may be missing newer versions\./);
+  assert.doesNotMatch(ui.container.textContent!, /up to date|Backup complete/);
+
+  ui.rerender(modal({
+    home,
+    activeTab: "restore",
+    selectedBackupId: "b1",
+    backups: [{ folderId: "b1", folderName: "Cadtree", homeName: "Cadtree", workspaceCount: 1, projectCount: 2, leftOut }] as never,
+  }));
+  assert.match(ui.container.textContent!, /partial backup, 1 left out/);
+  assert.match(ui.container.textContent!, /This backup is partial\./);
+});

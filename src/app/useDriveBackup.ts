@@ -12,6 +12,7 @@ import {
   type HomeRestoreResult,
   backupHomeToDrive,
   inspectHomeForBackup,
+  leftOutSentence,
   listDriveHomeBackups,
   restoreHomeFromDrive,
 } from "../backup/drive-backup-service";
@@ -214,6 +215,8 @@ export function useDriveBackup({
     const controller = beginAbortable();
     setBusy(true);
     setError(null);
+    // A re-check describes the home as it is now, not the last run.
+    setBackupResult(null);
     try {
       const next = await inspectHomeForBackup(home.root, {
         signal: controller.signal,
@@ -448,7 +451,16 @@ export function useDriveBackup({
       // Release abort controller before installHome updates `home` cleanly.
       if (abortRef.current === controller) abortRef.current = null;
 
-      let notice: string | undefined;
+      const notes: string[] = [];
+      if (result.leftOut.length > 0) {
+        notes.push(
+          `It came from a partial backup. ${result.leftOut.map(leftOutSentence).join(" ")}`,
+        );
+      } else if (result.statusUnreadable) {
+        notes.push(
+          "cAdtree could not read the record of what the last backup left out, so something may be missing.",
+        );
+      }
       try {
         await rememberFolderAddress(
           result.homeState.identity.homeId,
@@ -462,8 +474,9 @@ export function useDriveBackup({
         };
         await rememberHome(binding);
       } catch {
-        notice =
-          "This browser could not save the restored home in your remembered list. Use \"Open my cAdtree home\" if needed later.";
+        notes.push(
+          "This browser could not save the restored home in your remembered list. Use \"Open my cAdtree home\" if needed later.",
+        );
       }
 
       if (!mountedRef.current) return;
@@ -472,7 +485,7 @@ export function useDriveBackup({
         result.homeState,
         restoreFolder,
         normalizedAddress,
-        notice,
+        notes.join(" ") || undefined,
       );
       if (mountedRef.current) {
         setModalOpen(false);

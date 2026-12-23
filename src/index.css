@@ -3816,9 +3816,13 @@ input::placeholder {
 .drive-summary-card p {
   margin: 2px 0;
 }
+.drive-backup-pane > .notice {
+  margin: 0;
+}
 .drive-backup-list {
   margin: 6px 0 0;
   padding-left: 18px;
+  list-style: disc;
   font-size: 13px;
 }
 .drive-restore-header {

@@ -12,6 +12,14 @@ import { captureRevision, captureUnderLock } from "../engine/revision-service";
 import { openExistingVault } from "../engine/vault-service";
 import { scanBranchChanges } from "../engine/scanner";
 import {
+  buildApplyPreview,
+  buildReplacePlan,
+  prepareApplyPreview,
+  replacePlanHash,
+} from "../engine/apply-preview";
+import { applicationReview, applyAndSave, replaceWorkingFiles } from "../engine/application-service";
+import { getBranchBaseline } from "../engine/branch-state";
+import {
   createManagedBranch,
   createProject,
   importProject,
@@ -1058,4 +1066,182 @@ test("M7: restoreHomeFromDrive rejects vault/staging, vault/cache, vault/quarant
     /unsafe/i,
   );
   assert.deepEqual(await destTraversal.listEntries(), []);
+});
+
+/** A second ready project beside Gripper, with one saved version. */
+async function addSecondProject(ws: Awaited<ReturnType<typeof buildSampleHome>>["ws"]) {
+  const other = await createProject(ws.workspace.root, "Bracket");
+  const mainDir = other.workingFolders["branch-main"]!;
+  await mainDir.writeFileText(["Bracket.SLDPRT"], "bracket-v1");
+  await captureRevision(mainDir, other.vaultDir, {
+    branchId: "branch-main",
+    summary: "Bracket first version",
+    notes,
+  });
+  return { other, mainDir };
+}
+
+async function driveFiles(drive: InMemoryDriveAdapter, folderId: string) {
+  const files = new Map<string, string>();
+  const walk = async (id: string, prefix: string) => {
+    for (const item of await drive.listChildren(id)) {
+      const p = prefix ? `${prefix}/${item.name}` : item.name;
+      if (item.mimeType === "application/vnd.google-apps.folder") await walk(item.id, p);
+      else files.set(p, `${item.id}:${item.sha256Checksum}`);
+    }
+  };
+  await walk(folderId, "");
+  return files;
+}
+
+test("one unsaved project does not stop the others, and the backup and its restore say what is left out", async () => {
+  const { homeRoot, ws, proj } = await buildSampleHome();
+  await addSecondProject(ws);
+  await proj.workingFolders["branch-main"]!.writeFileText(["Parts", "Jaw.SLDPRT"], "unsaved edit!");
+  const drive = new InMemoryDriveAdapter();
+
+  const result = await backupHomeToDrive({ homeRoot, drive });
+  assert.equal(result.projectsBackedUp, 1);
+  assert.deepEqual(
+    result.leftOut.map((e) => [e.workspaceName, e.name, e.reason, e.hasEarlierCopy]),
+    [["Client ABC", "Gripper", "Has unsaved working changes in Main.", false]],
+  );
+  const files = [...(await driveFiles(drive, result.driveFolderId)).keys()];
+  assert.ok(files.some((p) => p.startsWith("Client ABC/projects/Bracket/vault/completed/")));
+  assert.equal(files.some((p) => p.startsWith("Client ABC/projects/Gripper/")), false);
+
+  const [summary] = await listDriveHomeBackups(drive);
+  assert.equal(summary.projectCount, 1);
+  assert.deepEqual(summary.leftOut?.map((e) => e.name), ["Gripper"]);
+
+  const destination = new InMemoryFileSystemAdapter("Restored");
+  const restored = await restoreHomeFromDrive({ drive, backup: summary, destinationRoot: destination });
+  assert.equal(restored.projectsRestored, 1);
+  assert.deepEqual(restored.leftOut.map((e) => e.name), ["Gripper"]);
+  assert.equal(await destination.hasFile([".cadtree-backup-status.json"]), false);
+});
+
+test("a skipped project keeps its earlier copy untouched, and the note clears once it is backed up again", async () => {
+  const { homeRoot, ws, proj } = await buildSampleHome();
+  const { mainDir: bracketDir, other } = await addSecondProject(ws);
+  const drive = new InMemoryDriveAdapter();
+  const first = await backupHomeToDrive({ homeRoot, drive });
+  assert.deepEqual(first.leftOut, []);
+  const gripperBefore = [...(await driveFiles(drive, first.driveFolderId))].filter(([p]) =>
+    p.startsWith("Client ABC/projects/Gripper/"),
+  );
+  assert.equal((await driveFiles(drive, first.driveFolderId)).has(".cadtree-backup-status.json"), false);
+
+  const jawDir = proj.workingFolders["branch-main"]!;
+  await jawDir.writeFileText(["Parts", "Jaw.SLDPRT"], "jaw-v3-unsaved");
+  await bracketDir.writeFileText(["Bracket.SLDPRT"], "bracket-v2");
+  await captureRevision(bracketDir, other.vaultDir, { branchId: "branch-main", summary: "Bracket V2", notes });
+
+  const second = await backupHomeToDrive({ homeRoot, drive });
+  assert.deepEqual(second.leftOut.map((e) => [e.name, e.hasEarlierCopy]), [["Gripper", true]]);
+  const after = await driveFiles(drive, second.driveFolderId);
+  assert.deepEqual(
+    [...after].filter(([p]) => p.startsWith("Client ABC/projects/Gripper/")),
+    gripperBefore,
+  );
+
+  const [summary] = await listDriveHomeBackups(drive);
+  const destination = new InMemoryFileSystemAdapter("Restored");
+  const restored = await restoreHomeFromDrive({ drive, backup: summary, destinationRoot: destination });
+  assert.equal(restored.projectsRestored, 2);
+  assert.deepEqual(restored.leftOut.map((e) => [e.name, e.hasEarlierCopy]), [["Gripper", true]]);
+
+  await captureRevision(jawDir, proj.vaultDir, { branchId: "branch-main", summary: "Jaw V3", notes });
+  const third = await backupHomeToDrive({ homeRoot, drive });
+  assert.deepEqual(third.leftOut, []);
+  assert.deepEqual((await listDriveHomeBackups(drive))[0].leftOut ?? [], []);
+});
+
+test("copies kept by Bring back that only repeat saved bytes are not uploaded; never-saved bytes still are", async () => {
+  const { homeRoot, ws, proj, v1 } = await buildSampleHome();
+  const mainDir = proj.workingFolders["branch-main"]!;
+  const folders = (await openWorkspace(ws.workspace.root)).projects[0].project!.workingFolders;
+  await mainDir.writeFileText(["Parts", "Jaw.SLDPRT"], "jaw-v2-geometry");
+  await captureRevision(mainDir, proj.vaultDir, { branchId: "branch-main", summary: "V2", notes });
+
+  const prepared = prepareApplyPreview(
+    await openExistingVault(proj.vaultDir),
+    v1.revision.manifest.revisionId,
+    "branch-main",
+    "revert",
+  );
+  assert.equal(prepared.status, "available");
+  if (prepared.status !== "available") return;
+  const selection = Object.fromEntries(
+    prepared.context.rows
+      .filter((r) => r.kind === "available")
+      .map((r) => [r.path, { selected: true, decision: "use-source" as const }]),
+  );
+  const review = applicationReview(buildApplyPreview(prepared.context, selection, "Back to V1"), selection);
+  await applyAndSave(proj.vaultDir, review, { workingFolders: folders });
+
+  // Discard replaces bytes that were never saved: the kept copy is the only other one.
+  await mainDir.writeFileText(["Parts", "Jaw.SLDPRT"], "never saved anywhere");
+  const state = await openExistingVault(proj.vaultDir);
+  const baseline = getBranchBaseline(state, "branch-main")!;
+  const scan = await scanBranchChanges(mainDir, "branch-main", baseline);
+  const paths = ["Parts/Jaw.SLDPRT"];
+  const plan = buildReplacePlan(state, scan, baseline.revisionId, paths);
+  await replaceWorkingFiles(
+    proj.vaultDir,
+    await ws.workspace.root.getDirectory(proj.record.containerPath.split("/")),
+    {
+      mode: "discard",
+      projectId: proj.record.projectId,
+      branchId: "branch-main",
+      targetRevisionId: baseline.revisionId,
+      paths,
+      expectedPlanHash: replacePlanHash(plan),
+      workingFolders: folders,
+      now: () => new Date(),
+    },
+  );
+
+  const drive = new InMemoryDriveAdapter();
+  const result = await backupHomeToDrive({ homeRoot, drive });
+  assert.equal(result.projectsBackedUp, 1);
+
+  const saved = new Set(
+    (await openExistingVault(proj.vaultDir)).revisions.flatMap((r) => r.manifest.files.map((f) => f.sha256)),
+  );
+  const copies: { path: string; saved: boolean }[] = [];
+  const walk = async (segments: string[]) => {
+    for (const e of await (await proj.vaultDir.getDirectory(segments)).listEntries()) {
+      if (e.kind === "directory") await walk([...segments, e.name]);
+      else if (segments.includes("before") || segments.includes("source")) {
+        const bytes = await proj.vaultDir.readFileBytes([...segments, e.name]);
+        copies.push({ path: [...segments, e.name].join("/"), saved: saved.has(await hashBytes(bytes)) });
+      }
+    }
+  };
+  await walk(["applications"]);
+  assert.ok(copies.some((c) => c.saved));
+  assert.ok(copies.some((c) => !c.saved));
+
+  const uploaded = await driveFiles(drive, result.driveFolderId);
+  for (const copy of copies) {
+    assert.equal(
+      uploaded.has(`Client ABC/projects/Gripper/vault/${copy.path}`),
+      !copy.saved,
+      `${copy.path} (${copy.saved ? "repeats saved bytes" : "only copy"})`,
+    );
+    // Nothing is deleted on this computer.
+    assert.equal(await proj.vaultDir.hasFile(copy.path.split("/")), true);
+  }
+
+  const destination = new InMemoryFileSystemAdapter("Restored");
+  const [summary] = await listDriveHomeBackups(drive);
+  await restoreHomeFromDrive({ drive, backup: summary, destinationRoot: destination });
+  const restoredProject = (await openHome(destination)).workspaces[0].workspace!.projects[0];
+  assert.equal(restoredProject.status, "ready");
+  assert.deepEqual(restoredProject.issues, []);
+  assert.deepEqual(
+    restoredProject.project!.vaultState.applicationOperations!.map((op) => op.status).sort(),
+    ["captured", "done"],
+  );
 });

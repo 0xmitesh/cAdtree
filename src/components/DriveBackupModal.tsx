@@ -1,11 +1,14 @@
 import { useId } from "react";
 import { Cloud, FolderOpen, RefreshCw } from "lucide-react";
 import type { DriveBackupTab } from "../app/useDriveBackup";
-import type {
-  BackupProgress,
-  DriveBackupSummary,
-  HomeBackupPlan,
-  HomeBackupResult,
+import {
+  type BackupProgress,
+  type DriveBackupSummary,
+  type HomeBackupPlan,
+  type HomeBackupResult,
+  type LeftOutEntry,
+  leftOutSentence,
+  projectsReadyToBackUp,
 } from "../backup/drive-backup-service";
 import type { DriveAuthState } from "../backup/google-drive-auth";
 import type { RealFileSystemAdapter } from "../engine/fs-adapter";
@@ -46,6 +49,16 @@ export interface DriveBackupModalProps {
   onClose: () => void;
 }
 
+function LeftOutList({ entries }: { entries: LeftOutEntry[] }) {
+  return (
+    <ul className="drive-backup-list">
+      {entries.map((entry, idx) => (
+        <li key={`${entry.path ?? entry.name}-${idx}`}>{leftOutSentence(entry)}</li>
+      ))}
+    </ul>
+  );
+}
+
 export function DriveBackupModal({
   home,
   driveAuthState,
@@ -77,6 +90,11 @@ export function DriveBackupModal({
   const addressInputId = useId();
   const addressHelpId = useId();
   const isConnected = driveAuthState.connected && !tokenExpired;
+  const unsavedCount = new Set(plan?.unsavedProjects.map((u) => u.path)).size;
+  // Unsaved changes block the backup only when they leave no project to back up.
+  const blocked = !!plan?.unsavedProjects.length && projectsReadyToBackUp(plan).length === 0;
+  const partial = !!backupResult?.leftOut.length;
+  const selectedBackup = backups?.find((b) => b.folderId === selectedBackupId);
   const nameCheck = useFolderNameCheck(
     restoreFolder?.name ?? "",
     restoreAddress,
@@ -243,33 +261,37 @@ export function DriveBackupModal({
                       ) : null}
                     </div>
 
-                    {plan?.skippedEntries.length ? (
+                    {!backupResult && plan?.skippedEntries.length ? (
                       <Notice type="info">
                         <strong>
-                          {plan.skippedEntries.length} item
-                          {plan.skippedEntries.length === 1 ? "" : "s"} skipped
-                          (not ready):
+                          Not ready, so left out of the backup:
                         </strong>
                         <ul className="drive-backup-list">
                           {plan.skippedEntries.map((item, idx) => (
                             <li key={`${item.kind}-${item.name}-${idx}`}>
                               {item.workspaceName
                                 ? `${item.workspaceName} / ${item.name}`
-                                : item.name}{" "}
-                              ({item.status})
+                                : item.name}
+                              : {item.reason}
                             </li>
                           ))}
                         </ul>
                       </Notice>
                     ) : null}
 
-                    {plan?.unsavedProjects.length ? (
-                      <Notice type="error">
-                        <strong>Save a version first</strong>
+                    {!backupResult && plan?.unsavedProjects.length ? (
+                      <Notice type={blocked ? "error" : "info"}>
+                        <strong>
+                          {blocked
+                            ? "Save a version first"
+                            : `${plural(unsavedCount, "project")} will be left out`}
+                        </strong>
                         <p>
                           Backups include saved versions only; unsaved working
-                          files are not backed up. Save a version in these
-                          projects, then re-check:
+                          files are not backed up.{" "}
+                          {blocked
+                            ? "Save a version in these projects, then re-check:"
+                            : "To include these projects, save a version and re-check. Or back up the rest now:"}
                         </p>
                         <ul className="drive-backup-list">
                           {plan.unsavedProjects.map((u, idx) => (
@@ -289,15 +311,21 @@ export function DriveBackupModal({
                     ) : null}
 
                     {backupResult ? (
-                      <Notice type="success">
+                      <Notice type={partial ? "info" : "success"}>
                         <strong>
-                          {backupResult.uploadedFiles === 0
-                            ? "Google Drive backup is already up to date."
-                            : `Backup complete: ${backupResult.uploadedFiles} file${backupResult.uploadedFiles === 1 ? "" : "s"} uploaded (${formatBytes(backupResult.uploadedBytes)}).`}
+                          {partial
+                            ? `Partial backup: ${plural(backupResult.projectsBackedUp, "project")} backed up, ${backupResult.leftOut.length} left out.`
+                            : backupResult.uploadedFiles === 0
+                              ? "Google Drive backup is already up to date."
+                              : `Backup complete: ${backupResult.uploadedFiles} file${backupResult.uploadedFiles === 1 ? "" : "s"} uploaded (${formatBytes(backupResult.uploadedBytes)}).`}
                         </strong>{" "}
+                        {partial
+                          ? `${plural(backupResult.uploadedFiles, "file")} uploaded (${formatBytes(backupResult.uploadedBytes)}).`
+                          : ""}{" "}
                         {backupResult.skippedFiles > 0
                           ? `${backupResult.skippedFiles} unchanged file${backupResult.skippedFiles === 1 ? "" : "s"} already on Drive were skipped.`
                           : ""}
+                        {partial ? <LeftOutList entries={backupResult.leftOut} /> : null}
                       </Notice>
                     ) : null}
 
@@ -322,11 +350,7 @@ export function DriveBackupModal({
                       <button
                         type="button"
                         className="button primary"
-                        disabled={
-                          busy ||
-                          !plan ||
-                          plan.unsavedProjects.length > 0
-                        }
+                        disabled={busy || !plan || blocked}
                         onClick={onStartBackup}
                       >
                         <Cloud size={16} aria-hidden="true" />
@@ -386,6 +410,11 @@ export function DriveBackupModal({
                                 {b.workspaceCount === 1 ? "" : "s"} ·{" "}
                                 {b.projectCount} project
                                 {b.projectCount === 1 ? "" : "s"}
+                                {b.leftOut?.length
+                                  ? ` · partial backup, ${b.leftOut.length} left out`
+                                  : b.statusUnreadable
+                                    ? " · may be partial"
+                                    : ""}
                               </small>
                             </span>
                           </label>
@@ -394,6 +423,19 @@ export function DriveBackupModal({
                     })}
                   </ul>
                 )}
+
+                {selectedBackup?.leftOut?.length ? (
+                  <Notice type="info">
+                    <strong>This backup is partial.</strong> The last backup left
+                    these out:
+                    <LeftOutList entries={selectedBackup.leftOut} />
+                  </Notice>
+                ) : selectedBackup?.statusUnreadable ? (
+                  <Notice type="info">
+                    cAdtree could not read the record of what the last backup
+                    left out, so this backup may be partial.
+                  </Notice>
+                ) : null}
 
                 {backups && backups.length > 0 ? (
                   <div className="drive-restore-destination">
