@@ -679,3 +679,17 @@ test("a partial backup never reads as complete, in the result or in the restore 
   assert.match(ui.container.textContent!, /partial backup, 1 left out/);
   assert.match(ui.container.textContent!, /This backup is partial\./);
 });
+
+test("the backup summary counts only projects that will be backed up as ready", () => {
+  const plan = {
+    unsavedProjects: [{ workspaceName: "Client", projectName: "Gripper", path: "Client/projects/Gripper", branchName: "Main", reason: "Has unsaved working changes." }],
+    skippedEntries: [],
+    workspacesToBackup: [{ directory: "Client" }],
+    projectsToBackup: [
+      { workspaceDirectory: "Client", containerPath: "projects/Gripper" },
+      { workspaceDirectory: "Client", containerPath: "projects/Bracket" },
+    ],
+  } as never;
+  const ui = render(modal({ home: { identity: { name: "Cadtree" } } as never, plan }));
+  assert.match(ui.container.textContent!, /1 workspace · 1 ready project(?!s)/);
+});

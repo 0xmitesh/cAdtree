@@ -255,8 +255,7 @@ export function DriveBackupModal({
                         <p className="small">
                           {plan.workspacesToBackup.length} workspace
                           {plan.workspacesToBackup.length === 1 ? "" : "s"} ·{" "}
-                          {plan.projectsToBackup.length} ready project
-                          {plan.projectsToBackup.length === 1 ? "" : "s"}
+                          {plural(projectsReadyToBackUp(plan).length, "ready project")}
                         </p>
                       ) : null}
                     </div>

@@ -3824,6 +3824,7 @@ input::placeholder {
   padding-left: 18px;
   list-style: disc;
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 .drive-restore-header {
   display: flex;
