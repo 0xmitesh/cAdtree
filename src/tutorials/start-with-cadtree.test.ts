@@ -7,7 +7,7 @@ import { stateBefore } from "./types";
 
 test("Tutorial 1 copies the home path before the folder is selected and pastes it in the next step", () => {
   const [home, path] = TUTORIAL.steps;
-  assert.match(home.requirement!, /only in desktop browsers like Chrome and Edge/);
+  assert.match(home.notes![0], /only in desktop browsers like Chrome and Edge/);
   const at = home.scene.beats.map((beat) => beat.at);
   assert.ok(at.indexOf("menu-Copy as path") < at.indexOf("os-select"));
   const pasted = stateBefore(path.scene, 1).address as string;

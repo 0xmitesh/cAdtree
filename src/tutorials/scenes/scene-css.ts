@@ -1,11 +1,10 @@
 /** Styles for the drawn scenes. They load with the first tutorial, not with the app. */
 export const SCENE_CSS = `
 .sc-stage{position:relative;height:var(--sc-h);overflow:hidden;border-radius:10px;background:#dfe8e4;container:scene/inline-size;perspective:1500px;color:#253338;font-size:12px;line-height:1.45;text-align:left;user-select:none}
-.sc-world{position:absolute;inset:0;transform-origin:0 0}
-.sc-playing .sc-world{transition:transform .8s cubic-bezier(.3,.1,.2,1)}
+.sc-world{position:absolute;inset:0;transform-origin:50% 50%}
 .sc-moving .sc-enter{animation:sc-enter 1s cubic-bezier(.2,.7,.2,1) both}
 .sc-enter{position:absolute;inset:0;transform-origin:50% 40%}
-@keyframes sc-enter{from{transform:rotateX(14deg) rotateY(-16deg) scale(.86);opacity:.2}}
+@keyframes sc-enter{from{transform:rotateX(14deg) rotateY(-16deg) scale(.86)}}
 .sc-stage svg{display:block;flex:none}
 .sc-col{display:flex;flex-direction:column}
 .sc-row{display:flex;align-items:center;gap:8px;min-width:0}
@@ -89,13 +88,13 @@ export const SCENE_CSS = `
 .sc-dialogfoot{display:flex;justify-content:flex-end;gap:8px;padding:10px 16px;border-top:1px solid #e4eae3;flex:none}
 .sc-steps{display:flex;flex-direction:column;gap:3px;margin:0;padding-left:17px;list-style:decimal}
 
-.sc-os{right:24px;bottom:22px;width:min(470px,calc(100% - 24px));height:min(292px,calc(100% - 24px));border:1px solid #b9c2cc;border-radius:8px;background:#fff;color:#1b1f24;box-shadow:0 2px 5px #1d2b2f33,0 22px 50px #1d2b2f4d}
+.sc-os{right:24px;bottom:22px;width:min(540px,calc(100% - 28px));height:min(292px,calc(100% - 24px));border:1px solid #b9c2cc;border-radius:8px;background:#fff;color:#1b1f24;box-shadow:0 2px 5px #1d2b2f33,0 22px 50px #1d2b2f4d}
 .sc-moving .sc-os{animation:sc-pop .32s ease both}
 .sc-ostitle{display:flex;align-items:center;gap:7px;height:30px;padding:0 0 0 10px;background:#eef1f5;font-size:11.5px;flex:none}
 .sc-osctl{display:flex;margin-left:auto;color:#4b5563}
 .sc-osctl span{display:grid;place-items:center;width:30px;height:30px;font-size:12px}
 .sc-osbar{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid #e3e7ec;flex:none}
-.sc-osaddr{position:relative;flex:1;min-width:0;display:flex;align-items:center;gap:6px;height:25px;padding:0 8px;border:1px solid #d5dbe2;border-radius:4px;background:#fff;font-size:11.5px}
+.sc-osaddr{position:relative;flex:1;min-width:0;display:flex;align-items:center;gap:6px;min-height:25px;padding:3px 8px;overflow-wrap:anywhere;border:1px solid #d5dbe2;border-radius:4px;background:#fff;font-size:11.5px}
 .sc-osaddr.on{border-bottom:2px solid #0067c0}
 .sc-osbtn{position:relative;display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:4px;font-size:11.5px;white-space:nowrap}
 .sc-osbtn.box{border:1px solid #cfd5dc;background:#fdfdfd;min-width:78px;justify-content:center}

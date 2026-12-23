@@ -1,7 +1,7 @@
 // Opens every tutorial from the built app and photographs every action of every scene as a still picture,
 // at desktop and phone widths, in light and dark browsers and with reduced motion.
-// Checks that the target of each action is in view, no text is cut off, nothing scrolls sideways
-// and the page reports no error. It also lets the first scene of each tutorial play to its end once.
+// Checks that the target of each action and every drawn window are in view, no text is cut off, nothing
+// scrolls sideways, the picture and the step buttons stay in one place, and the page reports no error. It also lets the first scene of each tutorial play to its end once.
 // Run after npm run build: node tests/tutorial-check.cjs [first letters of a tutorial]   (needs Google Chrome)
 const fs = require('node:fs');
 const http = require('node:http');
@@ -47,6 +47,12 @@ function problems() {
   const ring = dialog.querySelector('.sc-ring').getBoundingClientRect();
   if (ring.width < 12 || ring.height < 12) found.push('the target is not drawn');
   if (ring.left < stage.left - 1 || ring.top < stage.top - 1 || ring.right > stage.right + 1 || ring.bottom > stage.bottom + 1) found.push('the target is not fully in view');
+  for (const element of dialog.querySelectorAll('.sc-win, .sc-dialog, .sc-menu')) {
+    const box = element.getBoundingClientRect();
+    if (box.width && (box.left < stage.left || box.top < stage.top || box.right > stage.right || box.bottom > stage.bottom)) found.push(`a drawn window runs out of the picture: "${element.textContent.slice(0, 40)}"`);
+  }
+  const body = dialog.querySelector('.tutorial-body');
+  if (innerWidth > 860 && body.scrollHeight > body.clientHeight) found.push('the notes do not fit');
   for (const element of dialog.querySelectorAll('.sc-stage *')) {
     if (!element.offsetParent || element.children.length || !element.textContent.trim()) continue;
     if (element.classList.contains('sc-clip') || element.closest('.sc-keys')) continue;
@@ -54,6 +60,14 @@ function problems() {
     if (element.getBoundingClientRect().right > box.getBoundingClientRect().right + 1) found.push(`text runs out of its box: "${element.textContent}"`);
   }
   return found;
+}
+
+/** Runs in the page: where the picture and the step buttons are. */
+function places() {
+  return ['dialog', '.sc-stage', '.tutorial-modal-actions'].map((name) => {
+    const { top, height } = document.querySelector(name).getBoundingClientRect();
+    return `${name} ${Math.round(top)}+${Math.round(height)}`;
+  }).join(', ');
 }
 
 async function check(browser, base, view, wanted) {
@@ -86,7 +100,11 @@ async function check(browser, base, view, wanted) {
     await position.waitFor();
     if (!(await dialog.locator('.scene-player').count())) { await page.keyboard.press('Escape'); continue; }
     const total = Number((await position.innerText()).split(' ').pop());
+    let first;
     for (let step = 1; step <= total; step++) {
+      const now = await page.evaluate(places);
+      first ??= now;
+      assert.equal(now, first, `${name} ${title} step ${step}: the window moved`);
       const stage = dialog.locator('.sc-stage');
       const actions = dialog.locator('.scene-words li button');
       const count = await actions.count();

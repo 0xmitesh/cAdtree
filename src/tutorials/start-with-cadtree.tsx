@@ -154,10 +154,10 @@ export const TUTORIAL: TutorialDefinition = {
     {
       id: "home-folder",
       title: "Choose your home folder",
-      requirement: `${BROWSER_SUPPORT} Safari and Firefox do not work.`,
       summary: "cAdtree home is one folder on your computer. All your workspaces and projects live in it.",
       scene: chooseHome,
       notes: [
+        `${BROWSER_SUPPORT} Safari and Firefox do not work.`,
         "Already have a home? Click **Open my cAdtree home** and choose that folder instead.",
         "The browser may ask before cAdtree can view and edit files in the folder. Allow it.",
         "On a Mac, select the folder and press Option+Command+C to copy its path.",
@@ -178,12 +178,14 @@ export const TUTORIAL: TutorialDefinition = {
       title: "Create a workspace",
       summary: "A workspace groups projects that belong together, for example by client, product or app.",
       scene: createWorkspace,
+      notes: ["You can make more workspaces at any time. Each one is a folder inside your home."],
     },
     {
       id: "project",
       title: "Create a project",
       summary: "A project holds the files of one design and every version you save of it.",
       scene: createProject,
+      notes: ["The project gets a folder with the same name. A character that Windows does not allow in folder names, such as a colon, becomes a dash."],
     },
     {
       id: "main-folder",

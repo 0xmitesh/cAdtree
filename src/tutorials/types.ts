@@ -41,8 +41,6 @@ export function defineScene<S extends object>(scene: Scene<S>): AnyScene {
 export interface TutorialStep {
   id: string;
   title: string;
-  /** Shown first: something the reader must have before they start. */
-  requirement?: string;
   summary: string;
   scene: AnyScene;
   /** Facts the scene cannot show. */

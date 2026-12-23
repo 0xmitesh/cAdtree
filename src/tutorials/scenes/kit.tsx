@@ -151,7 +151,7 @@ export function OsWindow({ title, address, addressOn, files, menu, picker }: {
     <div className="sc-win sc-os" data-pane="os">
       <div className="sc-ostitle"><span className="sc-folder" />{title}<span className="sc-osctl"><span>&#x2212;</span><span>&#x25A1;</span><span>&#x2715;</span></span></div>
       <div className="sc-osbar">
-        <span className={`sc-osaddr${addressOn ? " on" : ""}`} data-t="os-address"><span className="sc-clip">{address}</span></span>
+        <span className={`sc-osaddr${addressOn ? " on" : ""}`} data-t="os-address"><span>{address}</span></span>
         {picker ? <span className="sc-osbtn" data-t="os-new"><Plus size={12} />New folder</span> : null}
       </div>
       <div className="sc-oslist" data-t="os-list">

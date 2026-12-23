@@ -4,9 +4,8 @@ import { SCENE_CSS } from "../tutorials/scenes/scene-css";
 import { stateBefore, type AnyScene, type Beat, type SceneState } from "../tutorials/types";
 
 const MOTION_QUERY = "(prefers-reduced-motion: reduce)";
-/** Stages narrower than this show one window at a time and the camera stays still (see scene-css). */
-const NARROW = 560;
-const ZOOM = 1.16;
+/** How far the drawing leans while the pointer travels, in degrees. */
+const LEAN = 5;
 
 /** True when the reader asked for less motion, or when the browser cannot say. */
 function useStill() {
@@ -178,15 +177,18 @@ export function ScenePlayer({ scene }: { scene: AnyScene }) {
       height: `${target.offsetHeight + pad * 2}px`,
       opacity: pointsOnly || !moving ? "1" : "0",
     });
-    // The camera moves in on the action while playing; a paused scene shows the whole screen.
-    if (moving && !pointsOnly && width >= NARROW) {
-      const clamp = (offset: number, size: number) => Math.min(0, Math.max(size - size * ZOOM, offset));
-      const left = clamp(width / 2 - px * ZOOM, width);
-      const up = clamp(height / 2 - py * ZOOM, height);
-      world.current.style.transform = `translate(${left}px,${up}px) scale(${ZOOM})`;
-    } else world.current.style.transform = "";
   }, [beat, moving]);
   useLayoutEffect(place, [place, shown]);
+  // The drawing leans towards the pointer while it travels, then stands flat again.
+  // It never zooms in: every window stays whole and every word can be read.
+  useEffect(() => {
+    if (!moving || index === 0 || !acts(beat) || !stage.current || !ring.current) return;
+    const area = stage.current.getBoundingClientRect();
+    const target = ring.current.getBoundingClientRect();
+    const side = (start: number, size: number, from: number, room: number) => Math.max(-1, Math.min(1, ((start + size / 2 - from) / room) * 2 - 1));
+    const lean = `rotateX(${-LEAN * side(target.top, target.height, area.top, area.height)}deg) rotateY(${LEAN * side(target.left, target.width, area.left, area.width)}deg) scale(.97)`;
+    world.current?.animate?.([{ transform: "none" }, { transform: lean }, { transform: "none" }], { duration: 900, easing: "ease-in-out" });
+  }, [moving, index, beat]);
   useEffect(() => {
     if (typeof ResizeObserver === "undefined" || !stage.current) return;
     const observer = new ResizeObserver(place);
@@ -199,6 +201,15 @@ export function ScenePlayer({ scene }: { scene: AnyScene }) {
     const target = [...(plane.current?.querySelectorAll<HTMLElement>("[data-t]") ?? [])].find((e) => e.dataset.t === beat.at);
     target?.animate?.([{ scale: 1 }, { scale: 0.96 }, { scale: 1 }], 260);
   }, [moving, phase, beat]);
+
+  // In a low window the list scrolls by itself; keep the current action in it.
+  const list = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    const item = list.current?.children[index] as HTMLElement | undefined;
+    if (!list.current || !item) return;
+    const end = item.offsetTop + item.offsetHeight - list.current.clientHeight;
+    list.current.scrollTop = Math.max(Math.min(list.current.scrollTop, item.offsetTop), end);
+  }, [index]);
 
   const stageClass = ["sc-stage", !still && "sc-animate", moving && "sc-playing sc-moving"].filter(Boolean).join(" ");
   const act = moving && phase === "act" && beat.do ? ` sc-act${beat.do === "right-click" ? " right" : ""}` : "";
@@ -232,7 +243,7 @@ export function ScenePlayer({ scene }: { scene: AnyScene }) {
       </div>
       <div className="scene-words">
         <h4 id="scene-actions-title">What happens</h4>
-        <ol aria-labelledby="scene-actions-title">
+        <ol ref={list} aria-labelledby="scene-actions-title">
           {beats.map((item, at) => (
             <li key={at}>
               <button type="button" aria-current={at === index ? "step" : undefined} onClick={() => stepTo(at)}><span><Rich text={item.say} /></span></button>
