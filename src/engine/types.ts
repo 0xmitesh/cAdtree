@@ -113,6 +113,16 @@ export interface ReconstructedRevision {
   completion: CompletionRecord;
   integrityStatus: RevisionIntegrityStatus;
   integrityErrors: string[];
+  /** Stored files a content check found bad. Unset for a damaged record. */
+  damagedFiles?: DamagedFile[];
+  /** When this session last read the stored files behind the result above. */
+  checkedAt?: string;
+}
+
+export interface DamagedFile {
+  path: string;
+  sha256: string;
+  missing: boolean;
 }
 
 export interface RevisionDiffResult {
@@ -140,6 +150,8 @@ export interface IncompleteAttemptRecord {
   kind: 'uncompleted_manifest' | 'staging_artifact' | 'uncompleted_branch' | 'uncompleted_component' | 'uncompleted_reference';
   path: string;
   detail: string;
+  /** For a version record without its completion marker: what the record itself still says. */
+  version?: { displayNumber: number; summary: string; branchId: string };
 }
 
 export interface VaultState {

@@ -17,6 +17,11 @@ export function branchNameKey(name: string): string {
 
 /** Unreadable completion evidence without an attributable owner prevents exact
  * activity counts and automatic current-endpoint selection, not manual Compare. */
+/** Broken or ambiguous history keeps the whole project read-only in the app, not just the affected case. */
+export function historyBlocksWrites(state: VaultState): boolean {
+  return Boolean(state.corruptedRecords.length || Object.keys(state.damagedBranchHeads).length
+    || Object.values(state.competingHeads).some((heads) => heads.length));
+}
 export function hasUnattributedSavedEvidence(state: VaultState): boolean {
   return state.corruptedRecords.some((record) =>
     record.revisionId

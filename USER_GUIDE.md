@@ -157,11 +157,21 @@ Cancellation, read failures, unstable source files, and failed writes leave iden
 
 An established case with a broken publication marker remains visible as damaged, keeps its identity/name reserved, and remains part of folder-isolation checks. Its historical records are not repaired or rewritten automatically. Settings explains integrity failures and interrupted attempts.
 
+A version is finished only when its marker file in `vault/completed/` is written. If that file is missing but the version's own record is still whole, the version leaves History and cAdtree names it as incomplete, with its number and What changed line. Settings → Troubleshooting shows which file is missing. If you have that file in a backup, put it back before you save on that case again. If a later version or a design case was made from it, the message names them, and cAdtree keeps the whole project read-only: nothing can be saved, no design case created and no copy exported until the file is back. The `_RESTORE cAdtree.html` page in the project folder can still rebuild a saved version into an empty folder. Once a later save on the same case has taken its place, leave the file out: putting it back would leave two latest versions. If something was also made from it, cAdtree cannot lift that block yet.
+
 ### Troubleshooting: "A damaged copy of a file was set aside"
 
 After a save, cAdtree can say **A damaged copy of a file was set aside in the saved versions folder. Nothing was lost.** It means that, while saving, cAdtree found a broken copy of one of your files in the project's `vault/objects/` folder (for example, left half-written by a crash or a full disk) and that no saved version or reference used that copy. cAdtree moved the broken copy to `vault/quarantine/` inside the project, wrote a fresh, checksum-verified copy from your working file, and finished the save.
 
 Nothing was lost: your working files were not touched, and no saved version was changed. The new version is complete and verified. You do not need to do anything. cAdtree never deletes the set-aside copy. After you have confirmed that the new version is fine, you can delete the files in `vault/quarantine/` yourself, or keep them as evidence. If a damaged copy belongs to a saved version, cAdtree does not replace it: the save stops with an integrity error instead. If the notice appears again and again, check the disk that holds the project and your backups.
+
+### Troubleshooting: damaged or missing saved files
+
+**Settings → Troubleshooting → Verify all file contents** (or **Verify file contents** on one version in History) reads the stored files and compares their checksums. If a stored file is missing or damaged, cAdtree names the version, the file and its place in the project folder. It remembers this: the next time you open the project it reads those files again and shows the same warning until they are correct. It does not check the other stored files on open, so run a check when you want to know about damage that has not been found yet.
+
+A version with a damaged file can't be exported or used to start a design case. **Bring back** or **Copy files** that needs the damaged file stops before it changes your working files, and cAdtree then asks you to put the files back as they were. You can still use **Get this version** for its other files, and you can keep saving. A save that needs a damaged stored file stops with an error.
+
+cAdtree does not repair saved files. If you have an exact copy of the file (for example in a backup), put it in the project folder at the path shown, under that exact name, and verify again. cAdtree confirms it is the same file by its checksum.
 
 ## Path length limits
 

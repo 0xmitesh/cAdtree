@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { HardDrive, ShieldCheck } from "lucide-react";
 import type { VaultState } from "../engine/types";
-import { formatRevisionNumber } from "../engine/vault-service";
+import { describeDamagedFile, formatRevisionNumber } from "../engine/vault-service";
+import { formatTimestamp } from "../utils/format";
 import { Modal, Notice } from "./ui";
 import type { ResolveFilePath } from "../utils/folder-path";
 import { CopyFolderPathButton } from "./FilePathShortcuts";
@@ -52,7 +53,7 @@ export function DiagnosticsView({
   const hasRecordIssues =
     state.incompleteAttempts.length > 0 ||
     state.corruptedRecords.length > 0 ||
-    state.revisions.some((r) => r.integrityStatus === "corrupted") ||
+    state.revisions.some((r) => r.integrityStatus === "corrupted" || r.damagedFiles) ||
     Object.keys(state.damagedBranchHeads).length > 0 ||
     Object.values(state.competingHeads).some((heads) => heads.length > 0) ||
     Boolean(state.references?.reason);
@@ -235,6 +236,35 @@ export function DiagnosticsView({
                       ))}
                     </Notice>
                   ))}
+              </div>
+            ) : null}
+            {state.revisions.some((r) => r.damagedFiles) ? (
+              <div className="damaged-records">
+                <h3>Damaged files</h3>
+                {state.revisions
+                  .filter((r) => r.damagedFiles)
+                  .map((r) => (
+                    <Notice type="error" key={r.manifest.revisionId}>
+                      <strong>
+                        {formatRevisionNumber(r.manifest.displayNumber)} ·{" "}
+                        {r.manifest.summary}
+                      </strong>
+                      {r.damagedFiles!.map((file) => (
+                        <p className="file-path" key={file.path}>
+                          {describeDamagedFile(file)}
+                        </p>
+                      ))}
+                      <p>Checked {formatTimestamp(r.checkedAt!)}.</p>
+                    </Notice>
+                  ))}
+                <p>
+                  These versions can’t be exported or used to start a design
+                  case until this is fixed. cAdtree doesn’t repair saved files.
+                  If you have an exact copy of a listed file, for example in a
+                  backup, put it in the project folder at the path shown, under
+                  that exact name, then choose Verify all file contents again.
+                  cAdtree confirms it is the same file by its checksum.
+                </p>
               </div>
             ) : null}
             <details className="disclosure">

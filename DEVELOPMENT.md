@@ -36,6 +36,10 @@ Engine tests exercise byte fidelity, distinct identities, version/context pinnin
 
 `references-publication.test.ts` drives `RealFileSystemAdapter` through simulated native handles and injects stream-open/write/close failures **after** `getFileHandle({create:true})` has left a file on disk. It checks first enrollment (including an existing legacy revision), subsequent imports, incomplete diagnostics, original-byte retrieval, CAD capture before retry, successful fresh import, directory creation failure/lost acknowledgement and strict handling of damaged committed evidence. It also interrupts native setup exactly after creating `references/` but before creating `references/enrollment/`: the empty parent alone is an incomplete setup diagnostic and permits either import or CAD capture to be retried first. This exception applies only when no committed revision binding requires enrollment and the parent is empty; nonempty reference storage and missing committed enrollment still block writes. These simulations do not establish native filesystem crash/durability guarantees.
 
+## Stored-file checks and remembered damage
+
+Opening a project verifies records, not stored file bytes. A content check (`verifyRevisionObjects`) reads them; a bad file is listed in the version's `damagedFiles` while its record stays `manifest_verified`, so saving, comparing and History treat the record as before. `vault/cache/content-check.json` (`src/engine/content-check.ts`) lists the checksums a check found bad. It only says where to look: opening reads those files again, and a healthy project reads nothing extra. It is not part of a Drive backup, and deleting it only forgets the warning until the next check.
+
 ## Current multi-workspace UI
 
 Run `npm run dev:synthetic`, then open http://127.0.0.1:2517/. Alternatively, open `/tests/synthetic.html` on any normal development server. Use Chrome or Edge with origin-private filesystem support. Click **Return to cAdtree Synthetic Preview v4** after sample generation. The seed saves the fictional home address `C:\cAdtree Samples` (no physical Windows folder is implied), so no address step appears. Navigate using Explorer.

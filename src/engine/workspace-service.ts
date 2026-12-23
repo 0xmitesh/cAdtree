@@ -11,6 +11,7 @@ import {
   branchNameKey,
   validateWorkingFolderBindings,
   type WorkingFolderBindings,
+  historyBlocksWrites,
 } from "./branch-state";
 import {
   copyVerifiedTree,
@@ -23,6 +24,7 @@ import {
   initializeProjectVault,
   openExistingVault,
   verifyRevisionObjects,
+  describeDamagedFile,
   formatRevisionNumber,
 } from "./vault-service";
 import { createDesignBranch } from "./branch-service";
@@ -363,11 +365,7 @@ export async function resolveManagedProject(
   } catch (error) {
     issues.push(error instanceof Error ? error.message : String(error));
   }
-  if (
-    vaultState.corruptedRecords.length ||
-    Object.keys(vaultState.damagedBranchHeads).length ||
-    Object.values(vaultState.competingHeads).some((heads) => heads.length)
-  )
+  if (historyBlocksWrites(vaultState))
     issues.push(
       "Vault case/history integrity needs attention. Inspect History and Settings; managed writes are blocked.",
     );
@@ -627,9 +625,9 @@ export async function adoptProject(
             revision,
             options.signal,
           );
-          if (verified.integrityStatus === "corrupted")
+          if (verified.integrityStatus === "corrupted" || verified.damagedFiles)
             throw new Error(
-              `Copied vault has corrupt stored objects: ${verified.integrityErrors.join("; ")}`,
+              `Copied vault has corrupt stored objects: ${[...verified.integrityErrors, ...(verified.damagedFiles ?? []).map(describeDamagedFile)].join("; ")}`,
             );
         }
         const published = await publishProject(

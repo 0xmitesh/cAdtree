@@ -245,7 +245,7 @@ export function RevisionGraph({
         <span>
           {fileRecords
             ? `${changeCount} ${changeCount === 1 ? "change" : "changes"} to this file`
-            : `${graph.nodes.length} versions`}{" "}
+            : `${graph.nodes.length} ${graph.nodes.length === 1 ? "version" : "versions"}`}{" "}
           {fileRecords && unavailableCount > 0 ? (
             <span className="muted">
               {`· ${unavailableCount} ${unavailableCount === 1 ? "version" : "versions"} could not be compared`}

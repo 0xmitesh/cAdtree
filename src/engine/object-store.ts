@@ -62,12 +62,13 @@ export async function verifyStoredObject(
   sha256: string,
   expectedSize: number,
   signal?: AbortSignal
-): Promise<{ valid: boolean; reason?: string }> {
+): Promise<{ valid: boolean; reason?: string; missing?: boolean }> {
   const objectSegments = getObjectPathSegments(sha256);
   const exists = await vaultDir.hasFile(objectSegments);
   if (!exists) {
     return {
       valid: false,
+      missing: true,
       reason: `Missing content object ${sha256.slice(0, 12)}... at ${objectSegments.join('/')}`,
     };
   }
@@ -220,7 +221,7 @@ export async function writeAndVerifyObject(
         quarantined = true;
       } else {
         throw new Error(
-          `Vault integrity error on reused object ${expectedSha256}: ${verification.reason}`
+          `Vault integrity error on reused object ${expectedSha256}: ${verification.reason} Nothing was overwritten. See Settings → Troubleshooting → Verify all file contents.`
         );
       }
     } else {
