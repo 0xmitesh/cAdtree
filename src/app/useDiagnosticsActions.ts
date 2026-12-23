@@ -17,7 +17,7 @@ import {
 import { openWorkspace, type ManagedProject, type WorkspaceState } from "../engine/workspace-service";
 import { listNames, plural } from "../utils/format";
 import { locateProjectById } from "./project-lookup";
-import type { ActiveTab, AssertProjectWritable, Perform, StatusBanner } from "./types";
+import type { ActiveTab, AssertProjectWritable, Context, Perform, StatusBanner } from "./types";
 
 export type UseDiagnosticsActionsArgs = {
   vaultDir: FileSystemDirectoryAdapter | null;
@@ -28,6 +28,7 @@ export type UseDiagnosticsActionsArgs = {
   homeAddressCache: RefObject<HomeAddress[]>;
   perform: Perform;
   assertProjectWritable: AssertProjectWritable;
+  refindOpenProject: (context: Context) => Promise<unknown>;
   applyVaultState: (state: VaultState) => void;
   setHomeAddress: Dispatch<SetStateAction<HomeAddress | null>>;
   setConvenienceEpoch: Dispatch<SetStateAction<number>>;
@@ -54,6 +55,7 @@ export function useDiagnosticsActions({
   homeAddressCache,
   perform,
   assertProjectWritable,
+  refindOpenProject,
   applyVaultState,
   setHomeAddress,
   setConvenienceEpoch,
@@ -76,6 +78,8 @@ export function useDiagnosticsActions({
       let processedFiles = 0,
         processedBytes = 0;
       // Read the records again too, so a repaired or newly damaged record is reported as it is now.
+      // The project is read first, so the read-only reason agrees with those records.
+      await refindOpenProject(context);
       const fresh = await openExistingVault(vaultDir);
       if (context.current()) applyVaultState(fresh);
       const targets = fresh.revisions.filter(

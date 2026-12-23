@@ -97,6 +97,7 @@ import {
   PROJECT_NEEDS_ATTENTION,
   ProjectRenamedNotice,
   type OpenProjectLookup,
+  isProjectBlocked,
   locateProjectById,
   renamedNotice,
 } from "./app/project-lookup";
@@ -630,6 +631,28 @@ export default function App({
       true,
     );
   };
+  // Shows the open project as it was just read from disk. The read-only reason and the records it is about
+  // change together, so no screen shows older history under a newer warning. It never writes and unblocks nothing.
+  const showProjectRead = async (
+    context: Context,
+    project: ManagedProject,
+    branchId = activeBranchId,
+  ) => {
+    // Damage an earlier content check found is read again, as when the project is opened.
+    const state = await applyKnownDamage(project.vaultDir, project.vaultState, context.signal);
+    if (!context.current()) return;
+    // A damaged case record takes its case out of the list: show Main, as opening the project again does.
+    const shown = state.branches.some((branch) => branch.branchId === branchId)
+      ? branchId
+      : MAIN_BRANCH_ID;
+    setManagedProject(project);
+    applyVaultState(state);
+    setWorkingFolders(project.workingFolders);
+    if (shown !== branchId) setActiveBranchId(shown);
+    setWorkingDir(project.workingFolders[shown] ?? null);
+    // A project that must stay read-only shows no earlier check of the files, the same as when it is opened.
+    if (isProjectBlocked(project)) setScanResult(null);
+  };
   // Re-find the open project by its ID (a rename in Explorer or Finder changes only its location).
   // A rename is rebound in memory; none, several or duplicate copies make the project read-only. Never writes.
   const refindOpenProject = async (
@@ -650,13 +673,14 @@ export default function App({
       return found;
     }
     setProjectUnavailable(null);
+    // Damage that appeared, or was put right, is shown at once, not at the next open.
+    if (!found.renamed && (isProjectBlocked(found.project) || (managedProject && isProjectBlocked(managedProject))))
+      await showProjectRead(context, found.project);
     if (found.renamed) {
       const project = found.project;
-      setManagedProject(project);
+      await showProjectRead(context, project);
+      if (!context.current()) return found;
       setVaultDir(project.vaultDir);
-      applyVaultState(project.vaultState);
-      setWorkingFolders(project.workingFolders);
-      setWorkingDir(project.workingFolders[activeBranchId] ?? null);
       setScanResult(null);
       void persistWorkspace(
         current,
@@ -1015,10 +1039,9 @@ export default function App({
     perform,
     assertProjectWritable,
     refindOpenProject,
+    projectUnavailable,
+    showProjectRead,
     applyVaultState,
-    setManagedProject,
-    setWorkingFolders,
-    setWorkingDir,
     setScanResult,
     setCheckFailed,
     setStatusBanner,
@@ -1210,6 +1233,7 @@ export default function App({
     homeAddressCache,
     perform,
     assertProjectWritable,
+    refindOpenProject,
     applyVaultState,
     setHomeAddress,
     setConvenienceEpoch,
@@ -1242,7 +1266,7 @@ export default function App({
       .filter((b) => !workingFolders[b.branchId])
       .map((b) => b.name) ?? [];
   const managedBlockReason = managedProject && projectUnavailable
-    ? `This project is read-only. ${projectUnavailable}`
+    ? `This project is read-only. ${projectUnavailable} What is shown here was read earlier and may be out of date.`
     : managedProject && (!managedProject.ready || managedProject.issues.length)
       ? `This project is read-only. ${managedProject.issues.join(" ")}`
       : undefined;
@@ -1438,15 +1462,8 @@ export default function App({
                 workspace.root,
                 managedProject.record.containerPath,
               );
-              if (context.current()) {
-                setManagedProject(current);
-                setWorkingFolders(current.workingFolders);
-                setWorkingDir(
-                  current.workingFolders[activeBranchId] ??
-                    null,
-                );
-              }
-              if (!current.ready || current.issues.length)
+              await showProjectRead(context, current);
+              if (isProjectBlocked(current))
                 throw new Error(
                   `This project is read-only. ${current.issues.join(" ")}`,
                 );

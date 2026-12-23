@@ -8,6 +8,9 @@ export const PROJECT_NEEDS_ATTENTION =
   "This project location needs attention. Open the workspace to inspect it.";
 export const PROJECT_NOT_FOUND =
   "This project's folder can't be found in the workspace any more.";
+/** A project with a reason to stay read-only, as read from disk. */
+export const isProjectBlocked = (project: ManagedProject) =>
+  !project.ready || project.issues.length > 0;
 /** Info-level stop: the open project was re-found at a new folder and nothing was written. */
 export class ProjectRenamedNotice extends Error {}
 export const renamedNotice = (project: ManagedProject) =>
