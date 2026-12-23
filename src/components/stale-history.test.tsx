@@ -140,6 +140,8 @@ test("damage found by the check before a save is shown, and nothing is saved", a
   await damage(manifest(second.manifest.revisionId));
   fireEvent.click(saveButton(ui));
   await idle(ui);
+  // The check re-reads the workspace, so the create dialogs' name hints are read again in the background.
+  await sleep(50);
   assert.match(text(ui), /This project is read-only\./);
   assert.equal(summaryField(ui).value, "Must not be saved");
   assert.equal(await savedCount(), 3);
