@@ -14,7 +14,7 @@ import {
   verifyRevisionObjects,
 } from "../engine/vault-service";
 import { listNames, plural } from "../utils/format";
-import { renamedNotice, type OpenProjectLookup } from "./project-lookup";
+import type { OpenProjectLookup } from "./project-lookup";
 import type { ActiveTab, AssertProjectWritable, Context, Perform, StatusBanner } from "./types";
 
 export type UseDiagnosticsActionsArgs = {
@@ -138,7 +138,6 @@ export function useDiagnosticsActions({
         setStatusBanner({
           type: failed.length || notRemembered ? "error" : "success",
           message:
-            (found?.renamed ? `${renamedNotice(found.project)} ` : "") +
             (failed.length
               ? `${listNames(failed)} failed the content check. Settings → Troubleshooting shows what is affected.`
               : `Verified file contents across ${plural(targets.length, "version")}.`) +

@@ -16,7 +16,7 @@ import type { FileSpecificNote, ScanResult, VaultState } from "../engine/types";
 import { formatRevisionNumber, openExistingVault } from "../engine/vault-service";
 import { resolveManagedProject, type ManagedProject, type WorkspaceState } from "../engine/workspace-service";
 import { projectGuideTarget, refreshGuidesAfter } from "./offline-guide-refresh";
-import { isProjectBlocked, renamedNotice, type OpenProjectLookup } from "./project-lookup";
+import { isProjectBlocked, readOnlyReason, renamedNotice, type OpenProjectLookup } from "./project-lookup";
 import type { AssertProjectWritable, Context, Perform, StatusBanner } from "./types";
 
 export type UseCaptureActionsArgs = {
@@ -132,7 +132,7 @@ export function useCaptureActions({
         knownHashes = undefined;
       }
       if (isProjectBlocked(current)) {
-        const message = `This project is read-only. ${current.issues.join(" ")}`;
+        const message = readOnlyReason(current);
         throw current.workingFolders[branchId] ? new Error(message) : noFolder(context, message);
       }
       folders = current.workingFolders;

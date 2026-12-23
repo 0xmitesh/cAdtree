@@ -9,6 +9,7 @@ import { MAIN_BRANCH_ID, type ScanResult, type VaultState } from "../engine/type
 import { openExistingVault } from "../engine/vault-service";
 import { createManagedBranch, type ManagedProject, type WorkspaceState } from "../engine/workspace-service";
 import { projectGuideTarget, refreshGuidesAfter } from "./offline-guide-refresh";
+import { isProjectBlocked, readOnlyReason } from "./project-lookup";
 import { pathBudgetWarnSentence } from "../utils/path-budget-message";
 import type { AssertProjectWritable, Perform, StatusBanner } from "./types";
 import type { useApplicationActions } from "./useApplicationActions";
@@ -91,7 +92,8 @@ export function useBranchActions({
     setStatusBanner(null);
     await perform("scan", async (context) => {
       // The folders come from this read: a case folder that was just put right is connected in it.
-      const folders = (await assertProjectWritable(context, true))?.workingFolders ?? workingFolders;
+      const read = await assertProjectWritable(context, true);
+      const folders = read?.workingFolders ?? workingFolders;
       const state = await openExistingVault(vaultDir);
       if (!context.current()) return;
       applyVaultState(state);
@@ -122,6 +124,8 @@ export function useBranchActions({
           delete updated[branchId];
           return updated;
         });
+        // A read-only project may be why there is no folder: give that reason, as checking the files does.
+        if (!folder && read && isProjectBlocked(read)) throw new Error(readOnlyReason(read));
       }
       const warning = workspace && managedProject
         ? await persistWorkspace(

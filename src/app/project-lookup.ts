@@ -11,6 +11,8 @@ export const PROJECT_NOT_FOUND =
 /** A project with a reason to stay read-only, as read from disk. */
 export const isProjectBlocked = (project: ManagedProject) =>
   !project.ready || project.issues.length > 0;
+export const readOnlyReason = (project: ManagedProject) =>
+  `This project is read-only. ${project.issues.join(" ")}`;
 /** Info-level stop: the open project was re-found at a new folder and nothing was written. */
 export class ProjectRenamedNotice extends Error {}
 export const renamedNotice = (project: ManagedProject) =>
