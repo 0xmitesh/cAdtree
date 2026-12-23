@@ -50,6 +50,10 @@ The disconnected home screen uses `HomeWelcome.tsx`: product context, a static l
 
 Reloading reuses the same samples without overwriting preview edits. For a fresh seed, use a fresh browser profile/context or clear this development origin’s site data. Incomplete setup is retained and a new synthetic retry folder is used; a completion marker and a browser lock prevent reusing partial data or racing concurrent setup. Version v4 is separate from earlier preview versions' data. No samples or preview controls are imported by the production entry.
 
+## Content security policy
+
+The built app sets a content security policy: `src/security/content-security-policy.ts` writes it into `index.html` during `npm run build`. It refuses everything that is not listed, and lists Google addresses only when the build has the sign-in or Drive backup settings. A new kind of resource (a web font, a worker, video, a `blob:` picture, inline script or style text, another host) needs its own entry, or the built app refuses it. The dev server and the browser tests set no policy, so check such a change with `npm run build` and `npx vite preview`, and watch the browser console.
+
 ## Isolated component fixtures
 
 `tests/preview.html` and `tests/preview.tsx` are an explicitly labelled component harness for graph edge cases, damaged records, recovery-dialog behavior, and note interaction tests. Their mocked shell and callbacks are not the current application layout. Use the multi-workspace preview above for full application UX reviews. Existing `tests/browser/workspace.spec.ts` deliberately uses this isolated harness; actual-App coverage lives in `home.spec.ts` and `layout.spec.ts`.
