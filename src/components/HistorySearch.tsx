@@ -45,13 +45,23 @@ export function HistorySearch({
     notSearched.versions.length
       ? `${notSearched.versions.map(formatRevisionNumber).join(", ")} could not be read`
       : "",
+    notSearched.unnumberedVersions
+      ? `${plural(notSearched.unnumberedVersions, "saved version")} could not be read`
+      : "",
     notSearched.cases
-      ? `${plural(notSearched.cases, "design case record")} could not be read`
+      ? `${plural(notSearched.cases, "design case")} could not be read`
       : "",
     notSearched.unfinishedSaves
       ? `${plural(notSearched.unfinishedSaves, "unfinished save")} ${notSearched.unfinishedSaves === 1 ? "is" : "are"} not part of History`
       : "",
   ].filter(Boolean);
+  // Said apart from "Not searched": the words of a damaged version may well have been searched.
+  const damaged = notSearched.damaged
+    ? `${plural(notSearched.damaged, missed.length ? "other record" : "record")} ${notSearched.damaged === 1 ? "is" : "are"} damaged.`
+    : "";
+  const leftOut = [missed.length ? `Not searched: ${missed.join("; ")}.` : "", damaged]
+    .filter(Boolean)
+    .join(" ");
   return (
     <div className="history-search" role="search">
       <label>
@@ -74,12 +84,10 @@ export function HistorySearch({
           ? ""
           : hits.length
             ? plural(hits.length, "result")
-            : `No match in ${missed.length ? "what could be searched" : "version names, notes, reasons or case names"}.`}
+            : `No match in ${leftOut ? "what could be searched" : "version names, notes, reasons or case names"}.`}
       </p>
-      {searching && missed.length ? (
-        <Notice type="info">
-          Not searched: {missed.join("; ")}. See Settings, under Troubleshooting.
-        </Notice>
+      {searching && leftOut ? (
+        <Notice type="info">{leftOut} See Settings, under Troubleshooting.</Notice>
       ) : null}
       {searching && hits.length ? (
         <ul className="history-search-results" aria-label="Search results">

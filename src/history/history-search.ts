@@ -30,11 +30,15 @@ export interface HistorySearchHit {
 
 export interface HistorySearchResult {
   hits: HistorySearchHit[];
-  /** Records whose text could not be searched. */
+  /** What could not be searched, and the damaged records left over from that. */
   notSearched: {
+    /** Saved versions whose text could not be searched: their numbers, and how many have none. */
     versions: number[];
+    unnumberedVersions: number;
     cases: number;
     unfinishedSaves: number;
+    /** Damaged records that are not one of the unread versions or cases above. */
+    damaged: number;
   };
 }
 
@@ -124,24 +128,54 @@ export function searchHistory(state: VaultState, query: string): HistorySearchRe
     }
   }
 
-  const readCases = new Set(state.branches.map((branch) => branch.branchId));
-  const unreadCases = new Set(
-    state.corruptedRecords
-      .map((record) => /^branches\/(.+?)(?:\.ready)?(?:\.json)?$/.exec(record.recordPath)?.[1])
-      .filter((id): id is string => Boolean(id) && !readCases.has(id!)),
-  );
+  return { hits: [...caseHits, ...versionHits], notSearched: leftOut(state) };
+}
 
+/** `branches/<id>`, and its `.json`, `.branch.json` and `.ready.json` records. */
+const CASE_RECORD = /^branches\/(.+?)(?:\.(?:branch|ready))?(?:\.json)?$/;
+/** `completed/<id>.done.json` and `revisions/<id>.manifest.json`. */
+const VERSION_RECORD = /^(?:completed|revisions)\/(.+?)\.(?:done|manifest)\.json$/;
+
+/**
+ * What search could not read. Every damaged record lands in exactly one place: with the
+ * version or the case it belongs to when that one could not be searched (counted once,
+ * however many records name it), otherwise with the other damaged records. A kind of
+ * record this does not know is one of those, so it is never passed over.
+ */
+function leftOut(state: VaultState): HistorySearchResult['notSearched'] {
+  const readCases = new Set(state.branches.map((branch) => branch.branchId));
+  const inHistory = new Set(state.revisions.map((revision) => revision.manifest.revisionId));
+  const unfinished = state.incompleteAttempts.filter(
+    (attempt) => attempt.kind === 'uncompleted_manifest',
+  );
+  // The number of each version that could not be searched, or null when no record gives one.
+  const versions = new Map<string, number | null>(
+    state.revisions
+      .filter(unreadable)
+      .map(({ manifest }) => [manifest.revisionId, manifest.displayNumber]),
+  );
+  const cases = new Set<string>();
+  let damaged = 0;
+  for (const record of state.corruptedRecords) {
+    const caseId = CASE_RECORD.exec(record.recordPath)?.[1];
+    const versionId = VERSION_RECORD.exec(record.recordPath)?.[1];
+    if (caseId && !readCases.has(caseId)) cases.add(caseId);
+    else if (versions.has(record.revisionId ?? '') || versions.has(versionId ?? '')) continue;
+    // History leaves this version out altogether: its completion record is damaged.
+    else if (versionId && !inHistory.has(versionId))
+      versions.set(
+        versionId,
+        unfinished.find((attempt) => attempt.id === versionId)?.version?.displayNumber ?? null,
+      );
+    else damaged += 1;
+  }
+  const numbers = [...versions.values()].filter((number): number is number => number !== null);
   return {
-    hits: [...caseHits, ...versionHits],
-    notSearched: {
-      versions: state.revisions
-        .filter(unreadable)
-        .map((revision) => revision.manifest.displayNumber)
-        .sort((a, b) => a - b),
-      cases: unreadCases.size,
-      unfinishedSaves: state.incompleteAttempts.filter(
-        (attempt) => attempt.kind === 'uncompleted_manifest',
-      ).length,
-    },
+    versions: numbers.sort((a, b) => a - b),
+    unnumberedVersions: versions.size - numbers.length,
+    cases: cases.size,
+    // A saved version with a damaged completion record is not an unfinished save.
+    unfinishedSaves: unfinished.filter((attempt) => !versions.has(attempt.id)).length,
+    damaged,
   };
 }

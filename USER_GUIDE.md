@@ -236,7 +236,7 @@ After connecting a home, **Home options** appears beside **Create workspace** an
 
 Use **Search versions and notes** at the top of History to find what you or others wrote in the open project: version names, **Why**, **What you noticed**, older Descriptions, file notes, and design case names and their reasons. Letter case does not matter, and when you type several words, every word has to appear in the same version or case. Each result says which version it is and on which case; choose it to open that version. A design case result opens the latest version saved on that case, or the version it starts from if nothing is saved on it yet. Versions on hidden cases are found too, and opening one turns **Show hidden cases** on. Press Escape to clear the box.
 
-If some records cannot be read, the results say what was not searched, so **No match** then means no match in what could be searched. Search covers one project at a time. It does not search file contents or references (the **References** tab has its own search), and it writes nothing to your folders.
+If some records cannot be read, the results say which saved versions and design cases were not searched, so **No match** then means no match in what could be searched. They also say how many other records are damaged; **Settings**, under **Troubleshooting**, lists each one. Search covers one project at a time. It does not search file contents or references (the **References** tab has its own search), and it writes nothing to your folders.
 
 ### File history
 

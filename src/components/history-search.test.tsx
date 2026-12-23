@@ -139,6 +139,6 @@ test("says which records were not searched, also when nothing matches", () => {
   assert.equal(status(), "No match in what could be searched.");
   assert.match(
     ui.getByText(/^Not searched:/).textContent!,
-    /^Not searched: V4 could not be read; 1 design case record could not be read; 1 unfinished save is not part of History\./,
+    /^Not searched: V4 could not be read; 1 design case could not be read; 1 unfinished save is not part of History\. 1 other record is damaged\. See Settings, under Troubleshooting\./,
   );
 });
