@@ -173,3 +173,13 @@ test("an excerpt for several words shows each of them", () => {
   assert.ok(excerpt.length < 500, `${excerpt.length} characters`);
   assert.equal(ui.container.querySelectorAll(".history-search-match mark").length, 3);
 });
+
+test("Escape on a result clears the search and returns to the box", () => {
+  const { ui, type, box } = view(searchable());
+  type("flange");
+  const result = within(ui.getByRole("list", { name: "Search results" })).getByRole("button");
+  result.focus();
+  fireEvent.keyDown(result, { key: "Escape" });
+  assert.equal((box as HTMLInputElement).value, "");
+  assert.equal(document.activeElement, box);
+});

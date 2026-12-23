@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import type { VaultState } from "../engine/types";
 import {
   searchHistory,
@@ -57,6 +57,7 @@ export function HistorySearch({
   onOpen: (hit: HistorySearchHit) => void;
 }) {
   const [query, setQuery] = useState("");
+  const box = useRef<HTMLInputElement>(null);
   const { hits, notSearched } = useMemo(() => searchHistory(state, query), [state, query]);
   const patterns = useMemo(() => searchPatterns(query), [query]);
   const searching = patterns.length > 0;
@@ -82,20 +83,25 @@ export function HistorySearch({
     .filter(Boolean)
     .join(" ");
   return (
-    <div className="history-search" role="search">
+    <div
+      className="history-search"
+      role="search"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !query) return;
+        event.preventDefault();
+        setQuery("");
+        box.current?.focus();
+      }}
+    >
       <label>
         <span>Search versions and notes</span>
         <input
+          ref={box}
           className="file-picker-input"
           type="search"
           value={query}
           placeholder="Words from a name, note, reason or case"
           onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape" || !query) return;
-            event.preventDefault();
-            setQuery("");
-          }}
         />
       </label>
       <p className="history-search-status muted small" role="status">
