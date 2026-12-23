@@ -1,6 +1,6 @@
-import type { TutorialDefinition } from "./start-tutorial";
+import type { ImageTutorial } from "./image-tutorial";
 
-export const COMPARE_APPLY_RECOVER_TUTORIAL: TutorialDefinition = {
+export const COMPARE_APPLY_RECOVER_TUTORIAL: ImageTutorial = {
   id: "compare-apply-recover",
   title: "Compare, copy and bring back",
   steps: [

@@ -97,7 +97,7 @@ test("Tutorial 4 supports keyboard carousel controls, Close and a fresh replay; 
   for (const title of ["Start with cAdtree", "Save your first version", "Bring existing work into cAdtree"]) {
     fireEvent.click(within(ui.getByRole("article", { name: title })).getByRole("button", { name: "Start tutorial" }));
     const previous = within(ui.getByRole("dialog", { name: title }));
-    assert.ok(previous.getByText(title === "Save your first version" ? "Step 1 of 7" : "Step 1 of 6"));
+    assert.ok(await previous.findByText(/^Step 1 of \d$/));
     fireEvent.click(previous.getByRole("button", { name: "Close" }));
   }
   const trigger = within(ui.getByRole("article", { name: tutorial.title })).getByRole("button", { name: "Start tutorial" });

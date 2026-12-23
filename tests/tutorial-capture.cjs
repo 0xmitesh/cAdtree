@@ -114,7 +114,7 @@ let count = 0;
       async shot(file, ...locators) {
         // Smaller top margins where the usual one would catch the bottom of the content above.
         const top = file.endsWith('step-6-get-version') ? 0
-          : /(start-with-cadtree\/step-5|bring-existing-work\/step-6)-main-folder-path$/.test(file) ? 6 : 8;
+          : file.endsWith('step-6-main-folder-path') ? 6 : 8;
         await page.mouse.move(0, 0);
         // Start from the top of the page so a heading is never cut off; scroll only for what is further down.
         await page.evaluate(() => window.scrollTo(0, 0));
@@ -183,43 +183,6 @@ let count = 0;
   }
 
   try {
-    // Tutorial 1: a first home, workspace, project and Main folder path.
-    await scenario('first', async (ui) => {
-      const { page } = ui;
-      const start = ui.button('Start my cAdtree home');
-      await ui.mark(start);
-      await ui.shot('start-with-cadtree/step-2-start-home', page.locator('.welcome-return'), page.locator('.welcome-new'));
-      await start.click();
-      await ui.button('Choose folder').click();
-      const setup = ui.dialog('Complete home setup');
-      await setup.getByRole('textbox', { name: 'cAdtree home folder address' }).fill('C:\\Users\\you\\Documents\\Cadtree');
-      await ui.mark(ui.button('Complete setup', setup));
-      await ui.shot('start-with-cadtree/step-2-complete-home-setup', setup);
-      await ui.button('Complete setup', setup).click(); await ui.idle();
-      const createWorkspace = page.getByRole('button', { name: 'Create workspace' }).first();
-      await ui.mark(createWorkspace);
-      await page.setViewportSize({ width: 1100, height: 440 });
-      await ui.shot('start-with-cadtree/step-3-my-workspaces', page.locator('main'));
-      await page.setViewportSize({ width: 1100, height: 1000 });
-      await createWorkspace.click();
-      const workspace = ui.dialog('Create workspace');
-      await workspace.getByRole('textbox').first().fill('My Workspace');
-      await ui.shot('start-with-cadtree/step-3-create-workspace-dialog', workspace);
-      await ui.button('Create workspace', workspace).click(); await ui.idle();
-      if (await ui.button('Open workspace').count()) { await ui.button('Open workspace').click(); await ui.idle(); }
-      const createProject = page.getByRole('button', { name: 'Create project' }).first();
-      await ui.mark(createProject);
-      await page.setViewportSize({ width: 1100, height: 520 });
-      await ui.shot('start-with-cadtree/step-4-workspace-projects', page.locator('main'));
-      await page.setViewportSize({ width: 1100, height: 1000 });
-      await createProject.click();
-      const project = ui.dialog('Create project');
-      await project.getByRole('textbox').first().fill('My Project');
-      await ui.shot('start-with-cadtree/step-4-create-project-dialog', project);
-      await ui.button('Create project', project).click(); await ui.idle({ keepMessage: true });
-      await ui.mainFolderMessage('start-with-cadtree/step-5-main-folder-path');
-    });
-
     // Tutorial 2: the first version and its references.
     await scenario('save', async (ui) => {
       const { page } = ui;

@@ -1,0 +1,175 @@
+import type { ReactNode } from "react";
+import {
+  BookOpen, Check, ChevronRight, Copy, Folder, FolderOpen, GitBranch, History, House, Plus, ScanLine, Settings,
+  type LucideIcon,
+} from "lucide-react";
+import { app, type AppText } from "./app-labels";
+
+/**
+ * Drawing parts for tutorial scenes. They look like the app but do nothing: plain spans, no controls.
+ * `t` names an element so a beat can point at it. Labels take AppText only, so every one is checked
+ * against the app; made-up names (projects, files) go into the props that take strings.
+ */
+type Target = { t?: string };
+
+export function Mark({ size = 14 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 29 31" fill="none" stroke="currentColor" strokeWidth="3">
+      <path d="M8 25V7M8 18C8 12 21 18 21 7" /><circle cx="8" cy="25" r="3" /><circle cx="8" cy="6" r="3" /><circle cx="21" cy="6" r="3" />
+    </svg>
+  );
+}
+
+export type RailView = "workspaces" | "history" | "changes" | "references" | "settings";
+export interface TreeRow { name: string; kind: "home" | "folder" | "case"; on?: boolean; t?: string }
+
+const NAV: [RailView, AppText, LucideIcon][] = [
+  ["history", app.navHistory, History],
+  ["changes", app.navChanges, ScanLine],
+  ["references", app.navReferences, BookOpen],
+  ["settings", app.navSettings, Settings],
+];
+
+/** The browser tab with cAdtree in it. `project` adds the project part of the rail. */
+export function AppWindow({ view, tree = [], project, changed, dialog, children }: {
+  view?: RailView; tree?: TreeRow[]; project?: boolean; changed?: boolean; dialog?: ReactNode; children: ReactNode;
+}) {
+  return (
+    <div className="sc-win sc-app" data-pane="main">
+      <div className="sc-tabs"><span className="sc-tab" data-t="tab"><Mark size={11} />cAdtree</span></div>
+      <div className="sc-body">
+        <div className="sc-rail" data-pane="rail">
+          <span className="sc-brand"><Mark size={18} /><span>cAdtree<i>.</i></span></span>
+          <span className={`sc-nav${view === "workspaces" ? " on" : ""}`} data-t="nav-workspaces"><FolderOpen size={13} />{app.navWorkspaces}</span>
+          {tree.length ? <span className="sc-raillabel">{app.explorer}</span> : null}
+          {tree.map((row, index) => (
+            <span key={row.name} className={`sc-nav${row.on ? " on" : ""}`} style={{ paddingLeft: 8 + treeDepth(tree, index) * 9 }} data-t={row.t ?? `tree-${row.name}`}>
+              {row.kind === "home" ? <House size={12} /> : row.kind === "case" ? <GitBranch size={12} /> : <Folder size={12} />}
+              <span className="sc-clip">{row.name}</span>
+            </span>
+          ))}
+          {project ? <>
+            <span className="sc-raillabel">{app.railProject}</span>
+            {NAV.map(([id, label, Icon]) => (
+              <span key={id} className={`sc-nav${view === id ? " on" : ""}`} data-t={`nav-${id}`}>
+                <Icon size={13} />{label}{id === "changes" && changed ? <span className="sc-dot" /> : null}
+              </span>
+            ))}
+          </> : null}
+        </div>
+        <div className="sc-page" data-scroll><div className="sc-scroll">{children}</div></div>
+        {dialog}
+      </div>
+    </div>
+  );
+}
+
+/** Home, workspace and project rows step in one level each; all cases share the last level. */
+function treeDepth(tree: TreeRow[], index: number) {
+  return tree.slice(0, index).filter((row) => row.kind !== "case").length;
+}
+
+export function Btn({ t, primary, link, off, wide, icon: Icon, children }: Target & {
+  primary?: boolean; link?: boolean; off?: boolean; wide?: boolean; icon?: LucideIcon; children: AppText;
+}) {
+  const look = [primary && "primary", link && "link", off && "off", wide && "wide"].filter(Boolean).join(" ");
+  return <span className={`sc-btn ${look}`} data-t={t}>{Icon ? <Icon size={13} /> : null}{children}</span>;
+}
+
+export function PageHead({ t, eyebrow, title, sub, actions }: Target & {
+  eyebrow?: AppText; title: string; sub?: ReactNode; actions?: ReactNode;
+}) {
+  return (
+    <div className="sc-head">
+      <div className="sc-col" data-t={t} style={{ position: "relative" }}>
+        {eyebrow ? <span className="sc-eyebrow">{eyebrow}</span> : null}
+        <span className="sc-title">{title}<i>.</i></span>
+        {sub ? <span className="sc-muted">{sub}</span> : null}
+      </div>
+      {actions ? <div className="sc-actions">{actions}</div> : null}
+    </div>
+  );
+}
+
+/** The line above every project page: the project and the case that is open. */
+export function ProjectLine({ project, name = "Main" }: { project: string; name?: string }) {
+  return <div className="sc-context"><b>{project}</b><span data-t="case-line" style={{ position: "relative" }}>{app.caseLabel} <b>{name}</b></span></div>;
+}
+
+export function Msg({ t = "message", children, action }: Target & { children: ReactNode; action?: ReactNode }) {
+  return <div className="sc-msg" data-t={t}><Check size={13} /><span className="sc-grow">{children} {action}</span></div>;
+}
+
+export function Banner({ t, title, children }: Target & { title: AppText; children: ReactNode }) {
+  return <div className="sc-banner" data-t={t}><Check size={14} /><span className="sc-col"><span className="sc-strong">{title}</span><span className="sc-muted">{children}</span></span></div>;
+}
+
+export function EmptyPanel({ title, children }: { title: AppText; children: AppText }) {
+  return <div className="sc-panel sc-empty"><div className="sc-strong">{title}</div><div className="sc-muted">{children}</div></div>;
+}
+
+export function Field({ t, label, value, hint, help, on }: Target & {
+  label: AppText; value: string; hint?: AppText; help?: AppText; on?: boolean;
+}) {
+  return (
+    <div className="sc-field">
+      {label}
+      <span className={`sc-input${on ? " on" : ""}`} data-t={t}>{value || (hint && !on ? <span className="ph">{hint}</span> : null)}</span>
+      {help ? <span className="sc-help">{help}</span> : null}
+    </div>
+  );
+}
+
+export function Dialog({ title, children, actions, wide }: { title: AppText; children: ReactNode; actions: ReactNode; wide?: boolean }) {
+  return (
+    <div className="sc-veil">
+      <div className="sc-dialog" style={wide ? { width: "min(470px,100%)" } : undefined}>
+        <span className="sc-dialoghead">{title}</span>
+        <div className="sc-dialogbody" data-scroll><div className="sc-scroll">{children}</div></div>
+        <div className="sc-dialogfoot">{actions}</div>
+      </div>
+    </div>
+  );
+}
+
+export function Doc({ name }: { name: string }) {
+  return <span className="sc-doc">{name.split(".").pop()!.slice(0, 4).toUpperCase()}</span>;
+}
+
+export interface OsFile { name: string; folder?: boolean; on?: boolean; /** The name is being typed. */ edit?: boolean; t?: string }
+
+/**
+ * A drawn File Explorer window. With `picker` it is the folder window a browser opens,
+ * with its New folder and Select Folder buttons.
+ */
+export function OsWindow({ title, address, addressOn, files, menu, picker }: {
+  title: string; address: string; addressOn?: boolean; files: OsFile[];
+  /** Right-click menu: items, and the one under the pointer. */
+  menu?: { items: string[]; on?: string }; picker?: boolean;
+}) {
+  return (
+    <div className="sc-win sc-os" data-pane="os">
+      <div className="sc-ostitle"><span className="sc-folder" />{title}<span className="sc-osctl"><span>&#x2212;</span><span>&#x25A1;</span><span>&#x2715;</span></span></div>
+      <div className="sc-osbar">
+        <span className={`sc-osaddr${addressOn ? " on" : ""}`} data-t="os-address"><span className="sc-clip">{address}</span></span>
+        {picker ? <span className="sc-osbtn" data-t="os-new"><Plus size={12} />New folder</span> : null}
+      </div>
+      <div className="sc-oslist" data-t="os-list">
+        {files.map((file) => (
+          <div key={file.t ?? file.name} className={`sc-osfile${file.on ? " on" : ""}`} data-t={file.t ?? `os-${file.name}`}>
+            {file.folder ? <span className="sc-folder" /> : <Doc name={file.name} />}
+            <span className={file.edit ? "edit" : "sc-clip"}>{file.name}</span>
+          </div>
+        ))}
+        {menu ? (
+          <div className="sc-menu">
+            {menu.items.map((item) => <span key={item} className={item === menu.on ? "on" : ""} data-t={`menu-${item}`}>{item}{item === "Copy as path" ? <i className="sc-muted">Ctrl+Shift+C</i> : null}</span>)}
+          </div>
+        ) : null}
+      </div>
+      {picker ? <div className="sc-osfoot"><span className="sc-osbtn box main" data-t="os-select">Select Folder</span><span className="sc-osbtn box">Cancel</span></div> : null}
+    </div>
+  );
+}
+
+export { ChevronRight, Copy, Folder, FolderOpen, GitBranch, Plus };

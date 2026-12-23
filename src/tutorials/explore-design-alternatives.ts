@@ -1,6 +1,6 @@
-import type { TutorialDefinition } from "./start-tutorial";
+import type { ImageTutorial } from "./image-tutorial";
 
-export const EXPLORE_DESIGN_ALTERNATIVES_TUTORIAL: TutorialDefinition = {
+export const EXPLORE_DESIGN_ALTERNATIVES_TUTORIAL: ImageTutorial = {
   id: "explore-design-alternatives",
   title: "Explore design alternatives",
   steps: [

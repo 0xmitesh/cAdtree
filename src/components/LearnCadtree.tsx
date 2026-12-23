@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { ArrowRight, File, Folder, FolderOpen, House } from "lucide-react";
-import { START_TUTORIAL, type TutorialDefinition } from "../tutorials/start-tutorial";
+import { START_WITH_CADTREE, type TutorialEntry } from "../tutorials/catalog";
+import type { ImageTutorial } from "../tutorials/image-tutorial";
 import { SAVE_FIRST_REVISION_TUTORIAL } from "../tutorials/save-first-revision";
 import { BRING_EXISTING_WORK_TUTORIAL } from "../tutorials/bring-existing-work";
 import { EXPLORE_DESIGN_ALTERNATIVES_TUTORIAL } from "../tutorials/explore-design-alternatives";
 import { COMPARE_APPLY_RECOVER_TUTORIAL } from "../tutorials/compare-apply-recover";
 import { TutorialViewerModal } from "./TutorialViewerModal";
 
+type AnyTutorial = TutorialEntry | ImageTutorial;
 type Preview = "home" | "revision" | "existing" | "alternatives" | "compare";
 type TutorialCard = {
   id: string;
@@ -15,19 +17,19 @@ type TutorialCard = {
   preview: Preview;
   category: "primary" | "secondary";
 } & (
-  | { status: "available"; tutorial: TutorialDefinition }
+  | { status: "available"; tutorial: AnyTutorial }
   | { status: "coming-soon" }
 );
 
 const TUTORIAL_CARDS: TutorialCard[] = [
   {
     id: "start-with-cadtree",
-    title: START_TUTORIAL.title,
-    description: "Set up cAdtree home, create a workspace and create your first project.",
+    title: START_WITH_CADTREE.title,
+    description: START_WITH_CADTREE.description,
     preview: "home",
     category: "primary",
     status: "available",
-    tutorial: START_TUTORIAL,
+    tutorial: START_WITH_CADTREE,
   },
   {
     id: "first-revision",
@@ -113,10 +115,10 @@ function TutorialPreview({ kind }: { kind: Preview }) {
 
 export function LearnCadtree({ busy, onStartTutorial, showHeading = true }: {
   busy: boolean;
-  onStartTutorial?: (tutorial: TutorialDefinition) => void;
+  onStartTutorial?: (tutorial: AnyTutorial) => void;
   showHeading?: boolean;
 }) {
-  const [activeTutorial, setActiveTutorial] = useState<TutorialDefinition | null>(null);
+  const [activeTutorial, setActiveTutorial] = useState<AnyTutorial | null>(null);
   return (
     <section className="welcome-learn" aria-labelledby={showHeading ? "learn-cadtree-title" : undefined} aria-label={showHeading ? undefined : "Learn cAdtree"}>
       <header className="learn-heading">
@@ -134,7 +136,7 @@ export function LearnCadtree({ busy, onStartTutorial, showHeading = true }: {
                 <div className="learn-card-action">
                   {card.status === "available" ? (
                     <>
-                      <span className="learn-card-meta">{card.tutorial.steps.length} steps</span>
+                      <span className="learn-card-meta">{typeof card.tutorial.steps === "number" ? card.tutorial.steps : card.tutorial.steps.length} steps</span>
                       <button type="button" className="text-button learn-start" disabled={busy}
                         aria-describedby={`learn-${card.id} learn-${card.id}-description`}
                         onClick={() => (onStartTutorial ?? setActiveTutorial)(card.tutorial)}>

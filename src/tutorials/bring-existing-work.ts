@@ -1,6 +1,6 @@
-import type { TutorialDefinition } from "./start-tutorial";
+import type { ImageTutorial } from "./image-tutorial";
 
-export const BRING_EXISTING_WORK_TUTORIAL: TutorialDefinition = {
+export const BRING_EXISTING_WORK_TUTORIAL: ImageTutorial = {
   id: "bring-existing-work",
   title: "Bring existing work into cAdtree",
   steps: [

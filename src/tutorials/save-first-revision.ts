@@ -1,6 +1,6 @@
-import type { TutorialDefinition } from "./start-tutorial";
+import type { ImageTutorial } from "./image-tutorial";
 
-export const SAVE_FIRST_REVISION_TUTORIAL: TutorialDefinition = {
+export const SAVE_FIRST_REVISION_TUTORIAL: ImageTutorial = {
   id: "save-first-revision",
   title: "Save your first version",
   steps: [

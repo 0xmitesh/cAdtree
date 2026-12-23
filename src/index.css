@@ -3606,6 +3606,137 @@ input::placeholder {
   gap: 8px;
 }
 
+/* The scene tutorials: the drawn screen left, the same actions in words right. */
+.modal:has(.scene-player) {
+  width: min(1140px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+}
+.scene-player {
+  --sc-h: clamp(300px, calc(100vh - 400px), 440px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 316px;
+  align-items: start;
+  gap: 14px 22px;
+}
+.scene-player h4,
+.tutorial-notes h4 {
+  font-size: 13px;
+  font-weight: 650;
+}
+.modal .scene-caption {
+  display: none;
+}
+.scene-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.scene-play {
+  min-width: 92px;
+}
+.scene-position {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.scene-replay {
+  margin-left: auto;
+}
+.scene-words ol {
+  display: grid;
+  gap: 2px;
+  margin: 6px 0 0;
+  counter-reset: action;
+}
+.scene-words li button {
+  display: flex;
+  gap: 9px;
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 6px;
+  color: #42514f;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  counter-increment: action;
+}
+.scene-words li button::before {
+  content: counter(action);
+  min-width: 14px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.scene-words li button:hover {
+  background: #f2f6f3;
+}
+.scene-words li button[aria-current] {
+  background: #e3f1ec;
+  color: #1c3b36;
+}
+.modal .scene-note {
+  margin: 10px 0 0;
+  padding: 0 9px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.tutorial-notes {
+  margin-top: 16px;
+}
+.tutorial-notes ul {
+  display: grid;
+  gap: 4px;
+  margin: 5px 0 0;
+  padding-left: 18px;
+  color: #344b3b;
+  font-size: 13px;
+  line-height: 1.55;
+  list-style: disc;
+}
+/* The step buttons stay in reach when a pane is taller than the window. */
+.modal:has(.scene-player) {
+  scroll-padding-bottom: 80px;
+}
+.modal:has(.scene-player) .tutorial-modal-actions {
+  position: sticky;
+  z-index: 1;
+  bottom: calc(-1 * var(--modal-pad));
+  margin: 18px calc(-1 * var(--modal-pad)) calc(-1 * var(--modal-pad));
+  padding: 12px var(--modal-pad) 14px;
+  border-top: 1px solid #e4eae3;
+  background: #fff;
+}
+@media (max-width: 860px) {
+  .modal:has(.scene-player) {
+    width: calc(100vw - 16px);
+    max-height: calc(100vh - 16px);
+  }
+  .scene-player {
+    --sc-h: min(380px, calc(100vh - 330px));
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .modal .scene-caption {
+    display: block;
+    min-height: 42px;
+    margin: 10px 0 0;
+    color: #253338;
+    line-height: 1.5;
+  }
+}
+@media (max-width: 480px) {
+  .modal:has(.scene-player) {
+    --modal-pad: 16px;
+  }
+  .modal:has(.scene-player) .tutorial-modal-actions {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .modal:has(.scene-player) .tutorial-modal-actions .button {
+    padding-inline: 10px;
+  }
+}
+
 .shell-top-bar {
   position: absolute;
   top: 8px;
