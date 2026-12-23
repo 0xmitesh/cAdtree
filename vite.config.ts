@@ -2,7 +2,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
 import { defineConfig, loadEnv, type ViteDevServer } from "vite";
-import { contentSecurityPolicyPlugin } from "./src/security/content-security-policy";
+import { contentSecurityPolicyPlugin } from "./src/security/content-security-policy.ts";
 
 export default defineConfig(({ command, mode }) => {
   return {

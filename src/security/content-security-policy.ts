@@ -1,6 +1,6 @@
 import type { Plugin } from 'vite';
-import { readFirebaseConfig } from '../auth/firebase-config';
-import { readGoogleDriveClientId } from '../backup/google-drive-config';
+import { readFirebaseConfig } from '../auth/firebase-config.ts';
+import { readGoogleDriveClientId } from '../backup/google-drive-config.ts';
 
 /**
  * The content security policy of the built app: everything is refused unless it is listed
