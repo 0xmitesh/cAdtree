@@ -28,11 +28,12 @@ const whenACaseHelps = defineScene<{ step: number }>({
   view: ({ step }) => (
     <div className="sc-lanes" data-pane="main" data-t="lanes">
       <div className="sc-lane" data-t="lane-main"><b>Main</b></div>
+      {step > 0 ? <div className="sc-lane case" data-t="lane-case"><b>{CASE}</b><span className="sc-muted">design case</span></div> : null}
+      {/* From the middle of V2 to the middle of the case card; both cards lie on top of the ends. */}
+      {step > 0 ? <div className="sc-elbow" /> : null}
       <VersionCard t="v1" name="V1" look={{}} text="First complete lamp" />
       <VersionCard t="v2" name="V2" look={{ base: 56 }} text={SUMMARY_2} />
       {step > 3 ? <VersionCard t="v4" name="V4" look={{ base: 56, light: true }} text="Lighter shade" /> : null}
-      {step > 0 ? <div className="sc-lane case" data-t="lane-case"><b>{CASE}</b><span className="sc-muted">design case</span></div> : null}
-      {step > 0 ? <div className="sc-elbow" /> : null}
       {step > 0 ? <VersionCard t="v3" name={step > 2 ? "V3" : "Case folder"} tone={step > 2 ? "case" : "draft"} look={{ base: 56, stand: step > 1 ? 66 : 46 }} text={step > 2 ? SUMMARY_3 : step > 1 ? "Not saved yet" : "Same files as V2"} /> : null}
     </div>
   ),

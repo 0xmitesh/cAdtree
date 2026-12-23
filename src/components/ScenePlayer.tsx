@@ -55,7 +55,7 @@ function offsetIn(element: HTMLElement, root: HTMLElement) {
 function drawingSize(width: number, height: number, screen: boolean) {
   if (width < NARROW || !height) return { w: width, h: height };
   const shape = width / height;
-  const w = screen ? Math.max(width / 1.2, 900, 400 * shape) : 430 * shape;
+  const w = screen ? Math.max(width / 1.2, 900, 400 * shape) : 390 * shape;
   return { w, h: w / shape };
 }
 

@@ -187,7 +187,7 @@ export const SCENE_CSS = `
 .sc-lanes .sc-card[data-t=v4]{grid-column:4}
 .sc-lanes .sc-card .face{width:84px;height:84px;margin-bottom:9px}
 .sc-lanes .sc-card .face svg{width:50px;height:76px}
-.sc-elbow{grid-area:2/2;justify-self:end;width:50%;height:88px;margin-top:-12px;border:solid #6d5bb5;border-width:0 0 2px 2px;border-radius:0 0 0 14px}
+.sc-elbow{position:absolute;grid-area:1/2/3/4;inset:76px 25% calc(50% - 60px);border:solid #6d5bb5;border-width:2px 2px 0 0;border-radius:0 14px 0 0}
 .sc-moving .sc-lane.case,.sc-moving .sc-elbow{animation:sc-in .35s ease both}
 @keyframes sc-fly{from{transform:translate(-150px,30px) scale(.7);opacity:0}}
 
@@ -247,7 +247,7 @@ export const SCENE_CSS = `
 .sc-lanes .sc-card .face{width:56px;height:60px;box-shadow:6px 8px 12px #1d2b2f2b}
 .sc-lanes .sc-card .face svg{width:36px;height:55px}
 .sc-lanes .sc-card .sc-muted{padding:0 4px;font-size:11px;line-height:1.3}
-.sc-elbow{height:72px}
+.sc-elbow{inset:60px 25% calc(50% - 50px)}
 .sc-welcome{grid-template-columns:1fr}
 }
 `;
