@@ -81,6 +81,7 @@ import {
   DRIVE_FOLDER_MIME,
   type DriveAdapter,
   type DriveItem,
+  DriveApiError,
   DriveChecksumError,
   DriveConflictError,
   verifyDriveItemIntegrity,
@@ -348,6 +349,18 @@ function isLeftOutEntry(value: unknown): value is LeftOutEntry {
   );
 }
 
+/** Cancelling and Drive failures are reported as they are, never read as a damaged record. */
+function rethrowIfDriveFailed(error: unknown, signal?: AbortSignal): void {
+  throwIfAborted(signal);
+  if (
+    error instanceof DriveTokenExpiredError ||
+    error instanceof DriveOfflineError ||
+    error instanceof DriveApiError
+  ) {
+    throw error;
+  }
+}
+
 /** What the last backup left out. A record that cannot be read is reported, never taken as "nothing". */
 async function readBackupStatus(
   drive: DriveAdapter,
@@ -364,8 +377,7 @@ async function readBackupStatus(
     if (raw.schemaVersion === 1 && Array.isArray(raw.leftOut) && raw.leftOut.every(isLeftOutEntry))
       return { leftOut: raw.leftOut };
   } catch (error) {
-    throwIfAborted(signal);
-    if (error instanceof DriveTokenExpiredError || error instanceof DriveOfflineError) throw error;
+    rethrowIfDriveFailed(error, signal);
   }
   return { leftOut: [], statusUnreadable: true };
 }
@@ -1415,7 +1427,8 @@ export async function listDriveHomeBackups(
         workspaceCount,
         projectCount,
       });
-    } catch {
+    } catch (error) {
+      rethrowIfDriveFailed(error, options?.signal);
       // Skip incomplete or unreadable backup folders.
     }
   }

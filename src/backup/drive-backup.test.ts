@@ -1245,3 +1245,29 @@ test("copies kept by Bring back that only repeat saved bytes are not uploaded; n
     ["captured", "done"],
   );
 });
+
+test("listing backups says cancelled, signed out, offline or a Drive error instead of showing none", async () => {
+  const { homeRoot, ws, proj } = await buildSampleHome();
+  await addSecondProject(ws);
+  await proj.workingFolders["branch-main"]!.writeFileText(["Parts", "Jaw.SLDPRT"], "unsaved");
+  const drive = new InMemoryDriveAdapter();
+  await backupHomeToDrive({ homeRoot, drive });
+  const nodes = (drive as unknown as { nodes: Map<string, { name: string }> }).nodes;
+  const download = drive.downloadFileStream.bind(drive);
+
+  for (const name of [".cadtree-home.json", ".cadtree-backup-status.json"]) {
+    for (const thrown of [new DriveTokenExpiredError(), new DriveOfflineError(), new DriveApiError(500, "Server error")]) {
+      drive.downloadFileStream = async (id, opts) => {
+        if (nodes.get(id)!.name === name) throw thrown;
+        return download(id, opts);
+      };
+      await assert.rejects(listDriveHomeBackups(drive), (error) => error === thrown, `${thrown.name} reading ${name}`);
+    }
+    const controller = new AbortController();
+    drive.downloadFileStream = async (id, opts) => {
+      if (nodes.get(id)!.name === name) controller.abort();
+      return download(id, opts);
+    };
+    await assert.rejects(listDriveHomeBackups(drive, { signal: controller.signal }), { name: "AbortError" });
+  }
+});
