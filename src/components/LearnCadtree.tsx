@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { ArrowRight, File, Folder, FolderOpen, House } from "lucide-react";
-import { BRING_EXISTING_WORK, SAVE_FIRST_VERSION, START_WITH_CADTREE, type TutorialEntry } from "../tutorials/catalog";
+import { BRING_EXISTING_WORK, EXPLORE_ALTERNATIVES, SAVE_FIRST_VERSION, START_WITH_CADTREE, type TutorialEntry } from "../tutorials/catalog";
 import type { ImageTutorial } from "../tutorials/image-tutorial";
-import { EXPLORE_DESIGN_ALTERNATIVES_TUTORIAL } from "../tutorials/explore-design-alternatives";
 import { COMPARE_APPLY_RECOVER_TUTORIAL } from "../tutorials/compare-apply-recover";
 import { TutorialViewerModal } from "./TutorialViewerModal";
 
@@ -49,12 +48,12 @@ const TUTORIAL_CARDS: TutorialCard[] = [
   },
   {
     id: "design-alternatives",
-    title: EXPLORE_DESIGN_ALTERNATIVES_TUTORIAL.title,
-    description: "Create a separate design direction from a saved version.",
+    title: EXPLORE_ALTERNATIVES.title,
+    description: EXPLORE_ALTERNATIVES.description,
     preview: "alternatives",
     category: "secondary",
     status: "available",
-    tutorial: EXPLORE_DESIGN_ALTERNATIVES_TUTORIAL,
+    tutorial: EXPLORE_ALTERNATIVES,
   },
   {
     id: "compare-recover",

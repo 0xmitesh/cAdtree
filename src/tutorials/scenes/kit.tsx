@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import {
-  BookOpen, Check, ChevronRight, Copy, Folder, FolderOpen, GitBranch, History, House, Plus, ScanLine, Settings,
+  BookOpen, Check, ChevronDown, ChevronRight, Copy, Folder, FolderOpen, GitBranch, History, House, Plus, ScanLine, Settings,
   type LucideIcon,
 } from "lucide-react";
 import { app, type AppText } from "./app-labels";
@@ -212,8 +212,8 @@ export function Lamp({ base = 26, stand = 46, light, size = 80 }: LampLook & { s
   );
 }
 
-/** One saved version as a card that stands in the row of versions. */
-export function VersionCard({ t, name, look, text, tone }: Target & { name: string; look: LampLook; text: string; tone?: "case" }) {
+/** One saved version as a card that stands in the row of versions. A draft is a folder with work that is not saved. */
+export function VersionCard({ t, name, look, text, tone }: Target & { name: string; look: LampLook; text: string; tone?: "case" | "draft" }) {
   return (
     <div className={`sc-card ${tone ?? ""}`} data-t={t}>
       <div className="face"><Lamp {...look} size={74} /></div>
@@ -222,4 +222,4 @@ export function VersionCard({ t, name, look, text, tone }: Target & { name: stri
   );
 }
 
-export { ChevronRight, Copy, Folder, FolderOpen, GitBranch, Plus };
+export { ChevronDown, ChevronRight, Copy, Folder, FolderOpen, GitBranch, Plus };

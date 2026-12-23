@@ -140,6 +140,8 @@ export const APP_TEXT = {
     exportCopy: "Export a copy",
     tabNotes: "Notes",
     fileSpecificNotes: "File-specific notes",
+    startedFrom: "Started from {} on {}",
+    showHiddenCases: "Show hidden cases",
   },
   "src/components/RevisionGraph.tsx": {
     projectStates: "· complete project states",
@@ -161,6 +163,25 @@ export const APP_TEXT = {
   },
   "src/app/useCaptureActions.ts": {
     savedVersion: "Saved {} on this case.",
+  },
+  "src/components/CreateBranchDialog.tsx": {
+    createCase: "Create design case",
+    createCaseText: "Creates an independent working copy with {} and {}, including empty folders. The saved version itself is shared and is not copied again.",
+    caseName: "Case name",
+    createCaseWhy: "Why",
+    createCaseWhyHint: "Optional: why are you trying this?",
+  },
+  "src/components/DesignCases.tsx": {
+    designCases: "Design cases",
+    casesText: "Hiding a case keeps its folder and saved history. Main can't be hidden.",
+    caseActive: "Active",
+    currentCase: "· Current case",
+    compareWithMain: "Compare with Main",
+    hideCase: "Hide case",
+    unhideCase: "Unhide",
+  },
+  "src/app/useBranchActions.ts": {
+    caseCreated: "Created and verified \"{}\". Open {}/{} in the app you use.",
   },
   "src/app/useReferenceActions.ts": {
     referenceIncluded: "included whenever you save a version.",

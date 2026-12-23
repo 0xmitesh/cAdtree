@@ -34,4 +34,12 @@ export const BRING_EXISTING_WORK: TutorialEntry = {
   load: () => import("./bring-existing-work").then((module) => module.TUTORIAL),
 };
 
-export const TUTORIALS: TutorialEntry[] = [START_WITH_CADTREE, SAVE_FIRST_VERSION, BRING_EXISTING_WORK];
+export const EXPLORE_ALTERNATIVES: TutorialEntry = {
+  id: "explore-design-alternatives",
+  title: "Explore design alternatives",
+  description: "Try another idea in a design case while Main stays the same.",
+  steps: 5,
+  load: () => import("./explore-design-alternatives").then((module) => module.TUTORIAL),
+};
+
+export const TUTORIALS: TutorialEntry[] = [START_WITH_CADTREE, SAVE_FIRST_VERSION, BRING_EXISTING_WORK, EXPLORE_ALTERNATIVES];

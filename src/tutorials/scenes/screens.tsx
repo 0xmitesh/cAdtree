@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { app, fill, type AppText } from "./app-labels";
 import { ArrowLeftRight, Download } from "lucide-react";
-import { AppWindow, Banner, Btn, Copy, Dialog, Doc, Field, FolderOpen, GitBranch, PageHead, Plus, ProjectLine, type TreeRow } from "./kit";
+import { AppWindow, Banner, Btn, ChevronDown, ChevronRight, Copy, Dialog, Doc, Field, FolderOpen, GitBranch, PageHead, Plus, ProjectLine, type TreeRow } from "./kit";
 
 /** Whole cAdtree screens that several tutorials share. The names are made up. */
 export const HOME = "Cadtree";
@@ -178,22 +178,40 @@ function Graph({ versions, cases, selected }: { versions: Version[]; cases: stri
 export interface HistoryFile { name: string; kind: Change["kind"]; note?: string }
 
 /** The History page: the graph on the left and the selected version on the right. */
-export function HistoryPage({ message, dialog, cases = ["Main"], name = "Main", changed, above, versions, selected, files = [], unchanged = 0, tab = "files" }: {
+export function HistoryPage({ message, dialog, cases = ["Main"], name = "Main", changed, startedFrom, casesOpen, versions, selected, files = [], unchanged = 0, tab = "files" }: {
   message?: ReactNode; dialog?: ReactNode; cases?: string[]; name?: string; changed?: boolean;
-  /** What the page shows above the graph. */
-  above?: ReactNode;
+  /** The version the open case started from, on Main. */
+  startedFrom?: number;
+  /** The Design cases list above the graph is open. */
+  casesOpen?: boolean;
   versions: Version[]; selected?: number; files?: HistoryFile[]; unchanged?: number; tab?: "files" | "notes";
 }) {
   const version = versions.find((item) => item.n === selected);
   const on = version?.on ?? "Main";
-  const latest = version && !versions.some((item) => (item.on ?? "Main") === on && item.n > version.n);
+  const newest = (from: string) => Math.max(0, ...versions.filter((item) => (item.on ?? "Main") === from).map((item) => item.n));
+  // A new case has no version of its own yet, so the one it started from is its latest.
+  const mine = on === name || (!newest(name) && selected === startedFrom);
+  const latest = version && (selected === newest(on) || mine && on !== name);
   const count = (kind: Change["kind"]) => String(files.filter((file) => file.kind === kind).length);
   return (
     <AppWindow view="history" tree={tree("project", cases, name)} project changed={changed} dialog={dialog}>
       {message}
       <ProjectLine project={PROJECT} name={name} />
       <PageHead t="page" title={app.navHistory} sub={app.historyText} actions={<span className="sc-switch"><b>{app.graph}</b><span>{app.list}</span></span>} />
-      {above}
+      {cases.length > 1 ? <span className="sc-links"><Btn t="design-cases" link icon={casesOpen ? ChevronDown : ChevronRight}>{app.designCases}</Btn></span> : null}
+      {casesOpen ? (
+        <div className="sc-panel" data-t="cases">
+          <div className="sc-pad"><span className="sc-help">{app.casesText}</span>
+            {cases.filter((item) => item !== "Main").map((item) => (
+              <div className="sc-caserow" key={item} data-t={`case-${item}`}>
+                <span className="sc-col sc-grow"><span className="sc-strong">{item}</span><span className="sc-muted">{app.caseActive} {item === name ? app.currentCase : null}</span></span>
+                <Btn t="compare-with-main">{app.compareWithMain}</Btn><Btn t="hide-case">{app.hideCase}</Btn>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+      {startedFrom ? <div className="sc-panel sc-origin" data-t="origin"><b>{name}</b><Btn link>{fill(app.startedFrom, `V${startedFrom}`, "Main")}</Btn></div> : null}
       {versions.length ? (
         <div className="sc-split">
           <div className="sc-panel sc-grow" data-t="graph">
@@ -206,7 +224,7 @@ export function HistoryPage({ message, dialog, cases = ["Main"], name = "Main", 
                 <span className="sc-row"><span className="sc-grow sc-muted">V{version.n} {latest ? <span className="sc-badge Added">{app.latestOnCase}</span> : null}</span><Btn t="compare" icon={ArrowLeftRight}>{app.compare}</Btn></span>
                 <span className="sc-strong sc-big" data-t="detail-title">{version.summary}</span>
                 <span className="sc-help">{on} &#160; {savedAt(version.n)}</span>
-                {on !== name ? <Btn t="copy-files">{fill(app.copyFilesFrom, on)}</Btn> : latest ? null : <Btn t="bring-back">{fill(app.bringBackOnto, name)}</Btn>}
+                {!mine ? <Btn t="copy-files">{fill(app.copyFilesFrom, on)}</Btn> : latest ? null : <Btn t="bring-back">{fill(app.bringBackOnto, name)}</Btn>}
               </div>
               <div className="sc-tabrow"><span className={tab === "files" ? "on" : ""} data-t="tab-files">{app.tabFiles}</span><span>{app.tabReferences}</span><span className={tab === "notes" ? "on" : ""} data-t="tab-notes">{app.tabNotes}</span></div>
               {tab === "files" ? (
@@ -216,7 +234,7 @@ export function HistoryPage({ message, dialog, cases = ["Main"], name = "Main", 
                   {files.map((file) => (
                     <div className="sc-col" key={file.name} data-t={`version-${file.name}`} style={{ position: "relative", gap: 3 }}>
                       <span className="sc-row"><Doc name={file.name} />{file.name}</span>
-                      <span className="sc-row"><span className={`sc-badge ${file.kind}`}>{version.parent ? file.kind : app.baseline}</span>{file.note ? <Btn link>{app.noteLink}</Btn> : null}{latest && on === name ? null : <Btn t={`get-${file.name}`} link>{app.getVersion}</Btn>}</span>
+                      <span className="sc-row"><span className={`sc-badge ${file.kind}`}>{version.parent ? file.kind : app.baseline}</span>{file.note ? <Btn link>{app.noteLink}</Btn> : null}{latest && mine ? null : <Btn t={`get-${file.name}`} link>{app.getVersion}</Btn>}</span>
                     </div>
                   ))}
                 </div>

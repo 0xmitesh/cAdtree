@@ -158,9 +158,28 @@ export const SCENE_CSS = `
 .sc-card .face{display:grid;place-items:center;width:122px;height:140px;margin-bottom:12px;border:1px solid #bcd0c9;border-left:5px solid #087f80;border-radius:8px;background:#fff;box-shadow:12px 14px 20px #1d2b2f2b;transform:rotateY(-26deg)}
 .sc-card .face svg{width:78px;height:120px}
 .sc-card.case .face{border-left-color:#6d5bb5}
+.sc-card.draft .face{border:1.5px dashed #6d5bb5;box-shadow:none;transform:none}
 .sc-moving .sc-card{animation:sc-fly .7s cubic-bezier(.2,.7,.2,1) both}
+.sc-lanes{position:absolute;inset:12px;display:grid;grid-template:repeat(2,minmax(0,1fr))/repeat(4,minmax(0,1fr));gap:12px 0}
+.sc-lanes>*{min-width:0}
+.sc-lane{position:relative;grid-area:1/1/2/-1;padding:7px 12px;border:1px dashed #a9c2ba;border-radius:12px;color:#4a6466}
+.sc-lane.case{display:flex;align-items:flex-end;grid-area:2/1/3/-1;border-color:#b9b0dd}
+.sc-lane b{margin-right:8px;font-size:13px}
+.sc-lanes .sc-card{grid-row:1;justify-self:center;width:128px;min-height:0;margin-top:34px;align-self:start}
+.sc-lanes .sc-card[data-t=v1]{grid-column:1}
+.sc-lanes .sc-card[data-t=v2]{grid-column:2}
+.sc-lanes .sc-card[data-t=v3]{grid-area:2/3}
+.sc-lanes .sc-card[data-t=v4]{grid-column:4}
+.sc-lanes .sc-card .face{width:84px;height:84px;margin-bottom:9px}
+.sc-lanes .sc-card .face svg{width:50px;height:76px}
+.sc-elbow{grid-area:2/2;justify-self:end;width:50%;height:88px;margin-top:-12px;border:solid #6d5bb5;border-width:0 0 2px 2px;border-radius:0 0 0 14px}
+.sc-moving .sc-lane.case,.sc-moving .sc-elbow{animation:sc-in .35s ease both}
 @keyframes sc-fly{from{transform:translate(-150px,30px) scale(.7);opacity:0}}
 
+.sc-origin,.sc-caserow{display:flex;align-items:center;gap:10px}
+.sc-origin{padding:8px 12px}
+.sc-caserow{position:relative;flex-wrap:wrap;padding-top:8px;border-top:1px solid #edf0ec}
+.sc-caserow>.sc-col{flex:1 1 150px}
 .sc-links{display:flex;flex-direction:column;align-items:flex-start}
 .sc-note{display:flex;flex-direction:column;gap:5px;padding:8px 9px;border:1px solid #dfe5e2;border-radius:6px;background:#f8faf8}
 .sc-plain{font-weight:400;flex-wrap:wrap}
@@ -206,6 +225,12 @@ export const SCENE_CSS = `
 .sc-card{width:128px;min-height:134px}
 .sc-card .face{width:84px;height:84px;margin-bottom:7px}
 .sc-card .face svg{width:50px;height:76px}
+.sc-lanes{inset:8px}
+.sc-lanes .sc-card{width:auto;margin-top:30px}
+.sc-lanes .sc-card .face{width:56px;height:60px;box-shadow:6px 8px 12px #1d2b2f2b}
+.sc-lanes .sc-card .face svg{width:36px;height:55px}
+.sc-lanes .sc-card .sc-muted{padding:0 4px;font-size:11px;line-height:1.3}
+.sc-elbow{height:72px}
 .sc-welcome{grid-template-columns:1fr}
 }
 `;

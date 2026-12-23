@@ -190,31 +190,22 @@ let count = 0;
       await ui.nav('History').click(); await ui.idle();
       await page.setViewportSize({ width: 1280, height: 1000 });
       await ui.version('V3').click();
-      await ui.shot('explore-design-alternatives/step-2-choose-revision', page.locator('.history-canvas:visible').first());
       const create = page.getByRole('button', { name: 'Create design case from this version' });
       await ui.mark(create);
-      await ui.shot('explore-design-alternatives/step-2-create-action', page.locator('.revision-detail:visible').first());
       await create.click();
       const dialog = ui.dialog('Create design case');
       await dialog.getByRole('textbox', { name: 'Case name' }).fill('Stiffer mount');
       await dialog.getByRole('textbox', { name: /^Why/ }).fill('Try a stiffer mount without changing Main.');
-      await ui.shot('explore-design-alternatives/step-3-create-dialog', dialog);
       await dialog.getByRole('button', { name: 'Cancel' }).click();
 
       await ui.switchCase('Lightweight bracket');
       await ui.nav('Changes').click(); await ui.idle();
       await page.setViewportSize({ width: 1100, height: 1000 });
-      await ui.shot('explore-design-alternatives/step-5-case-active', page.locator('.project-context-header'), page.locator('.changes-page .page-heading:visible').first());
-      await ui.workingFolderButton('explore-design-alternatives/step-4-case-folder-path');
       await page.setViewportSize({ width: 1280, height: 1000 });
       await ui.switchCase('Main');
-      await ui.shot('explore-design-alternatives/step-5-main-active', page.locator('.project-context-header'), page.locator('.changes-page .page-heading:visible').first());
-      await ui.shot('explore-design-alternatives/step-5-explorer', page.locator('.desktop-workspace-tree'));
       await ui.nav('History').click(); await ui.idle();
-      await ui.shot('explore-design-alternatives/step-6-saved-histories', page.locator('.history-canvas:visible').first());
       await page.getByText('Design cases', { exact: true }).first().click();
       const cases = page.locator('section.design-cases:visible').first();
-      await ui.shot('explore-design-alternatives/step-6-design-cases', cases);
 
       // Compare.
       await ui.version('V6').click();
