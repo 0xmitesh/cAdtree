@@ -10,8 +10,30 @@
     <meta property="og:description" content="Free, local-first version history for anyone who works with files: designers, engineers, artists, scientists. Save versions of your work, note why you changed it, and bring any version back." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <link rel="canonical" href="__SITE_URL__/" />
+    <meta property="og:url" content="__SITE_URL__/" />
+    <link rel="alternate" type="text/plain" href="__SITE_URL__/llms.txt" title="llms.txt" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "cAdtree",
+        "url": "__SITE_URL__/",
+        "description": "Free, local-first version history for project folders on your own computer, mainly for CAD and design files. Runs in desktop Chrome or Edge; files are never uploaded.",
+        "applicationCategory": "DesignApplication",
+        "operatingSystem": "Windows, macOS, Linux (in desktop Google Chrome or Microsoft Edge)",
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+        "codeRepository": "https://github.com/0xmitesh/cAdtree"
+      }
+    </script>
   </head>
   <body>
+    <noscript>
+      <p>cAdtree keeps a version history for project folders on your own computer. It needs JavaScript and desktop Chrome or Edge.</p>
+      <p><a href="/about/">About cAdtree</a> · <a href="/features/">Features</a> · <a href="/how-it-works/">How it works</a> · <a href="/faq/">FAQ</a> · <a href="/for-agents/">For agents</a></p>
+    </noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <!-- site:head -->
+    <!-- site:faq-jsonld -->
+    <link rel="stylesheet" href="../site.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- site:rail -->
+      <div class="workspace-shell">
+        <main class="page site-page">
+          <header class="site-hero">
+            <p class="eyebrow">QUESTIONS</p>
+            <h1>Frequently asked questions<span class="heading-dot">.</span></h1>
+            <p class="site-lead">Short answers about browsers, CAD files, where your files are kept and what cAdtree does not do.</p>
+          </header>
+
+          <section class="site-faq" aria-label="Questions and answers">
+            <details open>
+              <summary>What is cAdtree?</summary>
+              <div>
+                <p>cAdtree is a free web app that keeps a version history for project folders on your own computer. You keep working in the apps you already use, such as SolidWorks or AutoCAD. cAdtree saves versions of the folder, lets you try alternatives in design cases, and records why you made each change. It is inspired by Git, but you don't need to know Git.</p>
+              </div>
+            </details>
+            <details>
+              <summary>Which browsers does cAdtree work in?</summary>
+              <div>
+                <p>Desktop Google Chrome and Microsoft Edge, on Windows, macOS or Linux. They let a web page work on a folder you choose. Safari and Firefox don't, so cAdtree can't open folders there and says so. cAdtree must be opened at a secure (HTTPS) address or on localhost.</p>
+              </div>
+            </details>
+            <details>
+              <summary>Do I need to install anything?</summary>
+              <div>
+                <p>No. cAdtree runs entirely in the browser. There is no desktop app, background service or plugin to install.</p>
+              </div>
+            </details>
+            <details>
+              <summary>Are my files uploaded anywhere?</summary>
+              <div>
+                <p>No. Your files and their saved versions stay in the folder you chose. Signing in is optional and does not upload your files. The only upload is the optional Google Drive backup, which runs when you start it and goes to your own Drive.</p>
+              </div>
+            </details>
+            <details>
+              <summary>Does cAdtree work with SolidWorks and AutoCAD?</summary>
+              <div>
+                <p>Yes. cAdtree never opens your files, so it works with files from any app that saves to a folder. So far it has been tested mainly with SolidWorks parts, assemblies and drawings on Windows.</p>
+              </div>
+            </details>
+            <details>
+              <summary>Can cAdtree show what changed inside a CAD file?</summary>
+              <div>
+                <p>No. cAdtree can tell that a file changed, because its checksum (a short fingerprint of its contents) is different, but not what changed inside it. A changed checksum does not mean the geometry changed. Your notes on each version are what record the why.</p>
+              </div>
+            </details>
+            <details>
+              <summary>Can it merge two versions of the same part?</summary>
+              <div>
+                <p>No. CAD files can't be merged automatically. When you copy files from a design case and a file was changed on both sides, you choose Keep mine or Take theirs for that file.</p>
+              </div>
+            </details>
+            <details>
+              <summary>How much does cAdtree cost?</summary>
+              <div>
+                <p>cAdtree is free for individual users. It is open source under the GNU Affero General Public License v3.0 (AGPL-3.0).</p>
+              </div>
+            </details>
+            <details>
+              <summary>Do I need an account?</summary>
+              <div>
+                <p>No. Everything on your own computer works without an account. Signing in is optional and is used for optional features such as Google Drive backup, where that is set up.</p>
+              </div>
+            </details>
+            <details>
+              <summary>Can I use cAdtree with a team?</summary>
+              <div>
+                <p>There is no shared server or real-time collaboration. Each person keeps a cAdtree home on their own computer. To share a saved version, use Export a copy, which writes that version to a separate folder with a summary of what it contains.</p>
+              </div>
+            </details>
+            <details>
+              <summary>How do I back up my history?</summary>
+              <div>
+                <p>Close cAdtree and copy the whole home folder to another drive, and repeat it when you have new work. Where Google Drive backup is set up, signed-in users can also back up saved versions to their own Google Drive.</p>
+              </div>
+            </details>
+            <details>
+              <summary>What if cAdtree is not available one day?</summary>
+              <div>
+                <p>Your files stay usable. Your newest files are ordinary folders. cAdtree also writes plain-text guides and a self-contained restore page next to your files, so any saved version can be rebuilt with just a browser, without cAdtree.</p>
+              </div>
+            </details>
+            <details>
+              <summary>Is cAdtree ready for real work?</summary>
+              <div>
+                <p>cAdtree is an early build with no stable release yet. Every write is checked, and anything damaged or unclear is reported rather than silently repaired. Still, keep a second copy of your home folder.</p>
+              </div>
+            </details>
+            <details>
+              <summary>Where is the source code?</summary>
+              <div>
+                <p>On GitHub at github.com/0xmitesh/cAdtree, with a user guide and notes on how it is built.</p>
+              </div>
+            </details>
+          </section>
+        </main>
+        <!-- site:footer -->
+      </div>
+    </div>
+  </body>
+</html>

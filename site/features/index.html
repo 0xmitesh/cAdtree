@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <!-- site:head -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "cAdtree",
+        "url": "__SITE_URL__/",
+        "applicationCategory": "DesignApplication",
+        "operatingSystem": "Windows, macOS, Linux (in desktop Google Chrome or Microsoft Edge)",
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "featureList": [
+          "Save versions of a project folder with a What changed note",
+          "Design cases: try alternatives in their own working folder",
+          "Copy files from a design case into another, with Keep mine or Take theirs for files changed on both sides",
+          "Bring back an earlier version",
+          "Discard unsaved changes, keeping a copy",
+          "Get a single file from an earlier version",
+          "Compare any two saved versions",
+          "File history that follows confirmed renames",
+          "References: supporting documents pinned to a version or file",
+          "Export a copy of any saved version",
+          "Offline guide and restore page next to your files",
+          "Optional backup of saved versions to your own Google Drive"
+        ]
+      }
+    </script>
+    <link rel="stylesheet" href="../site.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- site:rail -->
+      <div class="workspace-shell">
+        <main class="page site-page">
+          <header class="site-hero">
+            <p class="eyebrow">WHAT IT DOES TODAY</p>
+            <h1>Features<span class="heading-dot">.</span></h1>
+            <p class="site-lead">
+              Everything on this page works in the current build. cAdtree saves versions of a whole project folder, so
+              parts, assemblies and drawings that belong together are kept together.
+            </p>
+          </header>
+
+          <section class="site-section" aria-labelledby="save-title">
+            <p class="eyebrow">SAVE</p>
+            <h2 id="save-title">Versions with a reason</h2>
+            <div class="site-cards">
+              <article class="welcome-path">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="History" data-size="21"></i></span></div>
+                <h2>Save a version</h2>
+                <p>
+                  cAdtree checks your working folder by itself and lists the files that were added, changed or deleted.
+                  Each version asks for one "What changed" line. Open "More detail" to add why, and what you noticed.
+                  Versions are numbered across the project: V1, V2, V3.
+                </p>
+              </article>
+              <article class="welcome-path">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="PenLine" data-size="21"></i></span></div>
+                <h2>Notes on each file</h2>
+                <p>
+                  Any changed file can have its own note. Temporary and lock files that CAD apps create, such as
+                  <code>~$part.SLDPRT</code>, are skipped, so they never block a save.
+                </p>
+              </article>
+            </div>
+          </section>
+
+          <section class="site-section" aria-labelledby="try-title">
+            <p class="eyebrow">TRY</p>
+            <h2 id="try-title">Design cases for "what if"</h2>
+            <div class="site-cards">
+              <article class="welcome-path">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="GitBranch" data-size="21"></i></span></div>
+                <h2>Start a design case</h2>
+                <p>
+                  Pick any saved version and start a design case from it. The case gets its own working folder, so you
+                  can try a lighter bracket or a new layout without touching Main. Cases you no longer need can be hidden;
+                  cAdtree never deletes them.
+                </p>
+              </article>
+              <article class="welcome-path">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="Copy" data-size="21"></i></span></div>
+                <h2>Copy files from a case</h2>
+                <p>
+                  Bring a case's changes into Main (or another case) after reviewing the list. Untick what you don't want.
+                  For a file changed on both sides you choose Keep mine or Take theirs: there is no default. The result is
+                  saved as a new version.
+                </p>
+              </article>
+            </div>
+          </section>
+
+          <section class="site-section" aria-labelledby="recover-title">
+            <p class="eyebrow">RECOVER</p>
+            <h2 id="recover-title">A way back, whenever you need it</h2>
+            <div class="site-cards three">
+              <article class="welcome-path">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="RotateCcw" data-size="21"></i></span></div>
+                <h2>Bring back</h2>
+                <p>Make Main or a case match one of its earlier versions. The result is saved as a new version, so nothing in history is lost.</p>
+              </article>
+              <article class="welcome-path">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="Download" data-size="21"></i></span></div>
+                <h2>Get this version</h2>
+                <p>Take a single file from an earlier version into your working folder, as an unsaved change you can keep or undo.</p>
+              </article>
+              <article class="welcome-path">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="Undo2" data-size="21"></i></span></div>
+                <h2>Discard</h2>
+                <p>Put unsaved changes back to the latest saved version. What was replaced is kept in a <code>Discarded</code> folder.</p>
+              </article>
+            </div>
+          </section>
+
+          <section class="site-section" aria-labelledby="understand-title">
+            <p class="eyebrow">UNDERSTAND</p>
+            <h2 id="understand-title">See how a design got here</h2>
+            <div class="site-cards three">
+              <article class="welcome-path">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="GitCompare" data-size="21"></i></span></div>
+                <h2>Compare versions</h2>
+                <p>Compare any two saved versions, across cases too, and see which files were added, changed or deleted, with both sets of notes.</p>
+              </article>
+              <article class="welcome-path">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="FileSearch" data-size="21"></i></span></div>
+                <h2>File history</h2>
+                <p>Pick one file and see every version that added, changed or deleted it, across Main and cases. Confirmed renames are followed.</p>
+              </article>
+              <article class="welcome-path">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="Paperclip" data-size="21"></i></span></div>
+                <h2>References</h2>
+                <p>Pin supporting documents, like a test report or a supplier datasheet, to a version or to a file, and download them later.</p>
+              </article>
+            </div>
+          </section>
+
+          <section class="site-section" aria-labelledby="keep-title">
+            <p class="eyebrow">KEEP</p>
+            <h2 id="keep-title">Your files stay yours</h2>
+            <div class="site-cards three">
+              <article class="welcome-path">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="Archive" data-size="21"></i></span></div>
+                <h2>Export a copy</h2>
+                <p>Write out any saved version, the whole project or selected files, to share or inspect. It can include its references.</p>
+              </article>
+              <article class="welcome-path">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="FileText" data-size="21"></i></span></div>
+                <h2>Recover without cAdtree</h2>
+                <p>Plain-text guides and a self-contained restore page sit next to your files, so you can get any version back without the app.</p>
+              </article>
+              <article class="welcome-path">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="Cloud" data-size="21"></i></span></div>
+                <h2>Optional Drive backup</h2>
+                <p>Where it is set up, signed-in users can back up saved versions to their own Google Drive by hand. Your computer stays the main copy.</p>
+              </article>
+            </div>
+          </section>
+
+          <section class="site-section" aria-labelledby="not-title">
+            <h2 id="not-title">Not in cAdtree</h2>
+            <div class="panel">
+              <div class="site-panel-body">
+                <ul class="site-checks no">
+                  <li><i data-icon="X" data-size="16"></i><span>It does not open CAD files, show geometry or compare what changed inside a file. A changed checksum means the file's bytes changed, not that the geometry did.</span></li>
+                  <li><i data-icon="X" data-size="16"></i><span>It does not merge binary files. When a file changed on both sides, you choose which one to keep.</span></li>
+                  <li><i data-icon="X" data-size="16"></i><span>There is no real-time collaboration, shared server or cloud storage service.</span></li>
+                  <li><i data-icon="X" data-size="16"></i><span>It does not fix links inside your documents when files are renamed or exported.</span></li>
+                </ul>
+              </div>
+            </div>
+          </section>
+        </main>
+        <!-- site:footer -->
+      </div>
+    </div>
+  </body>
+</html>

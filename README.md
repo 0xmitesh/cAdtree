@@ -55,6 +55,12 @@ To offer sign-in in your own build, use your own Firebase project (never someone
 4. Copy `.env.example` to `.env.local` (git-ignored) or set the same variables in your hosting environment, and fill in `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID` and `VITE_FIREBASE_APP_ID` from the web app's config snippet. All four are required.
 5. Restart `npm run dev`, or rebuild: Vite reads them at start and build time.
 
+### Public pages (SEO and /for-agents)
+
+`site/` holds the public website pages that are built next to the app: `/about/`, `/features/`, `/how-it-works/`, three use-case pages, `/local-first/`, `/faq/` and `/for-agents/`, plus `sitemap.xml`, `robots.txt`, `llms.txt` and `llms-full.txt`. They are plain HTML with no JavaScript, styled by the app's own `src/index.css`, so search engines and AI crawlers read them as they are. `site/site-plugin.ts` adds them to the build, fills in their shared rail, footer, head tags and icons, and serves them from `npm run dev` at the same addresses. The app itself stays at `/`.
+
+Canonical links, the sitemap and `llms.txt` need the live address. Set it when building, for example `CADTREE_SITE_URL=https://your-domain npm run build`. Without it they use the placeholder `https://cadtree.example`.
+
 `AGENTS.md` and `DEVELOPMENT.md` describe the architecture and the rules the code must follow. `USER_GUIDE.md` is the guide for people using the app.
 
 ## Contributing and security

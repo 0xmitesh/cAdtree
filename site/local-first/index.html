@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <!-- site:head -->
+    <link rel="stylesheet" href="../site.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- site:rail -->
+      <div class="workspace-shell">
+        <main class="page site-page">
+          <header class="site-hero">
+            <p class="eyebrow">LOCAL-FIRST AND PRIVATE</p>
+            <h1>Your designs. Your versions. Your storage<span class="heading-dot">.</span></h1>
+            <p class="site-lead">
+              cAdtree runs in your browser and works directly on a folder you choose on your computer. Your files and
+              their history stay in that folder. There is no cAdtree server that holds them.
+            </p>
+          </header>
+
+          <section class="site-section" aria-labelledby="how-title">
+            <h2 id="how-title">How your files are handled</h2>
+            <div class="site-cards">
+              <article class="welcome-path welcome-return">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="HardDrive" data-size="21"></i></span><p class="eyebrow">ON YOUR COMPUTER</p></div>
+                <h2>Your folder is the source of truth</h2>
+                <p>
+                  Chrome and Edge let a web page work on a folder you pick, after you allow it. cAdtree reads and writes
+                  only there. Every saved version is written, read back and checked by SHA-256 checksum. The browser only
+                  remembers which folders you opened and a few preferences.
+                </p>
+              </article>
+              <article class="welcome-path welcome-return">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="ShieldCheck" data-size="21"></i></span><p class="eyebrow">NEVER UPLOADED</p></div>
+                <h2>No account needed</h2>
+                <p>
+                  Everything on your own computer works without signing in. Signing in is optional and does not upload
+                  your files. It is there for optional features such as Google Drive backup, where that is set up.
+                </p>
+              </article>
+            </div>
+          </section>
+
+          <section class="site-section" aria-labelledby="drive-title">
+            <h2 id="drive-title">Optional Google Drive backup</h2>
+            <p>
+              Where Google Drive backup is enabled, signed-in users can back up a whole cAdtree home to their own Google
+              Drive and restore it into a new empty folder.
+            </p>
+            <div class="panel">
+              <div class="site-panel-body">
+                <ul class="site-checks">
+                  <li><i data-icon="Check" data-size="16"></i><span><strong>Your computer stays the main copy.</strong> Backups start only when you choose. There is no automatic sync or background upload.</span></li>
+                  <li><i data-icon="Check" data-size="16"></i><span><strong>Limited access.</strong> Google is asked for access only to the <code>cAdtree Backups</code> folder that cAdtree creates. It cannot read or change any other file in your Drive.</span></li>
+                  <li><i data-icon="Check" data-size="16"></i><span><strong>Saved versions only.</strong> Working folders and discarded copies are not backed up.</span></li>
+                  <li><i data-icon="Info" data-size="16"></i><span><strong>Not encrypted by cAdtree.</strong> cAdtree adds no encryption of its own. The backup is protected by your Google account.</span></li>
+                </ul>
+              </div>
+            </div>
+          </section>
+
+          <section class="site-section" aria-labelledby="offline-title">
+            <h2 id="offline-title">Recover your files even without cAdtree</h2>
+            <p>
+              If the internet is down or cAdtree no longer exists, you can still get everything back with a file browser
+              and a text editor. cAdtree writes plain-text guides next to your files:
+            </p>
+            <div class="panel">
+              <div class="site-panel-body">
+                <dl class="site-terms">
+                  <dt><code>_README cAdtree.txt</code></dt><dd>In the home folder: how the folders are laid out and how to recover the latest files or any older version by hand.</dd>
+                  <dt><code>_INDEX cAdtree.txt</code></dt><dd>In the home folder: your workspaces and projects, and where each one is.</dd>
+                  <dt><code>_MAP cAdtree.txt</code></dt><dd>In each project: its design cases, every version with its date and note, and how to recover.</dd>
+                  <dt><code>_RESTORE cAdtree.html</code></dt><dd>In each project: a self-contained page that rebuilds any saved version into an empty folder and checks every checksum. No internet or install needed.</dd>
+                </dl>
+              </div>
+            </div>
+          </section>
+
+          <section class="site-section" aria-labelledby="copy-title">
+            <h2 id="copy-title">Keep a second copy</h2>
+            <p>
+              Saved versions live in your cAdtree home, on the same disk as your working files. A lost disk would take
+              both. To keep a second copy, copy the whole home folder to another drive from time to time, or use Google
+              Drive backup where it is available.
+            </p>
+            <div class="site-actions">
+              <a class="button primary" href="/">Open cAdtree <i data-icon="ArrowRight" data-size="16"></i></a>
+              <a class="button secondary" href="/faq/"><i data-icon="CircleHelp" data-size="15"></i> Read the FAQ</a>
+            </div>
+          </section>
+        </main>
+        <!-- site:footer -->
+      </div>
+    </div>
+  </body>
+</html>

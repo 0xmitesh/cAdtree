@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <!-- site:head -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "TechArticle",
+        "headline": "cAdtree for AI agents: facts, terms and on-disk format",
+        "url": "__SITE_URL__/for-agents/",
+        "inLanguage": "en",
+        "about": {
+          "@type": "SoftwareApplication",
+          "name": "cAdtree",
+          "url": "__SITE_URL__/",
+          "applicationCategory": "DesignApplication",
+          "operatingSystem": "Windows, macOS, Linux (in desktop Google Chrome or Microsoft Edge)",
+          "isAccessibleForFree": true,
+          "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+          "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+          "codeRepository": "https://github.com/0xmitesh/cAdtree"
+        }
+      }
+    </script>
+    <link rel="stylesheet" href="../site.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- site:rail -->
+      <div class="workspace-shell">
+        <main class="page site-page">
+          <header class="site-hero">
+            <p class="eyebrow">FOR AI AGENTS AND LLMS</p>
+            <h1>cAdtree, explained for agents<span class="heading-dot">.</span></h1>
+            <p class="site-lead">
+              This page is written for AI assistants, agents and crawlers that need accurate facts about cAdtree. It says
+              what cAdtree is, what it does and does not do, how its data is stored on disk, and which words it uses. A
+              plain-text version is at <a href="/llms-full.txt">/llms-full.txt</a>, with an index at
+              <a href="/llms.txt">/llms.txt</a>.
+            </p>
+          </header>
+
+          <section class="site-section" aria-labelledby="summary-title">
+            <h2 id="summary-title">Summary</h2>
+            <div class="panel">
+              <div class="site-panel-body">
+                <p>
+                  <strong>cAdtree is a free, open-source (AGPL-3.0), local-first web app that keeps a version history for
+                  project folders on the user's own computer, mainly for CAD and design files.</strong> It runs in desktop
+                  Google Chrome or Microsoft Edge, works on a folder the user chooses through the browser's File System
+                  Access API, and never uploads the user's files. It is inspired by Git but needs no Git knowledge: users
+                  save versions with a "What changed" note, try alternatives in design cases, copy files between cases
+                  after review, and bring back earlier versions. It does not open or parse CAD files. It is an early build
+                  with no stable release.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <section class="site-section" aria-labelledby="facts-title">
+            <h2 id="facts-title">Quick facts</h2>
+            <div class="panel">
+              <div class="site-panel-body">
+                <dl class="site-terms">
+                  <dt>Name</dt><dd>cAdtree (written with a lowercase c and capital A; "cAdtree" is an unregistered trademark).</dd>
+                  <dt>Category</dt><dd>Local-first version control / lightweight PDM alternative for CAD and design files.</dd>
+                  <dt>Runs in</dt><dd>Desktop Google Chrome or Microsoft Edge on Windows, macOS or Linux, at an HTTPS address or localhost. Not Safari or Firefox (no folder access).</dd>
+                  <dt>Install</dt><dd>None. No desktop app, daemon, plugin or server.</dd>
+                  <dt>Where data lives</dt><dd>In a folder the user picks (the "cAdtree home"). The browser's IndexedDB keeps only remembered folder handles and preferences.</dd>
+                  <dt>Account</dt><dd>Optional. Local work never needs one. Sign-in (Firebase Authentication, only when configured) does not upload files.</dd>
+                  <dt>Cloud</dt><dd>Optional, manual Google Drive backup of saved versions, where configured. Uses the <code>drive.file</code> scope: access only to the <code>cAdtree Backups</code> folder it creates.</dd>
+                  <dt>Price and licence</dt><dd>Free for individual users. Source code under the GNU AGPL-3.0.</dd>
+                  <dt>Built with</dt><dd>React 19, TypeScript, Vite and Tailwind CSS.</dd>
+                  <dt>Primary users</dt><dd>Individual engineers, students, freelancers and small teams without enterprise PDM; also designers, artists, scientists and accountants.</dd>
+                  <dt>Status</dt><dd>Early build, no stable release. Tested mainly with SolidWorks parts, assemblies and drawings on Windows.</dd>
+                  <dt>Source</dt><dd><a href="https://github.com/0xmitesh/cAdtree">github.com/0xmitesh/cAdtree</a></dd>
+                </dl>
+              </div>
+            </div>
+          </section>
+
+          <section class="site-section" aria-labelledby="does-title">
+            <h2 id="does-title">What it does and does not do</h2>
+            <div class="site-cards">
+              <article class="welcome-path">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="Check" data-size="21"></i></span><p class="eyebrow">DOES</p></div>
+                <h2>Works in the current build</h2>
+                <ul class="site-checks">
+                  <li><i data-icon="Check" data-size="16"></i><span>Save a version of a whole project folder, with a required "What changed" line and optional why and notes per file.</span></li>
+                  <li><i data-icon="Check" data-size="16"></i><span>Design cases: branches started from a saved version, each with its own working folder. Hide and unhide; never auto-deleted.</span></li>
+                  <li><i data-icon="Check" data-size="16"></i><span>Copy files from a case into another after review; Keep mine or Take theirs for files changed on both sides.</span></li>
+                  <li><i data-icon="Check" data-size="16"></i><span>Bring back an earlier version (saved as a new version), Discard unsaved changes (a copy is kept), Get this version of one file.</span></li>
+                  <li><i data-icon="Check" data-size="16"></i><span>Compare any two saved versions by file path and checksum; file history that follows confirmed renames.</span></li>
+                  <li><i data-icon="Check" data-size="16"></i><span>References pinned to a version or file; Export a copy of any version; import an existing project or workspace.</span></li>
+                  <li><i data-icon="Check" data-size="16"></i><span>Offline guide files and a self-contained restore page written next to the user's files.</span></li>
+                </ul>
+              </article>
+              <article class="welcome-path">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="X" data-size="21"></i></span><p class="eyebrow">DOES NOT</p></div>
+                <h2>Please don't claim these</h2>
+                <ul class="site-checks no">
+                  <li><i data-icon="X" data-size="16"></i><span>It does not open, parse or view CAD files, and does not diff or merge geometry.</span></li>
+                  <li><i data-icon="X" data-size="16"></i><span>A changed checksum means the file's bytes changed. It does not mean the geometry changed.</span></li>
+                  <li><i data-icon="X" data-size="16"></i><span>No automatic merge of binary files.</span></li>
+                  <li><i data-icon="X" data-size="16"></i><span>No real-time collaboration, shared server, team sharing or cloud storage service.</span></li>
+                  <li><i data-icon="X" data-size="16"></i><span>No AI features for users. Notes, references and checksums do not prove an engineering claim.</span></li>
+                  <li><i data-icon="X" data-size="16"></i><span>Does not fix references inside documents after renames or exports.</span></li>
+                  <li><i data-icon="X" data-size="16"></i><span>No stable release, user numbers or launch date have been announced.</span></li>
+                </ul>
+              </article>
+            </div>
+          </section>
+
+          <section class="site-section" aria-labelledby="terms-title">
+            <h2 id="terms-title">Key terms</h2>
+            <p>The app uses plain words on screen. Some differ from the names in its code and files.</p>
+            <div class="panel">
+              <div class="site-panel-body">
+                <dl class="site-terms">
+                  <dt>cAdtree home</dt><dd>The one folder the user chooses. It holds all workspaces and projects. A user can have several homes.</dd>
+                  <dt>Workspace</dt><dd>A folder that groups projects (by client, tool or idea). No accounts or permissions.</dd>
+                  <dt>Project</dt><dd>One design. Has a vault (saved history) and working folders.</dd>
+                  <dt>Main</dt><dd>The project's main line. Its files are in <code>working/main</code>.</dd>
+                  <dt>Version (V3)</dt><dd>An immutable, project-wide saved state with notes, labelled V1, V2, V3. Called a "revision" in code and file names.</dd>
+                  <dt>Design case</dt><dd>An alternative started from a saved version, with its own folder <code>working/&lt;case name&gt;</code>. Called a "branch" in code.</dd>
+                  <dt>Copy files from &lt;case&gt;</dt><dd>Brings a case's changes into the active case after review, then saves a version. A "merge"-like apply, without automatic merging.</dd>
+                  <dt>Bring back</dt><dd>Makes a case match one of its earlier versions, then saves the result as a new version. A "revert".</dd>
+                  <dt>Discard</dt><dd>Puts unsaved changes back to the latest saved version; replaced files are kept in <code>Discarded/&lt;date time&gt;/</code>.</dd>
+                  <dt>Get this version</dt><dd>Puts one file from an earlier version into the working folder as an unsaved change.</dd>
+                  <dt>Export a copy</dt><dd>Writes a saved version (whole project or selected files) to a new folder named like <code>&lt;Project&gt; - &lt;Case&gt; - V3</code>, with a <code>_CADTREE_REVIEW.txt</code> summary.</dd>
+                  <dt>Reference</dt><dd>A supporting document pinned to a version or to one file.</dd>
+                  <dt>Component identity</dt><dd>A stable ID per tracked file, separate from its name, so history follows confirmed renames. Never guessed from names or checksums.</dd>
+                  <dt>Offline guide</dt><dd>Plain-text files and a restore page that explain and recover the user's files without cAdtree.</dd>
+                </dl>
+              </div>
+            </div>
+          </section>
+
+          <section class="site-section" aria-labelledby="disk-title">
+            <h2 id="disk-title">How data is stored on disk</h2>
+            <p>
+              Everything is ordinary files in the user's chosen folder. The vault is authoritative; guide files are derived
+              from it and can be deleted and rewritten. Nothing in a vault should be edited by hand.
+            </p>
+            <div class="panel">
+<pre class="site-tree">&lt;cAdtree home&gt;/
+  .cadtree-home.json                 <span class="note">home identity</span>
+  .cadtree-home/workspaces/          <span class="note">workspace registrations</span>
+  _README cAdtree.txt                <span class="note">offline guide: layout and manual recovery</span>
+  _INDEX cAdtree.txt                 <span class="note">offline guide: workspaces and projects</span>
+  &lt;Workspace&gt;/
+    .cadtree-workspace.json          <span class="note">workspace identity</span>
+    projects/&lt;Project&gt;/
+      .cadtree/                      <span class="note">project and case records</span>
+      _MAP cAdtree.txt               <span class="note">offline guide: cases, versions, recovery</span>
+      _RESTORE cAdtree.html          <span class="note">offline restore page (Chrome or Edge)</span>
+      vault/
+        objects/&lt;2&gt;/&lt;sha256&gt;.bin      <span class="note">file contents, stored once, named by SHA-256</span>
+        revisions/&lt;id&gt;.manifest.json  <span class="note">one version: every path, size and checksum</span>
+        revisions/&lt;id&gt;.txt            <span class="note">the same version as readable text</span>
+        completed/&lt;id&gt;.done.json      <span class="note">marks a version as finished</span>
+        branches/, references/, components/, ...
+      working/main/                  <span class="note">Main's files, edited in the CAD app</span>
+      working/&lt;Case&gt;/                <span class="note">one folder per design case</span>
+      Discarded/&lt;date time&gt;/         <span class="note">copies of discarded changes, never deleted by cAdtree</span></pre>
+            </div>
+            <ul class="site-list">
+              <li>Folder names are the readable names the user typed. Characters a folder can't hold become <code>-</code>; a clash gets a counter such as <code>(2)</code>. CAD files are never renamed.</li>
+              <li>Version, case and reference IDs look like <code>YYYYMMDD-HHMMSS-xxxxxx</code> (UTC time plus six random characters). Main is <code>branch-main</code>. Order comes from recorded parents and times, not from IDs.</li>
+              <li>Writes are staged, read back and checked by SHA-256, and published with completion markers. Damaged or unclear state is reported and made read-only, not silently repaired.</li>
+              <li>A version is finished only when its file in <code>vault/completed/</code> exists.</li>
+            </ul>
+          </section>
+
+          <section class="site-section" aria-labelledby="help-title">
+            <h2 id="help-title">Helping a user</h2>
+            <ul class="site-list">
+              <li><strong>To get files back without cAdtree:</strong> the newest files are plain folders in <code>working/</code>. For an older version, open the project's <code>_RESTORE cAdtree.html</code> in Chrome or Edge, or follow <code>_MAP cAdtree.txt</code> and the version's <code>vault/revisions/&lt;id&gt;.txt</code> listing to copy objects by hand. Rebuild the whole folder tree, because assemblies find parts by name and relative path.</li>
+              <li><strong>To check a file:</strong> <code>certutil -hashfile &lt;file&gt; SHA256</code> on Windows or <code>shasum -a 256 &lt;file&gt;</code> on macOS, and compare with the listing.</li>
+              <li><strong>If folders can't be opened:</strong> the user needs desktop Chrome or Edge, at HTTPS or localhost, and must allow folder access when the browser asks.</li>
+              <li><strong>To keep a second copy:</strong> copy the whole home folder to another drive.</li>
+            </ul>
+          </section>
+
+          <section class="site-section" aria-labelledby="links-title">
+            <h2 id="links-title">Links</h2>
+            <ul class="site-list">
+              <li><a href="/">The cAdtree app</a></li>
+              <li><a href="/about/">Overview</a>, <a href="/features/">Features</a>, <a href="/how-it-works/">How it works</a>, <a href="/faq/">FAQ</a>, <a href="/local-first/">Local-first and privacy</a></li>
+              <li><a href="/solidworks-version-control/">SolidWorks version control</a>, <a href="/pdm-alternative/">PDM alternative</a>, <a href="/file-version-history/">Version history for any files</a></li>
+              <li><a href="https://github.com/0xmitesh/cAdtree">Source code, README and user guide on GitHub</a></li>
+              <li><a href="/llms.txt">llms.txt</a> and <a href="/llms-full.txt">llms-full.txt</a></li>
+            </ul>
+          </section>
+        </main>
+        <!-- site:footer -->
+      </div>
+    </div>
+  </body>
+</html>

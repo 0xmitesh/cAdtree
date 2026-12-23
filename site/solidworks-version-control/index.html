@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <!-- site:head -->
+    <link rel="stylesheet" href="../site.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- site:rail -->
+      <div class="workspace-shell">
+        <main class="page site-page">
+          <header class="site-hero">
+            <p class="eyebrow">USE CASE · SOLIDWORKS</p>
+            <h1>Version control for SolidWorks files, without a PDM server<span class="heading-dot">.</span></h1>
+            <p class="site-lead">
+              Keep a history of your parts, assemblies and drawings, try design alternatives side by side, and get back
+              any earlier version. You keep saving in SolidWorks exactly as you do now.
+            </p>
+            <div class="site-actions">
+              <a class="button primary" href="/">Open cAdtree <i data-icon="ArrowRight" data-size="16"></i></a>
+              <a class="button secondary" href="/how-it-works/"><i data-icon="Workflow" data-size="15"></i> How it works</a>
+            </div>
+          </header>
+
+          <section class="site-section" aria-labelledby="problem-title">
+            <h2 id="problem-title">No more <code>bracket_v3_final_FINAL.SLDPRT</code></h2>
+            <p>
+              Without PDM, versions usually live in copied folders and file names. That breaks assembly references, hides
+              why a change was made, and makes it hard to go back. cAdtree saves versions of the whole project folder
+              instead, so a part, the assembly that uses it and its drawing are saved together, under their real names.
+            </p>
+          </section>
+
+          <section class="site-section" aria-labelledby="flow-title">
+            <h2 id="flow-title">How it works with SolidWorks</h2>
+            <div class="panel">
+              <div class="site-panel-body">
+                <ol class="site-steps">
+                  <li><strong>Bring your project in.</strong> Save and close your documents, then import the project folder. cAdtree copies and checks every file into its managed Main folder; your original folder stays untouched. Open the Main copy in SolidWorks and check its references once.</li>
+                  <li><strong>Save in SolidWorks as usual.</strong> cAdtree lists the parts, assemblies and drawings that changed. SolidWorks' own <code>~$</code> lock files are skipped, so an open document never blocks a save.</li>
+                  <li><strong>Save a version with a reason.</strong> "Thinner wall to save weight" today is the answer to "why did we change this?" six months from now.</li>
+                  <li><strong>Try an alternative in a design case.</strong> Start a case from any saved version. It gets its own complete folder, so you can open and rebuild that alternative in SolidWorks while Main stays as it was.</li>
+                  <li><strong>Keep what worked.</strong> Copy the files you want from the case into Main, choosing Keep mine or Take theirs for any file changed on both sides. Then open the result in SolidWorks to check references and rebuild.</li>
+                </ol>
+              </div>
+            </div>
+          </section>
+
+          <section class="site-section" aria-labelledby="fit-title">
+            <h2 id="fit-title">Good to know</h2>
+            <div class="site-cards">
+              <article class="welcome-path">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="Check" data-size="21"></i></span><p class="eyebrow">WHAT IT DOES</p></div>
+                <h2>Built around how CAD files behave</h2>
+                <ul class="site-checks">
+                  <li><i data-icon="Check" data-size="16"></i><span>Saves whole folder trees, because assemblies and drawings find their parts by name and relative path.</span></li>
+                  <li><i data-icon="Check" data-size="16"></i><span>Never renames your CAD files. Folder names are the ones you chose.</span></li>
+                  <li><i data-icon="Check" data-size="16"></i><span>Follows a part across renames once you confirm the rename.</span></li>
+                  <li><i data-icon="Check" data-size="16"></i><span>Keeps a copy of anything it replaces, in a <code>Discarded</code> folder.</span></li>
+                </ul>
+              </article>
+              <article class="welcome-path">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="Info" data-size="21"></i></span><p class="eyebrow">WHAT IT DOESN'T</p></div>
+                <h2>It doesn't read inside SolidWorks files</h2>
+                <ul class="site-checks no">
+                  <li><i data-icon="X" data-size="16"></i><span>No geometry view or geometry diff. It knows a file changed, not what changed in it.</span></li>
+                  <li><i data-icon="X" data-size="16"></i><span>No automatic merge. For a file changed on both sides, you choose one.</span></li>
+                  <li><i data-icon="X" data-size="16"></i><span>No check-in, check-out or shared vault server.</span></li>
+                  <li><i data-icon="X" data-size="16"></i><span>It doesn't fix references inside your documents.</span></li>
+                </ul>
+              </article>
+            </div>
+            <div class="notice site-status" role="note">
+              <i data-icon="Info" data-size="17"></i>
+              <div>
+                <strong>Tested with SolidWorks on Windows</strong>
+                <p>cAdtree is an early build. So far it has been tested mainly with SolidWorks parts, assemblies and drawings on Windows, in desktop Chrome and Edge. It works with files from any app, because it never opens them.</p>
+              </div>
+            </div>
+          </section>
+        </main>
+        <!-- site:footer -->
+      </div>
+    </div>
+  </body>
+</html>

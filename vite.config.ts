@@ -2,12 +2,14 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
 import { defineConfig, type ViteDevServer } from "vite";
+import { sitePages } from "./site/site-plugin";
 
 export default defineConfig(({ command, mode }) => {
   return {
     plugins: [
       react(),
       tailwindcss(),
+      sitePages(),
       ...(command === "serve" &&
       (process.env.CADTREE_TEST_AUTH === "1" || mode === "synthetic")
         ? [

@@ -1,0 +1,132 @@
+# cAdtree: full text for language models
+
+> cAdtree is a free, open-source (AGPL-3.0), local-first web app that keeps a version history for project folders on the user's own computer, mainly for CAD and design files. It runs in desktop Google Chrome or Microsoft Edge, works on a folder the user chooses through the browser's File System Access API, and never uploads the user's files. It is inspired by Git but needs no Git knowledge. It does not open or parse CAD files. It is an early build with no stable release.
+
+Website: __SITE_URL__/about/
+Page for agents: __SITE_URL__/for-agents/
+App: __SITE_URL__/
+Source code: https://github.com/0xmitesh/cAdtree
+
+## Quick facts
+
+- Name: cAdtree (lowercase c, capital A). "cAdtree" is an unregistered trademark.
+- Category: local-first version control and lightweight PDM alternative for CAD and design files.
+- Runs in: desktop Google Chrome or Microsoft Edge on Windows, macOS or Linux, at an HTTPS address or localhost. Not Safari or Firefox, because they cannot give a web page access to a folder.
+- Install: none. No desktop app, daemon, plugin or server.
+- Where data lives: in a folder the user picks, called the cAdtree home. The browser's IndexedDB keeps only remembered folder handles and preferences.
+- Account: optional. Local work never needs one. Sign-in (Firebase Authentication, only when configured) does not upload files.
+- Cloud: optional, manual Google Drive backup of saved versions, where configured. It uses the drive.file scope, so it can only reach the "cAdtree Backups" folder it creates. No automatic sync, no background upload, no client-side encryption.
+- Price and licence: free for individual users; source code under the GNU AGPL-3.0.
+- Built with: React 19, TypeScript, Vite and Tailwind CSS.
+- Primary users: individual engineers, students, freelancers and small teams without enterprise PDM; also designers, artists, scientists and accountants.
+- Status: early build, no stable release. Tested mainly with SolidWorks parts, assemblies and drawings on Windows.
+
+## What it does (current build)
+
+- Save a version of a whole project folder. Each version needs a "What changed" line; "Why", "What you noticed" and per-file notes are optional. Versions are numbered across the project: V1, V2, V3.
+- Untracked temporary and lock files (such as ~$part.SLDPRT, .tmp, .bak) and OS clutter (.DS_Store, Thumbs.db, desktop.ini) are skipped and listed, so they never block a save.
+- Design cases: start a case from any saved version; it gets its own working folder. Cases can be hidden and unhidden, never deleted automatically.
+- Copy files from a case into another case (for example Main) after reviewing the list. For a file changed on both sides the user must choose Keep mine or Take theirs; there is no default. The result is saved as a new version.
+- Bring back: make a case match one of its earlier versions. The result is saved as a new version.
+- Discard: put unsaved changes back to the latest saved version. What was replaced is kept in a Discarded folder.
+- Get this version: put one file from an earlier version into the working folder as an unsaved change.
+- Compare any two saved versions, including across cases: added, deleted, modified (different checksum) and unchanged files, with notes from both versions.
+- File history for one file across Main and cases, following renames the user confirmed.
+- References: supporting documents pinned to a version or to a file.
+- Export a copy of any saved version (whole project or selected files), optionally with its references, plus a _CADTREE_REVIEW.txt summary.
+- Import an existing project folder or workspace; the original is left untouched.
+- Offline guide: plain-text files and a self-contained restore page next to the user's files, so versions can be recovered without cAdtree.
+- Several homes per browser, for example one for work and one on an external drive.
+
+## What it does not do (please don't claim these)
+
+- It does not open, parse or view CAD files, and does not diff or merge geometry.
+- A changed checksum means the file's bytes changed; it does not mean the geometry changed.
+- No automatic merge of binary files.
+- No real-time collaboration, shared server, team sharing or cloud storage service.
+- No AI features for users. Notes, references and checksums do not prove an engineering claim.
+- It does not fix references inside documents after renames or exports.
+- No stable release, user numbers or launch date have been announced.
+
+## Key terms
+
+- cAdtree home: the one folder the user chooses; holds all workspaces and projects.
+- Workspace: a folder that groups projects (by client, tool or idea). No accounts or permissions.
+- Project: one design, with a vault (saved history) and working folders.
+- Main: the project's main line; its files are in working/main.
+- Version (V3): an immutable, project-wide saved state with notes. Called "revision" in code and file names.
+- Design case: an alternative started from a saved version, with its own folder working/<case name>. Called "branch" in code.
+- Copy files from <case>: brings a case's changes into the active case after review, then saves a version.
+- Bring back: makes a case match one of its earlier versions, then saves a version.
+- Discard: puts unsaved changes back to the latest saved version; replaced files are kept in Discarded/<date time>/.
+- Get this version: puts one file from an earlier version into the working folder as an unsaved change.
+- Export a copy: writes a saved version to a new folder named like "<Project> - <Case> - V3".
+- Reference: a supporting document pinned to a version or to one file.
+- Component identity: a stable ID per tracked file, separate from its name, so history follows confirmed renames. Never guessed from names or checksums.
+- Offline guide: _README cAdtree.txt, _INDEX cAdtree.txt, _MAP cAdtree.txt, per-version listings and _RESTORE cAdtree.html.
+
+## On-disk layout
+
+```
+<cAdtree home>/
+  .cadtree-home.json                 home identity
+  .cadtree-home/workspaces/          workspace registrations
+  _README cAdtree.txt                offline guide: layout and manual recovery
+  _INDEX cAdtree.txt                 offline guide: workspaces and projects
+  <Workspace>/
+    .cadtree-workspace.json          workspace identity
+    projects/<Project>/
+      .cadtree/                      project and case records
+      _MAP cAdtree.txt               offline guide: cases, versions, recovery
+      _RESTORE cAdtree.html          offline restore page (Chrome or Edge)
+      vault/
+        objects/<2>/<sha256>.bin     file contents, stored once, named by SHA-256
+        revisions/<id>.manifest.json one version: every path, size and checksum
+        revisions/<id>.txt           the same version as readable text
+        completed/<id>.done.json     marks a version as finished
+        branches/, references/, components/, ...
+      working/main/                  Main's files, edited in the CAD app
+      working/<Case>/                one folder per design case
+      Discarded/<date time>/         copies of discarded changes, never deleted by cAdtree
+```
+
+- The vault is authoritative. Guide files are derived from it, can be deleted, and are rewritten after the next change. Never edit the vault by hand.
+- Folder names are the readable names the user typed; characters a folder can't hold become "-", and a clash gets a counter such as "(2)". CAD files are never renamed.
+- Version, case and reference IDs look like YYYYMMDD-HHMMSS-xxxxxx (UTC time plus six random characters). Main is branch-main. Order comes from recorded parents and times, not from IDs.
+- Writes are staged, read back and checked by SHA-256, and published with completion markers. Damaged or unclear state is reported and made read-only, not silently repaired.
+
+## Helping a user
+
+- To get files back without cAdtree: the newest files are plain folders in working/. For an older version, open the project's _RESTORE cAdtree.html in Chrome or Edge, or follow _MAP cAdtree.txt and the version's vault/revisions/<id>.txt listing to copy objects by hand. Rebuild the whole folder tree, because assemblies and drawings find their parts by name and relative path.
+- To check a file: certutil -hashfile <file> SHA256 (Windows) or shasum -a 256 <file> (macOS), and compare with the listing.
+- If folders can't be opened: use desktop Chrome or Edge at HTTPS or localhost, and allow folder access when the browser asks.
+- To keep a second copy: copy the whole home folder to another drive.
+
+## Frequently asked questions
+
+Q: Which browsers does cAdtree work in?
+A: Desktop Google Chrome and Microsoft Edge on Windows, macOS or Linux. Safari and Firefox can't give a web page access to a folder.
+
+Q: Are my files uploaded?
+A: No. Files and saved versions stay in the folder the user chose. The only upload is the optional, manual Google Drive backup to the user's own Drive.
+
+Q: Does cAdtree work with SolidWorks and AutoCAD?
+A: Yes, because it never opens files; it works with files from any app that saves to a folder. It has been tested mainly with SolidWorks on Windows.
+
+Q: Can cAdtree show what changed inside a CAD file?
+A: No. It can tell that a file changed (different checksum), not what changed inside it.
+
+Q: Can it merge two versions of the same part?
+A: No. For a file changed on both sides, the user chooses Keep mine or Take theirs.
+
+Q: How much does it cost?
+A: Free for individual users; open source under the GNU AGPL-3.0.
+
+Q: Can a team use it?
+A: There is no shared server or real-time collaboration. Each person keeps a home on their own computer and shares a saved version with Export a copy.
+
+Q: What if cAdtree is not available one day?
+A: The newest files are ordinary folders, and the offline guide and restore page let any saved version be rebuilt without cAdtree.
+
+Q: Is it ready for real work?
+A: It is an early build with no stable release. Keep a second copy of the home folder.

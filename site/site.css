@@ -1,0 +1,454 @@
+/*
+ * Public pages share the app's stylesheet, so colours, type, buttons, cards and the
+ * navigation rail are the app's own. This file only adds what a reading page needs:
+ * rail links (the app's rail holds buttons), page width, prose and the footer columns.
+ */
+@import "../src/index.css";
+
+a.button {
+  text-decoration: none;
+}
+
+/* Rail links look and behave like the app's rail buttons, at every width. */
+.site-rail .wordmark {
+  text-decoration: none;
+}
+.site-rail .rail-navigation > a {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  flex-shrink: 0;
+  color: #c4cfcd;
+  text-decoration: none;
+  border-radius: 6px;
+  padding: 11px 12px;
+  font-size: 13px;
+  transition: background-color 0.15s, color 0.15s;
+}
+.site-rail .rail-navigation > a:hover {
+  background: #2e4043;
+}
+.site-rail .rail-navigation > a[aria-current] {
+  color: #a3e4d5;
+  background: #304b4c;
+  box-shadow: inset 2px 0 #6ac6b6;
+}
+.site-rail .rail-navigation > a svg {
+  flex-shrink: 0;
+}
+.site-rail .rail-section-label {
+  margin: 16px 12px 6px;
+}
+.site-rail-bottom {
+  margin-top: auto;
+  padding-top: 16px;
+  flex-shrink: 0;
+}
+.site-rail-bottom .button {
+  width: 100%;
+  justify-content: space-between;
+}
+@media (max-width: 960px) {
+  .site-rail .rail-navigation > a span,
+  .site-rail-bottom .button span {
+    display: none;
+  }
+  .site-rail .rail-navigation {
+    margin-top: 35px;
+  }
+  .site-rail .rail-navigation > a,
+  .site-rail-bottom .button {
+    justify-content: center;
+    padding: 14px;
+  }
+}
+@media (max-width: 460px) {
+  .site-rail .rail-navigation > a,
+  .site-rail-bottom .button {
+    padding: 12px;
+  }
+}
+
+/* Reading width and rhythm. */
+.page.site-page {
+  width: 100%;
+  max-width: 1120px;
+  padding-top: 48px;
+  padding-bottom: 8px;
+}
+.site-hero {
+  max-width: 780px;
+  margin-bottom: 34px;
+}
+.site-hero h1 {
+  font-size: 34px;
+}
+.site-lead {
+  margin-top: 14px;
+  font-size: 15px;
+  line-height: 1.65;
+  color: #4f625f;
+  max-width: 700px;
+}
+.site-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}
+.site-section {
+  margin-top: 44px;
+}
+.site-section > h2 {
+  font-size: 21px;
+  letter-spacing: -0.5px;
+  margin-bottom: 8px;
+}
+.site-section > .eyebrow + h2 {
+  margin-top: -2px;
+}
+.site-section > p,
+.site-prose p {
+  max-width: 740px;
+  font-size: 14px;
+  line-height: 1.7;
+  color: #3f5054;
+  margin-bottom: 12px;
+}
+.site-prose ul,
+.site-section > ul,
+.site-list {
+  margin: 0 0 14px;
+  padding-left: 20px;
+  max-width: 740px;
+  font-size: 14px;
+  line-height: 1.7;
+  color: #3f5054;
+}
+.site-prose li + li,
+.site-section > ul li + li,
+.site-list li + li {
+  margin-top: 5px;
+}
+.site-section strong,
+.site-prose strong {
+  color: #253338;
+  font-weight: 600;
+}
+code {
+  font: 12.5px ui-monospace, Consolas, monospace;
+  background: #eaf0ec;
+  border-radius: 4px;
+  padding: 1px 5px;
+  color: #2b4740;
+}
+
+/* Cards reuse the welcome page's cards; these add a grid of any size. */
+.site-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 22px;
+}
+.site-cards.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.site-cards .welcome-path {
+  padding: 24px 26px;
+}
+.site-cards .welcome-path h2 {
+  font-size: 17px;
+  letter-spacing: -0.3px;
+}
+.site-cards .welcome-path > p:not(.welcome-path-hint) {
+  margin: 8px 0 0;
+}
+.site-cards .welcome-path > .button,
+.site-cards .welcome-path > .site-card-link {
+  margin-top: auto;
+}
+.site-cards .welcome-path > p + .button,
+.site-cards .welcome-path > p + .site-card-link {
+  margin-top: 18px;
+}
+.site-card-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.site-card-link:hover {
+  text-decoration: underline;
+}
+.welcome-new .site-card-link {
+  color: #b9ead5;
+}
+.welcome-benefits.site-benefits {
+  margin-top: 0;
+  padding-top: 24px;
+  row-gap: 30px;
+}
+.welcome-benefits.site-benefits p {
+  max-width: 300px;
+}
+
+/* Panels with plain lists: does / doesn't, terms, steps. */
+.site-panel-body {
+  padding: 18px 22px 20px;
+}
+.site-panel-body > p {
+  font-size: 13px;
+  line-height: 1.65;
+  color: #4f625f;
+}
+.site-panel-body > p + p {
+  margin-top: 10px;
+}
+.site-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #3f5054;
+}
+.site-checks li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.site-checks svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--teal);
+}
+.site-checks.no svg {
+  color: #9a6a4e;
+}
+.site-steps {
+  counter-reset: step;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+.site-steps > li {
+  counter-increment: step;
+  position: relative;
+  padding-left: 42px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: #3f5054;
+}
+.site-steps > li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #e8f3ef;
+  color: var(--teal);
+  font-weight: 700;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.site-steps strong {
+  display: block;
+  color: #253338;
+  font-weight: 600;
+}
+.site-terms {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(150px, 220px) minmax(0, 1fr);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.site-terms dt,
+.site-terms dd {
+  margin: 0;
+  padding: 11px 0;
+  border-top: 1px solid #e8ede9;
+}
+.site-terms dt {
+  font-weight: 600;
+  color: #253338;
+  padding-right: 18px;
+}
+.site-terms dd {
+  color: #4f625f;
+}
+.site-terms dt:first-of-type,
+.site-terms dt:first-of-type + dd {
+  border-top: 0;
+}
+.site-tree {
+  margin: 0;
+  padding: 16px 20px;
+  overflow-x: auto;
+  background: #fafcf9;
+  font: 12.5px/1.7 ui-monospace, Consolas, monospace;
+  color: #344b3b;
+  white-space: pre;
+}
+.site-tree .note {
+  color: #6a7d73;
+}
+
+/* FAQ: native details, styled as app panels. */
+.site-faq {
+  display: grid;
+  gap: 10px;
+  max-width: 860px;
+}
+.site-faq details {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: #fff;
+}
+.site-faq summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 15px 20px;
+  font-weight: 600;
+  font-size: 14px;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: center;
+}
+.site-faq summary::-webkit-details-marker {
+  display: none;
+}
+.site-faq summary::after {
+  content: "+";
+  color: var(--teal);
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1;
+}
+.site-faq details[open] summary::after {
+  content: "\2212";
+}
+.site-faq details > div {
+  padding: 0 20px 16px;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: #3f5054;
+}
+.site-faq details > div p + p {
+  margin-top: 8px;
+}
+
+.site-status {
+  margin-top: 26px;
+  max-width: 860px;
+}
+
+/* Footer: the welcome page's dark band, with link columns. */
+.site-footer {
+  margin-top: 64px;
+}
+.site-footer-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 30px 34px 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr));
+  gap: 28px;
+}
+.site-footer-name {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.8px;
+  margin-bottom: 6px;
+}
+.site-footer-brand p:not(.site-footer-name) {
+  font-size: 12px;
+  line-height: 1.65;
+  color: #c4dcd3;
+  max-width: 280px;
+}
+.site-footer h3 {
+  font-size: 11px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: #9fcabb;
+  margin-bottom: 10px;
+}
+.site-footer ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 12.5px;
+}
+.site-footer a {
+  color: #e3f3ec;
+  text-decoration: none;
+}
+.site-footer a:hover {
+  text-decoration: underline;
+}
+.site-footer-legal {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 12px 34px 22px;
+  font-size: 11px;
+  color: #9fbfb4;
+  border-top: 1px solid #ffffff14;
+}
+
+@media (max-width: 1000px) {
+  .site-cards.three {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .site-footer-inner {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .site-footer-brand {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 760px) {
+  .page.site-page {
+    padding-top: 32px;
+  }
+  .site-hero h1 {
+    font-size: 27px;
+    letter-spacing: -0.8px;
+  }
+  .site-cards,
+  .site-cards.three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .site-terms {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .site-terms dd {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .site-footer-inner {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 26px 20px 14px;
+  }
+  .site-footer-legal {
+    padding: 12px 20px 20px;
+  }
+}
+.welcome-path > .site-checks {
+  margin-top: 14px;
+}
+.panel + .site-list {
+  margin-top: 16px;
+}

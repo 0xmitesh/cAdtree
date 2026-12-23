@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <!-- site:head -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "HowTo",
+        "name": "Keep a version history of a CAD project with cAdtree",
+        "description": "Set up a cAdtree home folder, work in your CAD app as usual, and save versions of the project folder with a note on what changed.",
+        "tool": [{ "@type": "HowToTool", "name": "Desktop Google Chrome or Microsoft Edge" }],
+        "step": [
+          { "@type": "HowToStep", "name": "Choose a home folder", "text": "Open cAdtree in desktop Chrome or Edge, choose Start my cAdtree home and pick an empty folder on your computer." },
+          { "@type": "HowToStep", "name": "Create a workspace and a project", "text": "Create a workspace, then create a new project or import an existing project folder. The original folder is left untouched." },
+          { "@type": "HowToStep", "name": "Work in your CAD app", "text": "Open the project's working folder in the app you use and save there as usual." },
+          { "@type": "HowToStep", "name": "Save a version", "text": "cAdtree lists the changed files. Write one line on what changed and save the version." },
+          { "@type": "HowToStep", "name": "Try alternatives and recover", "text": "Start a design case from any saved version, copy files from it into Main, or bring back an earlier version." }
+        ]
+      }
+    </script>
+    <link rel="stylesheet" href="../site.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- site:rail -->
+      <div class="workspace-shell">
+        <main class="page site-page">
+          <header class="site-hero">
+            <p class="eyebrow">HOW IT WORKS</p>
+            <h1>One home folder. Your files, your versions<span class="heading-dot">.</span></h1>
+            <p class="site-lead">
+              cAdtree is a web page that works on a folder you choose on your own computer. Your CAD app keeps saving to
+              ordinary folders. cAdtree watches those folders, saves versions when you ask, and keeps the history next to
+              your files.
+            </p>
+          </header>
+
+          <section class="site-section" aria-labelledby="structure-title">
+            <h2 id="structure-title">Home, workspaces, projects, cases and versions</h2>
+            <div class="site-cards">
+              <article class="welcome-path">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="House" data-size="21"></i></span><p class="eyebrow">HOME</p></div>
+                <h2>Your cAdtree home</h2>
+                <p>One folder you choose, for example <code>D:\Cadtree</code>. It holds everything. You can keep more than one home, such as one for work and one on an external drive.</p>
+              </article>
+              <article class="welcome-path">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="FolderOpen" data-size="21"></i></span><p class="eyebrow">WORKSPACE</p></div>
+                <h2>Workspaces</h2>
+                <p>Folders that group projects any way you like: by client, by CAD tool or by idea. They add no accounts or permissions.</p>
+              </article>
+              <article class="welcome-path">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="Box" data-size="21"></i></span><p class="eyebrow">PROJECT</p></div>
+                <h2>Projects</h2>
+                <p>A project is one design, such as a packaging gripper. Its Main working folder is where you edit files in your CAD app.</p>
+              </article>
+              <article class="welcome-path">
+                <div class="welcome-path-heading"><span class="welcome-path-icon"><i data-icon="GitBranch" data-size="21"></i></span><p class="eyebrow">CASES AND VERSIONS</p></div>
+                <h2>Design cases and versions</h2>
+                <p>A version (V1, V2, V3) is a saved state of the whole project. A design case is an alternative started from a version, with its own working folder.</p>
+              </article>
+            </div>
+          </section>
+
+          <section class="site-section" aria-labelledby="steps-title">
+            <h2 id="steps-title">Step by step</h2>
+            <div class="panel">
+              <div class="site-panel-body">
+                <ol class="site-steps">
+                  <li><strong>Choose a home folder.</strong> Open cAdtree in desktop Chrome or Edge, choose "Start my cAdtree home" and pick an empty folder. The browser asks for permission to view and edit files in it.</li>
+                  <li><strong>Create a workspace and a project.</strong> Create a new project, or import an existing project folder. Import copies and checks your files; the original stays untouched.</li>
+                  <li><strong>Work in your CAD app.</strong> Open the project's <code>working/main</code> folder in SolidWorks, AutoCAD or any other app, and save there as usual.</li>
+                  <li><strong>Save a version.</strong> When you come back to the tab, cAdtree checks the folder and lists what changed. Write one line on what changed and choose Save version.</li>
+                  <li><strong>Try alternatives and recover.</strong> Start a design case from any saved version, copy the files you like back into Main, compare versions, or bring back an earlier one.</li>
+                </ol>
+              </div>
+            </div>
+          </section>
+
+          <section class="site-section" aria-labelledby="disk-title">
+            <h2 id="disk-title">What it looks like on disk</h2>
+            <p>
+              Everything is ordinary files and folders. Your newest files are always plain folders you can open in
+              Explorer or Finder. Saved versions are stored once per unique file content and checked by SHA-256 checksum.
+            </p>
+            <div class="panel">
+<pre class="site-tree">Cadtree/                          <span class="note">your cAdtree home</span>
+  _README cAdtree.txt             <span class="note">how to recover files without cAdtree</span>
+  _INDEX cAdtree.txt              <span class="note">your workspaces and projects</span>
+  Client ABC/                     <span class="note">a workspace</span>
+    projects/Packaging Gripper/   <span class="note">a project</span>
+      _MAP cAdtree.txt            <span class="note">cases, versions and how to recover</span>
+      _RESTORE cAdtree.html       <span class="note">offline restore page</span>
+      vault/                      <span class="note">saved versions (do not edit by hand)</span>
+      working/main/               <span class="note">Main: the files you edit</span>
+      working/Lighter collar/     <span class="note">a design case's own files</span>
+      Discarded/                  <span class="note">copies of discarded changes</span></pre>
+            </div>
+          </section>
+
+          <section class="site-section" aria-labelledby="needs-title">
+            <h2 id="needs-title">What you need</h2>
+            <ul class="site-list">
+              <li>A desktop browser that can work on a folder you choose: <strong>Google Chrome or Microsoft Edge</strong> on Windows, macOS or Linux. Safari and Firefox can't do this yet.</li>
+              <li>Nothing to install and no account. Signing in is optional.</li>
+              <li>Close files in your CAD app before you bring back, copy or discard, so cAdtree can replace them.</li>
+            </ul>
+            <div class="site-actions">
+              <a class="button primary" href="/">Open cAdtree <i data-icon="ArrowRight" data-size="16"></i></a>
+              <a class="button secondary" href="/features/"><i data-icon="LayoutGrid" data-size="15"></i> All features</a>
+            </div>
+          </section>
+        </main>
+        <!-- site:footer -->
+      </div>
+    </div>
+  </body>
+</html>
