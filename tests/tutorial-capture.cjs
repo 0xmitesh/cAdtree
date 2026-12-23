@@ -183,44 +183,6 @@ let count = 0;
   }
 
   try {
-    // Tutorial 2: the first version and its references.
-    await scenario('save', async (ui) => {
-      const { page } = ui;
-      await ui.openProject();
-      await ui.nav('Changes').click(); await ui.idle();
-      await page.waitForSelector('[data-scanned-at]');
-      await ui.workingFolderButton('save-first-revision/step-2-main-folder-path');
-      await page.getByLabel(/^File actions.*Bracket\.SLDPRT/).click();
-      await ui.mark(page.getByRole('button', { name: /Copy folder path.*Bracket\.SLDPRT/ }));
-      await ui.shot('save-first-revision/step-2-copy-folder-path', page.locator('.changes-files:visible'), page.getByRole('button', { name: /Copy folder path.*Bracket\.SLDPRT/ }));
-      await page.keyboard.press('Escape');
-      await page.evaluate(() => document.activeElement?.blur());
-      await ui.shot('save-first-revision/step-4-added-files', page.locator('.project-context-header'), page.locator('.changes-page:visible').first());
-      const summary = page.getByRole('textbox', { name: /What changed/ });
-      await summary.fill('Finalize bracket mounting flange');
-      await page.getByText('More detail', { exact: true }).first().click();
-      await page.getByRole('textbox', { name: /: Why$/ }).fill('Stress review asked for a stiffer flange.');
-      const form = page.locator('form').filter({ has: summary });
-      await ui.shot('save-first-revision/step-5-summary', form);
-      await page.locator('.changes-files:visible').getByRole('button', { name: /note/i }).first().click();
-      const note = page.getByRole('textbox', { name: /: Note$/ }).last();
-      await note.fill('Flange thickness 4 mm to 5 mm.');
-      await page.setViewportSize({ width: 1100, height: 1600 });
-      await ui.shot('save-first-revision/step-5-file-note', page.locator('.changes-files:visible'), form);
-      await page.setViewportSize({ width: 1100, height: 1000 });
-      const save = page.getByRole('button', { name: 'Save version' }).last();
-      await ui.mark(save);
-      await ui.shot('save-first-revision/step-6-save', form);
-      await save.click(); await ui.idle();
-      await ui.nav('History').click(); await ui.idle();
-      await ui.version('V1').click();
-      await ui.shot('save-first-revision/step-6-history', page.locator('.history-layout:visible').first());
-      await ui.nav('References').click(); await ui.idle();
-      const add = page.getByRole('button', { name: /Add reference/ }).first();
-      await ui.mark(add);
-      await ui.shot('save-first-revision/step-7-references', page.locator('main > *').last());
-    });
-
     // Tutorial 3: bringing existing work in.
     await scenario('import', async (ui) => {
       const { page } = ui;

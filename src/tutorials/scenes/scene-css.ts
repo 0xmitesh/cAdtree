@@ -126,6 +126,49 @@ export const SCENE_CSS = `
 .sc-keys{position:absolute;left:20px;top:22px;padding:3px 8px;border:1px solid #1d2b2f;border-bottom-width:3px;border-radius:6px;background:#fff;color:#1d2b2f;font-size:11.5px;font-weight:700;white-space:nowrap}
 .sc-keys.flip{left:auto;right:6px}
 
+.sc-editor{left:24px;right:auto;width:min(440px,calc(100% - 28px));height:min(330px,calc(100% - 40px))}
+.sc-tools{display:flex;gap:8px;padding:7px 12px;border-bottom:1px solid #e3e7ec;background:#f7f8fa;flex:none}
+.sc-tools i{width:15px;height:15px;border:1.5px solid #93a1ad;border-radius:3px}
+.sc-tools i:nth-child(2n){border-radius:50%}
+.sc-ostitle .sc-muted{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sc-canvas{position:relative;display:grid;place-items:center;flex:1;min-height:0;background:#fff radial-gradient(#cfd8de 1px,transparent 1px) 0 0/16px 16px}
+.sc-lamp .base,.sc-lamp .stand{fill:#37545c}
+.sc-lamp .shade{fill:#e0a53a;stroke:#b57f1c}
+.sc-lamp .shade.light{fill:#f7dc9b}
+.sc-animate .sc-lamp *{transition:x .6s ease,y .6s ease,width .6s ease,height .6s ease,transform .6s ease,fill .6s ease}
+
+.sc-idea{position:absolute;inset:14px;display:flex;align-items:center;gap:26px;padding:0 14px}
+.sc-idea .sc-panel{box-shadow:0 8px 22px #1d2b2f1f}
+.sc-main{width:216px;flex:none}
+.sc-main .sc-file{padding:5px 12px}
+.sc-main .picture{display:grid;place-items:center;padding:12px 0 4px}
+.sc-shelf{position:relative;display:flex;flex:1;flex-wrap:wrap;align-content:flex-start;min-width:0;min-height:272px;align-items:flex-start;justify-content:center;gap:10px 18px;padding:12px 14px 16px;border:1px dashed #a9c2ba;border-radius:12px}
+.sc-shelf>b{width:100%;color:#4a6466;font-size:13px}
+.sc-card{position:relative;display:flex;flex-direction:column;align-items:center;width:140px;min-height:206px;text-align:center;perspective:640px}
+.sc-card .face{display:grid;place-items:center;width:122px;height:140px;margin-bottom:12px;border:1px solid #bcd0c9;border-left:5px solid #087f80;border-radius:8px;background:#fff;box-shadow:12px 14px 20px #1d2b2f2b;transform:rotateY(-26deg)}
+.sc-card .face svg{width:78px;height:120px}
+.sc-card.case .face{border-left-color:#6d5bb5}
+.sc-moving .sc-card{animation:sc-fly .7s cubic-bezier(.2,.7,.2,1) both}
+@keyframes sc-fly{from{transform:translate(-150px,30px) scale(.7);opacity:0}}
+
+.sc-links{display:flex;flex-direction:column;align-items:flex-start}
+.sc-note{display:flex;flex-direction:column;gap:5px;padding:8px 9px;border:1px solid #dfe5e2;border-radius:6px;background:#f8faf8}
+.sc-plain{font-weight:400;flex-wrap:wrap}
+.sc-switch{display:flex;padding:3px;border:1px solid #d6dfd9;border-radius:7px;background:#e8eeea;color:#68777b}
+.sc-switch>*{padding:3px 10px;font-weight:500}
+.sc-switch b{border-radius:5px;background:#fff;color:#445b57}
+.sc-graph{position:relative;display:flex;gap:8px;margin:8px 10px 8px 0}
+.sc-version{position:relative;display:flex;flex-direction:column;justify-content:center;margin-bottom:4px;padding:0 8px;border:1px solid transparent;border-radius:6px;line-height:1.35}
+.sc-version.on{border-color:#cfe5d9;background:#e8f4ee}
+.sc-version .sc-row{font-family:ui-monospace,Consolas,monospace;font-size:10.5px}
+.sc-moving .sc-version{animation:sc-in .35s ease both}
+.sc-detail{width:236px;flex:none}
+.sc-tabrow{display:flex;gap:10px;padding:0 12px;border-bottom:1px solid #e4eae3;color:#68777b;font-size:11px;white-space:nowrap}
+.sc-tabrow span{position:relative;padding:4px 0 6px}
+.sc-tabrow .on{color:#087f80;font-weight:650;box-shadow:inset 0 -2px #087f80}
+.sc-foot{border-top:1px solid #edf0ec;background:#fafcfa}
+.sc-foot .sc-btn{padding:5px 6px;font-size:11.5px}
+
 @container scene (max-width:560px){
 .sc-app{inset:8px}
 .sc-rail{display:none}
@@ -133,12 +176,25 @@ export const SCENE_CSS = `
 .sc-world[data-focus=rail] .sc-page{display:none}
 .sc-scroll{padding:12px 12px 16px}
 .sc-os{right:8px;bottom:8px;width:calc(100% - 16px);height:min(300px,calc(100% - 16px))}
+.sc-editor{left:8px}
 .sc-world[data-focus=os] .sc-app{opacity:.35}
 .sc-world:not([data-focus=os]) .sc-os{display:none}
 .sc-menu{left:64px}
 .sc-veil{padding:6px}
 .sc-split{flex-direction:column;align-items:stretch}
-.sc-save{width:auto}
+.sc-save,.sc-detail{width:auto}
+.sc-split>*{width:100%}
+.sc-idea{inset:8px;flex-direction:column;justify-content:center;gap:14px;padding:0}
+.sc-main{display:flex;flex-wrap:wrap;align-items:center;width:100%;max-width:310px}
+.sc-main .sc-panelhead{width:100%}
+.sc-main .picture{padding:4px 14px}
+.sc-main .picture svg{width:42px;height:64px}
+.sc-main .sc-files{flex:1}
+.sc-main .sc-file{padding:3px 8px}
+.sc-shelf{flex:none;width:100%;min-height:176px;max-width:310px;gap:2px 8px;padding:6px 8px 8px}
+.sc-card{width:128px;min-height:134px}
+.sc-card .face{width:84px;height:84px;margin-bottom:7px}
+.sc-card .face svg{width:50px;height:76px}
 .sc-welcome{grid-template-columns:1fr}
 }
 `;

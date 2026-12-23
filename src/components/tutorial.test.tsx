@@ -2,14 +2,19 @@ import "../../tests/dom";
 import { indexedDB } from "fake-indexeddb";
 import test, { afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
-import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import App from "../App";
 import { TutorialViewerModal } from "./TutorialViewerModal";
 import { ScenePlayer } from "./ScenePlayer";
-import { START_WITH_CADTREE } from "../tutorials/catalog";
+import { START_WITH_CADTREE, TUTORIALS } from "../tutorials/catalog";
 import { TUTORIAL } from "../tutorials/start-with-cadtree";
 import { defineScene } from "../tutorials/types";
+import { inventorySignature, readVerifiedInventory } from "../engine/copy-service";
 import { clearAllConvenienceMetadata } from "../engine/idb-store";
+import { createManagedBranch } from "../engine/workspace-service";
+import { appBusy, currentBranchId, openHomeWorkspace, selectBranch } from "../../tests/app-controls";
+import { designAlternativesSample } from "../../tests/design-alternatives-sample";
 
 Object.assign(globalThis, { indexedDB });
 afterEach(async () => {
@@ -44,6 +49,45 @@ test("Tutorial 1 opens from Learn, walks every step and never opens a folder win
   }
   assert.equal(ui.queryByRole("dialog"), null);
   assert.equal(picks, 0);
+});
+
+test("no tutorial changes the open project, its open case or files that are not saved yet", async () => {
+  const sample = await designAlternativesSample();
+  const project = await createManagedBranch(sample.workspace.root, sample.project.record.containerPath, {
+    sourceRevisionId: sample.baseline.manifest.revisionId, name: "Existing alternative", reason: "",
+  });
+  await project.workingFolders[project.createdBranchId]!.writeFileText(["Bracket.SLDPRT"], "A case edit that is not saved as a version");
+  let picks = 0;
+  Object.assign(window, { showDirectoryPicker: async () => { picks++; throw new Error("A tutorial must not open folders"); } });
+  const ui = render(<App />);
+  await openHomeWorkspace(ui, sample.home);
+  fireEvent.click(ui.getByRole("button", { name: "Open project" }));
+  await waitFor(() => assert.equal(appBusy(ui), false));
+  await selectBranch(ui, project.createdBranchId);
+  fireEvent.click(ui.getByRole("button", { name: "cAdtree introduction" }));
+  const before = inventorySignature(await readVerifiedInventory(sample.home));
+  const user = userEvent.setup({ document });
+  for (const entry of TUTORIALS) {
+    const trigger = within(ui.getByRole("article", { name: entry.title })).getByRole("button", { name: "Start tutorial" });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    const dialog = within(ui.getByRole("dialog", { name: entry.title }));
+    const last = (await entry.load()).steps.length;
+    for (let step = 1; step <= last; step++) {
+      assert.ok(await dialog.findByText(`Step ${step} of ${last}`));
+      dialog.getByRole("button", { name: step === last ? "Finish" : "Next step" }).focus();
+      await user.keyboard("{Enter}");
+    }
+    assert.equal(ui.queryByRole("dialog"), null, entry.title);
+    assert.equal(document.activeElement, trigger, "focus goes back to the card");
+    await user.keyboard("{Enter}");
+    const again = within(ui.getByRole("dialog", { name: entry.title }));
+    assert.ok(await again.findByText(`Step 1 of ${last}`), "it opens at the first step again");
+    fireEvent.click(again.getByRole("button", { name: "Close" }));
+  }
+  assert.equal(picks, 0);
+  assert.equal(inventorySignature(await readVerifiedInventory(sample.home)), before);
+  assert.equal(currentBranchId(ui), project.createdBranchId);
 });
 
 test("a tutorial that cannot be loaded says so and can be tried again", async () => {

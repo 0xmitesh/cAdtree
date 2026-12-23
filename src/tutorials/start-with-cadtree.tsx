@@ -35,7 +35,7 @@ function SetupDialog({ address, on }: { address: string; on?: boolean }) {
 
 const chooseHome = defineScene<{ at: "welcome" | "prompt" | "window" | "setup"; made: boolean; folder: string; naming: boolean; menu: boolean }>({
   label: "Creating the home folder from the cAdtree welcome page",
-  windows: true,
+  alsoShows: "a Windows folder window",
   start: { at: "welcome", made: false, folder: "", naming: false, menu: false },
   beats: [
     { say: "Click **Start my cAdtree home**.", at: "start-home", do: "click", set: { at: "prompt" } },
@@ -57,7 +57,7 @@ const chooseHome = defineScene<{ at: "welcome" | "prompt" | "window" | "setup"; 
         </Dialog>
       ) : s.at === "setup" ? <SetupDialog address="" on /> : null} />
       {s.at === "window" ? (
-        <OsWindow picker title="Select a folder" address="This PC > Documents"
+        <OsWindow picker="folder" title="Select a folder" address="This PC > Documents"
           files={[
             { name: "Invoices", folder: true },
             { name: "Photos", folder: true },
@@ -129,7 +129,7 @@ const createProject = defineScene<{ at: "workspace" | "dialog" | "project"; name
 const FILES = ["Base.step", "Lamp.step", "Parts list.xlsx", "Shade.step"];
 const putFiles = defineScene<{ explorer: boolean; address: string; addressOn: boolean; files: OsFile[]; changes: Change[] }>({
   label: "Opening the Main folder in File Explorer and putting files in it",
-  windows: true,
+  alsoShows: "a Windows folder window",
   start: { explorer: false, address: "This PC > Documents", addressOn: false, files: [{ name: HOME, folder: true }, { name: "Invoices", folder: true }], changes: [] },
   beats: [
     { say: "Click **Copy Main folder path** in the message.", at: "copy-main", do: "click", set: { explorer: true } },

@@ -90,6 +90,66 @@ export const APP_TEXT = {
     whatChangedHint: "e.g. Refine housing clearance",
     addNote: "Add note",
     saveClose: "Save and close your files in the app you use before saving a version.",
+    upToDate: "· Up to date",
+    discardAll: "Discard all…",
+    unchangedFile: "unchanged file",
+    attachReferences: "+ Attach reference files",
+    fileNotes: "File notes",
+    noteAppliesTo: "Note applies to",
+  },
+  "src/components/NoteEditor.tsx": {
+    moreDetail: "More detail",
+    why: "Why",
+    noticed: "What you noticed",
+  },
+  "src/components/HistoryRecoveryView.tsx": {
+    historyText: "A clear view of how your design evolved.",
+    graph: "Graph",
+    list: "List",
+    noHistory: "Your design history starts here",
+    noHistoryText: "Save your first version to preserve the complete project.",
+    reviewChanges: "Review changes",
+    latestOnCase: "Latest on this case",
+    compare: "Compare",
+    bringBackOnto: "Bring back onto {}…",
+    copyFilesFrom: "Copy files from {}…",
+    tabReferences: "Saved references",
+    tabFiles: "Changed files",
+    baseline: "First version",
+    inThisVersion: "in this version",
+    baselineText: "The first complete project state; no earlier version to compare.",
+    comparedWith: "Compared with",
+    comparedCounts: "· {} added · {} modified · {} deleted",
+    noteLink: "Note",
+    getVersion: "Get this version",
+    createCaseFrom: "Create design case from this version",
+    exportCopy: "Export a copy",
+    tabNotes: "Notes",
+    fileSpecificNotes: "File-specific notes",
+  },
+  "src/components/RevisionGraph.tsx": {
+    projectStates: "· complete project states",
+    latest: "Latest",
+    copiedFrom: "copied from {}",
+    broughtBack: "brought back {}",
+  },
+  "src/components/ReferencesView.tsx": {
+    referencesText: "Find the sources saved with your project and see where they belong.",
+    addReferenceOpen: "Add reference…",
+    addReference: "Add reference",
+    referenceFiles: "Reference files",
+    referenceNote: "Note (optional)",
+    referenceNoteHint: "What is this reference for?",
+    referenceScope: "Applies to the whole project. It is included whenever you save a version. To link a reference to one specific file, attach it when you save a version.",
+    referenceAdd: "Add",
+    noReferences: "No references yet. Use Add reference, or attach files when you save a version.",
+    referenceUse: "Applies to the whole project. It is included in the next version you save.",
+  },
+  "src/app/useCaptureActions.ts": {
+    savedVersion: "Saved {} on this case.",
+  },
+  "src/app/useReferenceActions.ts": {
+    referenceIncluded: "included whenever you save a version.",
   },
 } as const;
 
@@ -107,5 +167,5 @@ export function fill(text: AppText, ...values: string[]): AppText {
   return text.replace(/\{\}/g, () => values[index++] ?? "") as AppText;
 }
 
-/** Names on Windows screens that a tutorial may print in bold. */
-export const WINDOWS_TEXT = ["New folder", "Copy as path", "Select Folder"] as const;
+/** Names on Windows and browser screens that a tutorial may print in bold. */
+export const WINDOWS_TEXT = ["New folder", "Copy as path", "Select Folder", "Choose Files", "Open"] as const;

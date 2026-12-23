@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import {
   BookOpen, Check, ChevronRight, Copy, Folder, FolderOpen, GitBranch, History, House, Plus, ScanLine, Settings,
   type LucideIcon,
@@ -138,21 +138,22 @@ export function Doc({ name }: { name: string }) {
 
 export interface OsFile { name: string; folder?: boolean; on?: boolean; /** The name is being typed. */ edit?: boolean; t?: string }
 
-/**
- * A drawn File Explorer window. With `picker` it is the folder window a browser opens,
- * with its New folder and Select Folder buttons.
- */
+function OsControls() {
+  return <span className="sc-osctl"><span>&#x2212;</span><span>&#x25A1;</span><span data-t="os-close" style={{ position: "relative" }}>&#x2715;</span></span>;
+}
+
+/** A drawn File Explorer window. With `picker` it is the window a browser opens to choose a folder or a file. */
 export function OsWindow({ title, address, addressOn, files, menu, picker }: {
   title: string; address: string; addressOn?: boolean; files: OsFile[];
   /** Right-click menu: items, and the one under the pointer. */
-  menu?: { items: string[]; on?: string }; picker?: boolean;
+  menu?: { items: string[]; on?: string }; picker?: "folder" | "file";
 }) {
   return (
     <div className="sc-win sc-os" data-pane="os">
-      <div className="sc-ostitle"><span className="sc-folder" />{title}<span className="sc-osctl"><span>&#x2212;</span><span>&#x25A1;</span><span>&#x2715;</span></span></div>
+      <div className="sc-ostitle"><span className="sc-folder" />{title}<OsControls /></div>
       <div className="sc-osbar">
         <span className={`sc-osaddr${addressOn ? " on" : ""}`} data-t="os-address"><span>{address}</span></span>
-        {picker ? <span className="sc-osbtn" data-t="os-new"><Plus size={12} />New folder</span> : null}
+        {picker === "folder" ? <span className="sc-osbtn" data-t="os-new"><Plus size={12} />New folder</span> : null}
       </div>
       <div className="sc-oslist" data-t="os-list">
         {files.map((file) => (
@@ -167,7 +168,41 @@ export function OsWindow({ title, address, addressOn, files, menu, picker }: {
           </div>
         ) : null}
       </div>
-      {picker ? <div className="sc-osfoot"><span className="sc-osbtn box main" data-t="os-select">Select Folder</span><span className="sc-osbtn box">Cancel</span></div> : null}
+      {picker ? <div className="sc-osfoot"><span className="sc-osbtn box main" data-t="os-select">{picker === "folder" ? "Select Folder" : "Open"}</span><span className="sc-osbtn box">Cancel</span></div> : null}
+    </div>
+  );
+}
+
+/** A drawn window of the app the reader designs in. It is no real product. */
+export function EditorWindow({ file, dirty, children }: { file: string; dirty?: boolean; children: ReactNode }) {
+  return (
+    <div className="sc-win sc-os sc-editor" data-pane="os">
+      <div className="sc-ostitle"><Doc name={file} />{file}{dirty ? " (not saved)" : ""}<span className="sc-muted">- your design app</span><OsControls /></div>
+      <div className="sc-tools"><i /><i /><i /><i /><i /></div>
+      <div className="sc-canvas" data-t="canvas">{children}</div>
+    </div>
+  );
+}
+
+/** How the made-up lamp looks in one version: the width of its base, the height of its stand, the shade. */
+export interface LampLook { base?: number; stand?: number; light?: boolean }
+
+export function Lamp({ base = 26, stand = 46, light, size = 80 }: LampLook & { size?: number }) {
+  return (
+    <svg className="sc-lamp" viewBox="10 6 60 92" width={size * 0.65} height={size}>
+      <rect className="base" height={6} rx={3} style={{ x: 40 - base / 2, y: 90, width: base } as CSSProperties} />
+      <rect className="stand" width={3.6} style={{ x: 38.2, y: 90 - stand, height: stand } as CSSProperties} />
+      <path className={light ? "shade light" : "shade"} d="M29 0h22l10 24H19z" style={{ transform: `translateY(${74 - stand}px)` }} />
+    </svg>
+  );
+}
+
+/** One saved version as a card that stands in the row of versions. */
+export function VersionCard({ t, name, look, text, tone }: Target & { name: string; look: LampLook; text: string; tone?: "case" }) {
+  return (
+    <div className={`sc-card ${tone ?? ""}`} data-t={t}>
+      <div className="face"><Lamp {...look} size={74} /></div>
+      <b>{name}</b><span className="sc-muted">{text}</span>
     </div>
   );
 }

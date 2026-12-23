@@ -23,8 +23,8 @@ export interface Beat<S> {
 export interface Scene<S> {
   /** One line that says what the drawing shows. */
   label: string;
-  /** Draws a window that belongs to Windows, not to cAdtree. */
-  windows?: boolean;
+  /** Names a drawn window that is not part of cAdtree, for example "a Windows folder window". */
+  alsoShows?: string;
   start: S;
   beats: Beat<S>[];
   view: (state: S) => ReactNode;

@@ -18,4 +18,12 @@ export const START_WITH_CADTREE: TutorialEntry = {
   load: () => import("./start-with-cadtree").then((module) => module.TUTORIAL),
 };
 
-export const TUTORIALS: TutorialEntry[] = [START_WITH_CADTREE];
+export const SAVE_FIRST_VERSION: TutorialEntry = {
+  id: "save-first-revision",
+  title: "Save your first version",
+  description: "Save versions of your project, add notes and keep reference files with it.",
+  steps: 5,
+  load: () => import("./save-first-revision").then((module) => module.TUTORIAL),
+};
+
+export const TUTORIALS: TutorialEntry[] = [START_WITH_CADTREE, SAVE_FIRST_VERSION];

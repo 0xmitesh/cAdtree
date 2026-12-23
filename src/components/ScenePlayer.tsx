@@ -250,7 +250,7 @@ export function ScenePlayer({ scene }: { scene: AnyScene }) {
             </li>
           ))}
         </ol>
-        <p className="scene-note">{scene.windows ? "Drawn example of cAdtree and a Windows folder window." : "Drawn example."} Names and files are made up.{still ? " Motion is off, as your computer asks." : ""}</p>
+        <p className="scene-note">{scene.alsoShows ? `Drawn example of cAdtree and ${scene.alsoShows}.` : "Drawn example."} Names and files are made up.{still ? " Motion is off, as your computer asks." : ""}</p>
       </div>
       <p className="sr-only" role="status">{announcement}</p>
     </div>

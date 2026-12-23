@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { ArrowRight, File, Folder, FolderOpen, House } from "lucide-react";
-import { START_WITH_CADTREE, type TutorialEntry } from "../tutorials/catalog";
+import { SAVE_FIRST_VERSION, START_WITH_CADTREE, type TutorialEntry } from "../tutorials/catalog";
 import type { ImageTutorial } from "../tutorials/image-tutorial";
-import { SAVE_FIRST_REVISION_TUTORIAL } from "../tutorials/save-first-revision";
 import { BRING_EXISTING_WORK_TUTORIAL } from "../tutorials/bring-existing-work";
 import { EXPLORE_DESIGN_ALTERNATIVES_TUTORIAL } from "../tutorials/explore-design-alternatives";
 import { COMPARE_APPLY_RECOVER_TUTORIAL } from "../tutorials/compare-apply-recover";
@@ -33,12 +32,12 @@ const TUTORIAL_CARDS: TutorialCard[] = [
   },
   {
     id: "first-revision",
-    title: SAVE_FIRST_REVISION_TUTORIAL.title,
-    description: "Find your files, save a version and keep reference files with it.",
+    title: SAVE_FIRST_VERSION.title,
+    description: SAVE_FIRST_VERSION.description,
     preview: "revision",
     category: "primary",
     status: "available",
-    tutorial: SAVE_FIRST_REVISION_TUTORIAL,
+    tutorial: SAVE_FIRST_VERSION,
   },
   {
     id: "existing-work",

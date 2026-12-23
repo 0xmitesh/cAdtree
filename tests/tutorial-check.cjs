@@ -134,7 +134,8 @@ async function check(browser, base, view, wanted) {
 }
 
 (async () => {
-  fs.rmSync(artifacts, { recursive: true, force: true });
+  // Checking one tutorial keeps the pictures of the others, so two checks can run side by side.
+  if (!process.argv[2]) fs.rmSync(artifacts, { recursive: true, force: true });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
