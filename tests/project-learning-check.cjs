@@ -21,8 +21,7 @@ async function start(){const s=await compareApplyRecoverSample();const caseBytes
   await buildStyles({root,logLevel:'error',build:{outDir:path.join(artifacts,'style-build'),rollupOptions:{external:['firebase/app','firebase/auth']}}});
   const cssDir=path.join(artifacts,'style-build/assets');
   const css=fs.readFileSync(path.join(cssDir,fs.readdirSync(cssDir).find(n=>n.endsWith('.css'))),'utf8');
-  const assetRoot=pathToFileURL(path.join(root,'public/tutorials')+path.sep).href;
-  const js=bundle.outputFiles[0].text.replaceAll('"/tutorials/','"'+assetRoot).replaceAll('</script','<\\/script');
+  const js=bundle.outputFiles[0].text.replaceAll('</script','<\\/script');
   const html=path.join(artifacts,'check.html');
   fs.writeFileSync(html,'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+css+'</style></head><body><div id="root"></div><script>'+js+'</script></body></html>');
   const browser=await chromium.launch({channel:'chrome',headless:true});
@@ -92,16 +91,13 @@ async function start(){const s=await compareApplyRecoverSample();const caseBytes
       assert.equal(await chooser.evaluate(e=>e.scrollWidth>e.clientWidth),false);
       const start=chooser.getByRole('article',{name:'Explore design alternatives',exact:true}).getByRole('button',{name:'Start tutorial',exact:true});
       await start.click();
-      const viewer=page.getByRole('dialog',{name:'Explore design alternatives',exact:true});await viewer.getByRole('button',{name:'Next',exact:true}).click();
-      await viewer.getByRole('button',{name:'Next visual',exact:true}).click();
+      const viewer=page.getByRole('dialog',{name:'Explore design alternatives',exact:true});await viewer.getByRole('button',{name:'Next step',exact:true}).click();
       await page.screenshot({path:path.join(artifacts,`viewer-${viewport.width}.png`)});
       await page.keyboard.press('Escape');await viewer.waitFor({state:'hidden'});
       assert.equal(await chooser.isVisible(),true,'Escape only closes the top tutorial');assert.equal(await start.evaluate(e=>document.activeElement===e),true);
       await start.click();
-      for(let step=1;step<=6;step++){
-        const nextVisual=viewer.getByRole('button',{name:'Next visual',exact:true});
-        while(await nextVisual.count()&&await nextVisual.isEnabled())await nextVisual.click();
-        await viewer.getByRole('button',{name:step===6?'Finish':'Next',exact:true}).click();
+      for(let step=1;step<=5;step++){
+        await viewer.getByRole('button',{name:step===5?'Finish':'Next step',exact:true}).click();
       }
       await viewer.waitFor({state:'hidden'});assert.equal(await start.evaluate(e=>document.activeElement===e),true);
       await page.keyboard.press('Escape');await chooser.waitFor({state:'hidden'});assert.equal(await learn.evaluate(e=>document.activeElement===e),true);

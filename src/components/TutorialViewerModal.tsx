@@ -1,24 +1,17 @@
 import { useEffect, useState, type ComponentType } from "react";
 import type { TutorialEntry } from "../tutorials/catalog";
-import type { ImageTutorial } from "../tutorials/image-tutorial";
 import type { TutorialDefinition } from "../tutorials/types";
-import { ImageTutorialViewer } from "./ImageTutorialViewer";
 import { Modal, Notice } from "./ui";
 
 type Steps = ComponentType<{ tutorial: TutorialDefinition; initialStep: number; onClose: () => void }>;
 type Loaded = { tutorial: TutorialDefinition; Steps: Steps };
 
 /** The tutorial window. The steps, their player and their scenes load when it opens. */
-export function TutorialViewerModal({ tutorial, initialStep = 0, onClose }: {
-  tutorial: TutorialEntry | ImageTutorial;
+export function TutorialViewerModal({ tutorial: entry, initialStep = 0, onClose }: {
+  tutorial: TutorialEntry;
   initialStep?: number;
   onClose: () => void;
 }) {
-  if (!("load" in tutorial)) return <ImageTutorialViewer tutorial={tutorial} initialStep={initialStep} onClose={onClose} />;
-  return <SceneTutorial entry={tutorial} initialStep={initialStep} onClose={onClose} />;
-}
-
-function SceneTutorial({ entry, initialStep, onClose }: { entry: TutorialEntry; initialStep: number; onClose: () => void }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);

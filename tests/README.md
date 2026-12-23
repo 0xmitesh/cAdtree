@@ -13,8 +13,7 @@ What lives here, and which parts the standard checks run.
 
 These are run by hand when needed.
 
-- `tutorial-capture.cjs`: regenerate the tutorial screenshots in `public/tutorials/` from the real app. Run `npm run build` first; it needs Google Chrome. Keep only PNGs whose content really changed.
-- `tutorial-check.cjs`: screenshot every tutorial pane and the home page (supported and unsupported browser) at desktop and phone widths, and check for page errors and sideways scrolling. Run `npm run build` first; it needs Google Chrome.
+- `tutorial-check.cjs`: play one scene of each tutorial, then go through every action at desktop and phone widths, in dark mode and with reduced motion. It screenshots each action and the home page (supported and unsupported browser) and checks that the target of every action is in view, that the notes fit, and that there are no page errors or sideways scrolling. Add the start of a title to check one tutorial, for example `Compare`. Run `npm run build` first; it needs Google Chrome.
 - `project-learning-check.cjs`: an older browser regression of the project view (case context, views, references), with disposable file handles and the test sign-in. It may be stale.
 - `folder-access-diagnostic.html`: a stand-alone page that checks whether this browser grants read, or read and write, access to a chosen folder. It performs no writes. Open it from `npm run dev` at `/tests/folder-access-diagnostic.html`.
 

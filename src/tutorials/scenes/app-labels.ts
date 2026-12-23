@@ -10,7 +10,6 @@ export const APP_TEXT = {
     navChanges: "Changes",
     navReferences: "References",
     navSettings: "Settings",
-    navLearn: "Learn cAdtree",
     railProject: "PROJECT",
   },
   "src/components/WorkspaceTree.tsx": {
@@ -104,11 +103,9 @@ export const APP_TEXT = {
     whatChangedHint: "e.g. Refine housing clearance",
     addNote: "Add note",
     saveClose: "Save and close your files in the app you use before saving a version.",
-    upToDate: "· Up to date",
     discardAll: "Discard all…",
     unchangedFile: "unchanged file",
     attachReferences: "+ Attach reference files",
-    fileNotes: "File notes",
     noteAppliesTo: "Note applies to",
   },
   "src/components/NoteEditor.tsx": {

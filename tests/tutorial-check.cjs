@@ -1,7 +1,8 @@
 // Opens every tutorial from the built app and photographs every action of every scene as a still picture,
 // at desktop and phone widths, in light and dark browsers and with reduced motion.
 // Checks that the target of each action and every drawn window are in view, no text is cut off, nothing
-// scrolls sideways, the picture and the step buttons stay in one place, and the page reports no error. It also lets the first scene of each tutorial play to its end once.
+// scrolls sideways, the picture and the step buttons stay in one place, and the page reports no error.
+// It also lets the first scene of each tutorial play to its end once.
 // Run after npm run build: node tests/tutorial-check.cjs [first letters of a tutorial]   (needs Google Chrome)
 const fs = require('node:fs');
 const http = require('node:http');
@@ -116,7 +117,7 @@ async function check(browser, base, view, wanted) {
       for (let action = 1; action <= count; action++) {
         await actions.nth(action - 1).evaluate((button) => button.click());
         await page.waitForFunction((at) => document.querySelector('.sc-stage').dataset.action === at, String(action));
-        await page.waitForFunction(() => !document.querySelector('.sc-stage').getAnimations({ subtree: true }).length);
+        await page.waitForFunction(() => !document.querySelector('.scene-player').getAnimations({ subtree: true }).length);
         const at = `${name} ${title} step ${step} action ${action}`;
         assert.deepEqual(await page.evaluate(problems), [], at);
         const file = path.join(out, `${t + 1}-step-${step}-${action}.png`);
