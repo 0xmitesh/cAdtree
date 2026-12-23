@@ -103,7 +103,7 @@ export function useGetVersionActions({
           getBranchBaseline(state, activeBranchId),
           { signal: context.signal, onProgress: context.progress },
         );
-        const plan = buildReplacePlan(state, scan, revisionId, [path], "restore-file");
+        const plan = buildReplacePlan(state, scan, revisionId, [path], "restore-file", folder.address);
         const revision = state.revisions.find((r) => r.manifest.revisionId === revisionId);
         const revisionLabel = revision
           ? formatRevisionNumber(revision.manifest.displayNumber)

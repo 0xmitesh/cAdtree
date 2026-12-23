@@ -158,3 +158,35 @@ test("Copied files details distinguish originally applied and final captured byt
   assert.match(ui.container.textContent!, /Originally applied: new/);
   assert.match(ui.container.textContent!, /Final saved: cad-adjustment/);
 });
+test("a blocked case offers Create design case from its last saved version", () => {
+  const f = fixture();
+  f.state.applicationOperations = [f.operation];
+  const head = f.state.branchHeads["branch-main"]!;
+  const asked: string[] = [];
+  const props = {
+    state: f.state,
+    branchId: "branch-main",
+    busy: false,
+    progress: null,
+    onCancel: () => {},
+    onRecover: async () => {},
+    onSaveNow: () => {},
+    onDontSave: async () => {},
+    onCreateCase: (id: string) => asked.push(id),
+  };
+  const offer = () => ui.queryByRole("button", { name: "Create design case" });
+  // Written but not saved is not blocked: Save now and Don't save it are offered.
+  const ui = render(<ApplicationStatus {...props} />);
+  assert.equal(offer(), null);
+  for (const status of ["unresolved", "unavailable"] as const) {
+    f.operation.status = status;
+    ui.rerender(<ApplicationStatus {...props} />);
+    assert.match(ui.getByRole("region").textContent!, /To keep working now, create a design case from V\d+, the last saved version\./, status);
+    fireEvent.click(offer()!);
+    assert.equal(asked.at(-1), head, status);
+  }
+  // Records that block every case would block a new one too: offer nothing.
+  f.operation.destinationBranchId = "*";
+  ui.rerender(<ApplicationStatus {...props} />);
+  assert.equal(offer(), null);
+});

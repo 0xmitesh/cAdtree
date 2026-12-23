@@ -3304,14 +3304,31 @@ input::placeholder {
     gap: 6px;
   }
 }
+/* Inset like the page below it, at each of the page's widths. */
 .application-status {
-  margin-bottom: 20px;
+  margin: 16px 34px 0;
+}
+@media (max-width: 1150px) {
+  .application-status {
+    margin-inline: 24px;
+  }
+}
+@media (max-width: 760px) {
+  .application-status {
+    margin-inline: 18px;
+  }
+}
+@media (max-width: 460px) {
+  .application-status {
+    margin-inline: 12px;
+  }
 }
 .application-status-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
+  margin-top: 10px;
 }
 .application-actions {
   list-style: disc;

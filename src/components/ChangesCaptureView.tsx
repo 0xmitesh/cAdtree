@@ -20,6 +20,7 @@ import { RevisionAttachments, type DraftReferenceAttachment } from './RevisionAt
 import { DiscardDialog, type DiscardController } from "./DiscardDialog";
 import type { DiscardSelection } from "../app/useDiscardActions";
 import { caseLabel, caseLifecycle, caseWriteBlock } from "../engine/case-lifecycle";
+import { unwritablePaths } from "../engine/path-limits";
 
 export interface ChangesCaptureViewProps {
   onEnableComponentTracking?: () => Promise<void>;
@@ -28,6 +29,8 @@ export interface ChangesCaptureViewProps {
   vaultState: VaultState;
   activeBranchId: string;
   workingFolderName: string | null;
+  /** Full path of the working folder; unknown means path lengths are unchecked. */
+  workingAddress?: string;
   vaultFolderName: string;
   scanResult: ScanResult | null;
   isScanning: boolean;
@@ -79,6 +82,7 @@ export function ChangesCaptureView({
   vaultState,
   activeBranchId,
   workingFolderName,
+  workingAddress,
   scanResult: scan,
   isScanning,
   isChecking = false,
@@ -209,6 +213,20 @@ export function ChangesCaptureView({
       !validPaths.has(n.path) &&
       (n.problem.trim() || n.modification.trim() || n.observations.trim()),
   );
+  // A warning only: a project is never blocked from saving what is already on disk.
+  const tooLong = unwritablePaths(
+    workingAddress,
+    [
+      ...(scan?.added ?? []).map((f) => f.path),
+      ...(scan?.modified ?? []).map((m) => m.current.path),
+    ],
+    scan?.addedDirectories,
+  );
+  const longFolders = tooLong.filter((item) =>
+    scan?.addedDirectories.includes(item.path),
+  ).length;
+  const longNoun =
+    longFolders === 0 ? "file" : longFolders === tooLong.length ? "folder" : null;
   // While saving is refused (a hidden case, a damaged history, an unfinished Apply...),
   // the Save version form cannot be edited either.
   const saveBlocked = Boolean(operationBlockReason) || Boolean(damaged);
@@ -675,6 +693,25 @@ export function ChangesCaptureView({
                       {n.path}
                     </p>
                   ))}
+                </Notice>
+              ) : null}
+              {tooLong.length ? (
+                <Notice>
+                  {tooLong.length === 1
+                    ? `1 ${longNoun} has a path`
+                    : `${tooLong.length} ${longNoun ? `${longNoun}s` : "files and folders"} have paths`}{" "}
+                  too long for cAdtree to write back on this computer.
+                  {tooLong.slice(0, 3).map((f) => (
+                    <p className="file-path" key={f.path}>
+                      {f.path} ({f.length} characters, at most {f.max})
+                    </p>
+                  ))}
+                  <p>
+                    You can still save. Bring back, Copy files, Discard and Get
+                    this version will refuse to write{" "}
+                    {tooLong.length === 1 ? "it" : "them"} here. Moving your
+                    cAdtree home closer to the drive shortens every path.
+                  </p>
                 </Notice>
               ) : null}
               <p className="save-reminder">
