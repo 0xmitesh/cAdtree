@@ -1,11 +1,8 @@
 import { useState } from "react";
 import { ArrowRight, File, Folder, FolderOpen, House } from "lucide-react";
-import { BRING_EXISTING_WORK, EXPLORE_ALTERNATIVES, SAVE_FIRST_VERSION, START_WITH_CADTREE, type TutorialEntry } from "../tutorials/catalog";
-import type { ImageTutorial } from "../tutorials/image-tutorial";
-import { COMPARE_APPLY_RECOVER_TUTORIAL } from "../tutorials/compare-apply-recover";
+import { BRING_EXISTING_WORK, COMPARE_AND_RECOVER, EXPLORE_ALTERNATIVES, SAVE_FIRST_VERSION, START_WITH_CADTREE, type TutorialEntry } from "../tutorials/catalog";
 import { TutorialViewerModal } from "./TutorialViewerModal";
 
-type AnyTutorial = TutorialEntry | ImageTutorial;
 type Preview = "home" | "revision" | "existing" | "alternatives" | "compare";
 type TutorialCard = {
   id: string;
@@ -14,7 +11,7 @@ type TutorialCard = {
   preview: Preview;
   category: "primary" | "secondary";
 } & (
-  | { status: "available"; tutorial: AnyTutorial }
+  | { status: "available"; tutorial: TutorialEntry }
   | { status: "coming-soon" }
 );
 
@@ -57,12 +54,12 @@ const TUTORIAL_CARDS: TutorialCard[] = [
   },
   {
     id: "compare-recover",
-    title: COMPARE_APPLY_RECOVER_TUTORIAL.title,
-    description: "Compare versions, copy from a case and bring back earlier work.",
+    title: COMPARE_AND_RECOVER.title,
+    description: COMPARE_AND_RECOVER.description,
     preview: "compare",
     category: "secondary",
     status: "available",
-    tutorial: COMPARE_APPLY_RECOVER_TUTORIAL,
+    tutorial: COMPARE_AND_RECOVER,
   },
 ];
 
@@ -112,10 +109,10 @@ function TutorialPreview({ kind }: { kind: Preview }) {
 
 export function LearnCadtree({ busy, onStartTutorial, showHeading = true }: {
   busy: boolean;
-  onStartTutorial?: (tutorial: AnyTutorial) => void;
+  onStartTutorial?: (tutorial: TutorialEntry) => void;
   showHeading?: boolean;
 }) {
-  const [activeTutorial, setActiveTutorial] = useState<AnyTutorial | null>(null);
+  const [activeTutorial, setActiveTutorial] = useState<TutorialEntry | null>(null);
   return (
     <section className="welcome-learn" aria-labelledby={showHeading ? "learn-cadtree-title" : undefined} aria-label={showHeading ? undefined : "Learn cAdtree"}>
       <header className="learn-heading">
@@ -133,7 +130,7 @@ export function LearnCadtree({ busy, onStartTutorial, showHeading = true }: {
                 <div className="learn-card-action">
                   {card.status === "available" ? (
                     <>
-                      <span className="learn-card-meta">{typeof card.tutorial.steps === "number" ? card.tutorial.steps : card.tutorial.steps.length} steps</span>
+                      <span className="learn-card-meta">{card.tutorial.steps} steps</span>
                       <button type="button" className="text-button learn-start" disabled={busy}
                         aria-describedby={`learn-${card.id} learn-${card.id}-description`}
                         onClick={() => (onStartTutorial ?? setActiveTutorial)(card.tutorial)}>

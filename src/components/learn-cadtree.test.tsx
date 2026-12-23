@@ -32,7 +32,7 @@ test("homepage Learn cards replace the footer link and only the available tutori
     ["V1", "V3"],
     "the compare card preview says version, never revision",
   );
-  assert.ok(within(cards[4]).getByText("7 steps"));
+  assert.ok(within(cards[4]).getByText("6 steps"));
   assert.ok(within(cards[4]).getByRole("button", { name: "Start tutorial" }));
   fireEvent.click(within(cards[0]).getByRole("button", { name: "Start tutorial" }));
   const dialog = within(ui.getByRole("dialog", { name: "Start with cAdtree" }));

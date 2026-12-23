@@ -82,9 +82,24 @@ export const SCENE_CSS = `
 .sc-dialog{position:relative;display:flex;flex-direction:column;width:min(390px,100%);max-height:100%;border:1px solid #d9e3d4;border-radius:10px;background:#fff;color:#344b3b;box-shadow:0 18px 50px #122d303d;overflow:hidden}
 .sc-moving .sc-dialog{animation:sc-pop .28s ease both}
 @keyframes sc-pop{from{transform:translateY(12px) scale(.97);opacity:0}}
-.sc-dialoghead{padding:13px 16px 0;font-size:16px;font-weight:650;flex:none}
+.sc-dialoghead{padding:13px 16px 6px;font-size:16px;font-weight:650;flex:none}
 .sc-dialogbody{position:relative;flex:1;min-height:0;overflow:hidden}
-.sc-dialogbody .sc-scroll{gap:9px;padding:9px 16px 12px}
+.sc-dialogbody .sc-scroll{gap:9px;padding:3px 16px 12px}
+.sc-pick{position:relative;display:flex;align-items:center;gap:7px;padding:2px 0}
+.sc-pick i{display:grid;place-items:center;width:14px;height:14px;border:1.5px solid #8ba39a;border-radius:3px;background:#fff;color:#fff;flex:none}
+.sc-pick i.on{border-color:#087f80;background:#087f80}
+.sc-pick i.radio{border-radius:50%}
+.sc-pick i.radio.on{background:#fff;box-shadow:inset 0 0 0 2.5px #fff,inset 0 0 0 9px #087f80}
+.sc-both{position:relative;padding:5px 9px;border:1px solid #dfe5e2;border-radius:6px}
+.sc-ends{display:flex;align-items:flex-end;gap:8px}
+.sc-ends>.sc-field{flex:1;min-width:0}
+.sc-ends .sc-input{justify-content:space-between;gap:6px;font-size:11.5px}
+.sc-ends .sc-input.on::after{content:none}
+.sc-options{position:absolute;left:0;top:calc(100% + 3px);z-index:3;display:flex;flex-direction:column;min-width:100%;padding:3px;border:1px solid #9fb2ab;border-radius:5px;background:#fff;box-shadow:0 10px 26px #122d3029;font-weight:400;white-space:nowrap}
+.sc-options span{position:relative;padding:3px 7px;border-radius:3px}
+.sc-options .on{background:#e8f4ee}
+.sc-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.sc-pair>span{display:flex;flex-direction:column;gap:1px;padding:5px 9px;border-radius:6px;background:#f5f8f6}
 .sc-dialogfoot{display:flex;justify-content:flex-end;gap:8px;padding:10px 16px;border-top:1px solid #e4eae3;flex:none}
 .sc-steps{display:flex;flex-direction:column;gap:3px;margin:0;padding-left:17px;list-style:decimal}
 
@@ -211,6 +226,8 @@ export const SCENE_CSS = `
 .sc-world:not([data-focus=os]) .sc-os{display:none}
 .sc-menu{left:64px}
 .sc-veil{padding:6px}
+.sc-ends{flex-wrap:wrap}
+.sc-ends>.sc-field{flex:1 1 100%}
 .sc-split{flex-direction:column;align-items:stretch}
 .sc-save,.sc-detail{width:auto}
 .sc-split>*{width:100%}

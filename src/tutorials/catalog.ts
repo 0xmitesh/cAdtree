@@ -42,4 +42,12 @@ export const EXPLORE_ALTERNATIVES: TutorialEntry = {
   load: () => import("./explore-design-alternatives").then((module) => module.TUTORIAL),
 };
 
-export const TUTORIALS: TutorialEntry[] = [START_WITH_CADTREE, SAVE_FIRST_VERSION, BRING_EXISTING_WORK, EXPLORE_ALTERNATIVES];
+export const COMPARE_AND_RECOVER: TutorialEntry = {
+  id: "compare-apply-recover",
+  title: "Compare, copy and bring back",
+  description: "Compare versions, copy from a case and bring back earlier work.",
+  steps: 6,
+  load: () => import("./compare-apply-recover").then((module) => module.TUTORIAL),
+};
+
+export const TUTORIALS: TutorialEntry[] = [START_WITH_CADTREE, SAVE_FIRST_VERSION, BRING_EXISTING_WORK, EXPLORE_ALTERNATIVES, COMPARE_AND_RECOVER];

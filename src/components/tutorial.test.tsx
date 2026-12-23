@@ -7,14 +7,18 @@ import userEvent from "@testing-library/user-event";
 import App from "../App";
 import { TutorialViewerModal } from "./TutorialViewerModal";
 import { ScenePlayer } from "./ScenePlayer";
-import { START_WITH_CADTREE, TUTORIALS } from "../tutorials/catalog";
+import { COMPARE_AND_RECOVER, START_WITH_CADTREE, TUTORIALS } from "../tutorials/catalog";
 import { TUTORIAL } from "../tutorials/start-with-cadtree";
 import { defineScene } from "../tutorials/types";
 import { inventorySignature, readVerifiedInventory } from "../engine/copy-service";
 import { clearAllConvenienceMetadata } from "../engine/idb-store";
-import { createManagedBranch } from "../engine/workspace-service";
+import { createManagedBranch, resolveManagedProject } from "../engine/workspace-service";
+import { buildApplyPreview, prepareApplyPreview } from "../engine/apply-preview";
+import { applicationReview } from "../engine/application-service";
+import { applyReviewed } from "../engine/fixtures";
 import { appBusy, currentBranchId, openHomeWorkspace, selectBranch } from "../../tests/app-controls";
 import { designAlternativesSample } from "../../tests/design-alternatives-sample";
+import { compareApplyRecoverSample } from "../../tests/compare-apply-recover-sample";
 
 Object.assign(globalThis, { indexedDB });
 afterEach(async () => {
@@ -88,6 +92,40 @@ test("no tutorial changes the open project, its open case or files that are not 
   assert.equal(picks, 0);
   assert.equal(inventorySignature(await readVerifiedInventory(sample.home)), before);
   assert.equal(currentBranchId(ui), project.createdBranchId);
+});
+
+test("Tutorial 5 leaves a copy that is written but not saved exactly as it was", async () => {
+  const sample = await compareApplyRecoverSample();
+  const projectPath = sample.project.record.containerPath;
+  const project = await resolveManagedProject(sample.workspace.root, projectPath);
+  const prepared = prepareApplyPreview(project.vaultState, sample.source.manifest.revisionId, "branch-main");
+  if (prepared.status !== "available") throw new Error("The sample cannot be copied");
+  const choices = { "Bracket.SLDPRT": { selected: true, decision: "use-source" as const } };
+  await applyReviewed(project.vaultDir, applicationReview(buildApplyPreview(prepared.context, choices, "Not saved yet"), choices), { workingFolders: project.workingFolders });
+  await sample.main.writeFileText(["Not saved.txt"], "Later work in Main");
+  await sample.caseFolder.writeFileText(["Bracket.SLDPRT"], "Later work in the case");
+  let picks = 0;
+  Object.assign(window, { showDirectoryPicker: async () => { picks++; throw new Error("A tutorial must not open folders"); } });
+  const ui = render(<App />);
+  await openHomeWorkspace(ui, sample.home);
+  fireEvent.click(ui.getByRole("button", { name: "Open project" }));
+  await waitFor(() => assert.equal(appBusy(ui), false));
+  await selectBranch(ui, sample.caseId);
+  fireEvent.click(ui.getByRole("button", { name: "cAdtree introduction" }));
+  const before = inventorySignature(await readVerifiedInventory(sample.home));
+  const operations = (await resolveManagedProject(sample.workspace.root, projectPath)).vaultState.applicationOperations;
+  assert.equal(operations?.length, 1, "the sample has one copy that is not saved");
+  fireEvent.click(within(ui.getByRole("article", { name: COMPARE_AND_RECOVER.title })).getByRole("button", { name: "Start tutorial" }));
+  const dialog = within(ui.getByRole("dialog", { name: COMPARE_AND_RECOVER.title }));
+  for (let step = 1; step <= COMPARE_AND_RECOVER.steps; step++) {
+    assert.ok(await dialog.findByText(`Step ${step} of ${COMPARE_AND_RECOVER.steps}`));
+    fireEvent.click(dialog.getByRole("button", { name: step === COMPARE_AND_RECOVER.steps ? "Finish" : "Next step" }));
+  }
+  assert.equal(ui.queryByRole("dialog"), null);
+  assert.equal(picks, 0);
+  assert.equal(inventorySignature(await readVerifiedInventory(sample.home)), before);
+  assert.deepEqual((await resolveManagedProject(sample.workspace.root, projectPath)).vaultState.applicationOperations, operations);
+  assert.equal(currentBranchId(ui), sample.caseId);
 });
 
 test("a tutorial that cannot be loaded says so and can be tried again", async () => {

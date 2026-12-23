@@ -132,6 +132,11 @@ export function Dialog({ title, children, actions, wide }: { title: AppText; chi
   );
 }
 
+/** A checkbox, or a radio button with `radio`, and its text. */
+export function Pick({ t, on, radio, children }: Target & { on?: boolean; radio?: boolean; children: ReactNode }) {
+  return <span className="sc-pick" data-t={t}><i className={`${radio ? "radio" : ""}${on ? " on" : ""}`}>{on && !radio ? <Check size={10} strokeWidth={4} /> : null}</i>{children}</span>;
+}
+
 /** A workspace or a project in a list, with its button. */
 export function ListRow({ t, name, text, action }: Target & { name: string; text: ReactNode; action: AppText }) {
   return <div className="sc-panel sc-listrow" data-t={t}><span className="sc-col sc-grow"><span className="sc-strong">{name}</span><span className="sc-muted">{text}</span></span><Btn>{action}</Btn></div>;
