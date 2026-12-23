@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build, loadEnv } from 'vite';
 import viteConfig from '../../vite.config';
 import { contentSecurityPolicy, contentSecurityPolicyPlugin } from './content-security-policy';
 
@@ -71,12 +75,40 @@ test('a sign-in domain that is not a plain host name stops the build', () => {
   );
 });
 
-test('the policy sits right after the charset, ahead of everything it has to cover', async () => {
-  const page = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
-  const transform = contentSecurityPolicyPlugin({}).transformIndexHtml as (html: string) => string;
-  assert.match(
-    transform(page),
-    /<head>\s*<meta charset="UTF-8" \/>\s*<meta http-equiv="Content-Security-Policy" content="default-src 'none';[^"]*">/,
+test('a really built page carries the policy right after the charset, ahead of all it covers', async (t) => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const outDir = await mkdtemp(path.join(tmpdir(), 'cadtree-csp-'));
+  t.after(() => rm(outDir, { recursive: true, force: true }));
+  await build({
+    root,
+    configFile: path.join(root, 'vite.config.ts'),
+    logLevel: 'silent',
+    build: { outDir, emptyOutDir: true, minify: false, reportCompressedSize: false },
+  });
+  const page = await readFile(path.join(outDir, 'index.html'), 'utf8');
+
+  const policy = contentSecurityPolicy(loadEnv('production', root, 'VITE_'));
+  const head = page.slice(page.indexOf('<head>') + '<head>'.length).trimStart();
+  assert.ok(
+    head.startsWith('<meta charset="UTF-8" />'),
+    'the charset comes first',
   );
+  assert.ok(
+    head
+      .slice('<meta charset="UTF-8" />'.length)
+      .trimStart()
+      .startsWith(`<meta http-equiv="Content-Security-Policy" content="${policy}">`),
+    'the policy comes next',
+  );
+  assert.equal(page.match(/Content-Security-Policy/g)!.length, 1);
+  // What the built page loads is what the policy allows: its own files and no inline code.
+  const scripts = page.match(/<script\b[^>]*>/g)!;
+  for (const tag of scripts) assert.match(tag, /\ssrc="\//);
+  for (const [, url] of page.matchAll(/<link\b[^>]*\shref="([^"]*)"/g)) assert.match(url, /^(\/|data:)/);
+  assert.doesNotMatch(page, /<style\b|\sstyle="|\son[a-z]+="/);
+});
+
+test('a page without a charset tag stops the build', () => {
+  const transform = contentSecurityPolicyPlugin({}).transformIndexHtml as (html: string) => string;
   assert.throws(() => transform('<html><head></head></html>'), /charset/);
 });
