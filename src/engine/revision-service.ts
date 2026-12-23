@@ -14,6 +14,7 @@ import { newRecordId } from './ids';
 import { prepareReferenceContext, referenceContextPath, referenceContextSignature, ensureReferenceStore, verifyReferenceContextContent, verifyReferencePublication, publishReferenceContext, storeCaptureReferenceAttachments } from './references';
 import { getBranchBaseline, validateOperationWorkingFolders } from './branch-state';
 import { getStagingSessionPathSegments, writeAndVerifyObject } from './object-store';
+import { runSavePool } from './save-pool';
 import { enumerateWorkingFolder, partitionSystemErrors, partitionSystemFiles, scanBranchChanges } from './scanner';
 import {
   CADTREE_SCHEMA_VERSION,
@@ -362,40 +363,52 @@ export async function captureUnderLock(
   }
   // Step 3: Write new objects, close writes, reopen stored bytes, and verify size/hash.
   // Reused objects are also verified before the new revision relies on them.
+  // Several files are stored at once (see save-pool); every one is stored and checked before any record below.
+  let processedFiles = 0;
   let processedBytes = 0;
   let quarantinedObjects = 0;
   const totalBytes = freshScan.totalBytes;
-
-  for (let i = 0; i < allSnapshotFiles.length; i++) {
-    if (input.signal?.aborted) {
-      throw new DOMException('Saving was cancelled.', 'AbortError');
-    }
-    const entry = allSnapshotFiles[i];
-    const segments = splitAndValidatePath(entry.path);
-
+  const saving = new Set<string>();
+  const reportSaving = () => {
+    const [currentFile] = saving; // the one that has been running longest
+    if (currentFile === undefined) return;
     input.onProgress?.({
       phase: 'writing_objects',
-      currentFile: entry.path,
-      processedFiles: i,
+      currentFile,
+      processedFiles,
       totalFiles: allSnapshotFiles.length,
       processedBytes,
       totalBytes,
-      message: `Saving ${entry.path}...`,
+      message: `Saving ${currentFile}...`,
     });
+  };
 
-    const stored = await writeAndVerifyObject(
-      vaultDir,
-      sessionId,
-      entry.sha256,
-      entry.size,
-      () => workingDir.readFileStream(segments),
-      input.signal,
-      { vaultState }
-    );
-    if (stored.quarantined) quarantinedObjects++;
-
-    processedBytes += entry.size;
-  }
+  await runSavePool(
+    allSnapshotFiles,
+    { keyOf: (entry) => entry.sha256, sizeOf: (entry) => entry.size, signal: input.signal },
+    async (entry) => {
+      const segments = splitAndValidatePath(entry.path);
+      saving.add(entry.path);
+      reportSaving();
+      try {
+        const stored = await writeAndVerifyObject(
+          vaultDir,
+          sessionId,
+          entry.sha256,
+          entry.size,
+          () => workingDir.readFileStream(segments),
+          input.signal,
+          { vaultState }
+        );
+        if (stored.quarantined) quarantinedObjects++;
+        processedFiles++;
+        processedBytes += entry.size;
+      } finally {
+        saving.delete(entry.path);
+      }
+      reportSaving();
+    }
+  );
 
   // Step 4: Check source stability (re-enumerate working directory and compare full directory and file sets)
   input.onProgress?.({
