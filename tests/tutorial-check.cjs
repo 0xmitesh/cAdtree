@@ -32,10 +32,16 @@ const views = [
   { name: 'phone-reduced-motion', viewport: phone, reducedMotion: 'reduce' },
 ];
 
+// Stricter than a normal server: the scenes must not need inline styles, fonts, blobs or other hosts.
+const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:";
+
 const server = http.createServer((request, response) => {
   const file = path.join(dist, decodeURIComponent(new URL(request.url, 'http://x').pathname));
   const found = file.startsWith(dist) && fs.existsSync(file) && fs.statSync(file).isFile() ? file : path.join(dist, 'index.html');
-  response.writeHead(200, { 'content-type': types[path.extname(found)] ?? 'application/octet-stream' });
+  response.writeHead(200, {
+    'content-type': types[path.extname(found)] ?? 'application/octet-stream',
+    'content-security-policy': policy,
+  });
   fs.createReadStream(found).pipe(response);
 });
 
@@ -94,6 +100,7 @@ async function check(browser, base, view, wanted) {
   const page = await browser.newPage(options);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
   page.on('response', (response) => { if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`); });
   await page.goto(base);
   await page.getByRole('article', { name: tutorials[0], exact: true }).waitFor();
