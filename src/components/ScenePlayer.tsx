@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, Pause, Play, RotateCcw, SkipBack, SkipForward } from "lucide-react";
-import { SCENE_CSS } from "../tutorials/scenes/scene-css";
+import { useSceneStyles } from "../tutorials/scenes/scene-css";
 import { stateBefore, type AnyScene, type Beat, type SceneState } from "../tutorials/types";
 import { WIDE, fits, frameFor, type Box, type Frame } from "./scene-camera";
 
@@ -324,13 +324,13 @@ export function ScenePlayer({ scene, onEnd, children }: {
     target?.animate?.([{ scale: 1 }, { scale: 0.96 }, { scale: 1 }], 260);
   }, [moving, phase, beat]);
 
+  useSceneStyles();
   const words = useRef<HTMLDivElement>(null);
   const more = children ? "Steps and notes" : "Steps";
   const stageClass = ["sc-stage", !still && "sc-animate", moving && "sc-playing sc-moving"].filter(Boolean).join(" ");
   const act = moving && phase === "act" && beat.do ? ` sc-act${beat.do === "right-click" ? " right" : ""}` : "";
   return (
     <div className="scene-player" ref={root}>
-      <style href="cadtree-scenes" precedence="default">{SCENE_CSS}</style>
       <div className="scene-screen">
         <div className={stageClass} ref={stage} aria-hidden="true" data-action={index + 1}>
           <div className="sc-world" ref={world}>

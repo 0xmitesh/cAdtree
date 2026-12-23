@@ -1,5 +1,7 @@
+import { useInsertionEffect } from "react";
+
 /** Styles for the drawn scenes. They load with the first tutorial, not with the app. */
-export const SCENE_CSS = `
+const SCENE_CSS = `
 .sc-stage{position:relative;height:var(--sc-h);overflow:hidden;border-radius:10px 10px 0 0;background:#dfe8e4;color:#253338;font-size:12px;line-height:1.45;text-align:left;user-select:none}
 .sc-world{position:absolute;left:0;top:0;width:100%;height:100%;transform-origin:0 0;container:scene/inline-size}
 .sc-animate .sc-world{transition:transform .9s cubic-bezier(.45,.05,.25,1)}
@@ -302,3 +304,16 @@ export const SCENE_CSS = `
 .sc-path>small{display:none}
 }
 `;
+
+let sheet: CSSStyleSheet | undefined;
+
+/** Adds the scene styles once. A <style> element would need a policy that allows inline styles. */
+export function useSceneStyles() {
+  useInsertionEffect(() => {
+    // jsdom, used by the tests, has no adopted stylesheets.
+    if (sheet || !document.adoptedStyleSheets) return;
+    sheet = new CSSStyleSheet();
+    sheet.replaceSync(SCENE_CSS);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  }, []);
+}
