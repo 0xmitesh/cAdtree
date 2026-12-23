@@ -257,7 +257,9 @@ test("A Save that waits on a running Drive backup says so, then completes", asyn
     let open!: () => void;
     const gate = new Promise<void>((resolve) => { open = resolve; });
     (window as unknown as { __openUploadGate: () => void }).__openUploadGate = open;
-    control.setDriveHooks({ beforeUpload: () => gate });
+    // The first upload is the run record, written before any project is locked.
+    let uploads = 0;
+    control.setDriveHooks({ beforeUpload: () => (++uploads > 1 ? gate : Promise.resolve()) });
   });
   await page.getByRole("navigation").getByRole("button", { name: "My workspaces", exact: true }).click();
   await page.getByRole("button", { name: "Google Drive backup" }).click();

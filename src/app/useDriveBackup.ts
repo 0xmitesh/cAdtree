@@ -46,7 +46,7 @@ export interface UseDriveBackupArgs {
     homeState: HomeState,
     root: RealFileSystemAdapter,
     address: string,
-    notice?: string,
+    message: string,
   ) => Promise<void>;
 }
 
@@ -247,8 +247,9 @@ export function useDriveBackup({
       const list = await listDriveHomeBackups(driveClient, { signal: controller.signal });
       if (!mountedRef.current) return;
       setBackups(list);
-      if (list.length > 0 && !list.some((b) => b.folderId === selectedBackupId)) {
-        setSelectedBackupId(list[0].folderId);
+      const restorable = list.filter((b) => !b.nothingToRestore);
+      if (!restorable.some((b) => b.folderId === selectedBackupId)) {
+        setSelectedBackupId(restorable[0]?.folderId ?? null);
       }
     } catch (err) {
       applyError(err);
@@ -451,12 +452,26 @@ export function useDriveBackup({
       // Release abort controller before installHome updates `home` cleanly.
       if (abortRef.current === controller) abortRef.current = null;
 
-      const notes: string[] = [];
+      const whole = !result.unfinished && !result.statusUnreadable && result.leftOut.length === 0;
+      const notes: string[] = [
+        `Restored "${result.homeState.identity.name}" from Google Drive and verified ${
+          whole ? "all saved versions" : "the saved versions it restored"
+        }.`,
+      ];
+      if (result.unfinished) {
+        notes.push("The last backup did not finish, so projects or versions may be missing.");
+      }
       if (result.leftOut.length > 0) {
         notes.push(
           `It came from a partial backup. ${result.leftOut.map(leftOutSentence).join(" ")}`,
         );
-      } else if (result.statusUnreadable) {
+      }
+      if (result.notRestored.length > 0) {
+        notes.push(
+          `Only part of these is on Google Drive, so they were not restored: ${result.notRestored.join(", ")}.`,
+        );
+      }
+      if (result.statusUnreadable) {
         notes.push(
           "cAdtree could not read the record of what the last backup left out, so something may be missing.",
         );
@@ -485,7 +500,7 @@ export function useDriveBackup({
         result.homeState,
         restoreFolder,
         normalizedAddress,
-        notes.join(" ") || undefined,
+        notes.join(" "),
       );
       if (mountedRef.current) {
         setModalOpen(false);

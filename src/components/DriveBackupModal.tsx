@@ -49,6 +49,49 @@ export interface DriveBackupModalProps {
   onClose: () => void;
 }
 
+function backupListNote(b: DriveBackupSummary): string {
+  const notes: string[] = [];
+  if (b.unfinished) notes.push("last backup did not finish");
+  if (b.nothingToRestore) notes.push("nothing to restore yet");
+  else if (b.leftOut?.length) notes.push(`partial backup, ${b.leftOut.length} left out`);
+  else if (b.statusUnreadable) notes.push("may be partial");
+  return notes.map((note) => ` · ${note}`).join("");
+}
+
+function SelectedBackupNotice({ backup }: { backup: DriveBackupSummary }) {
+  if (backup.nothingToRestore) {
+    return (
+      <Notice type="info">
+        The last backup did not finish, and nothing can be restored from it yet.
+        Run Back up again on the computer that has the home.
+      </Notice>
+    );
+  }
+  const leftOut = backup.leftOut ?? [];
+  if (!backup.unfinished && leftOut.length === 0 && !backup.statusUnreadable) return null;
+  return (
+    <Notice type="info">
+      <div className="drive-notice-blocks">
+        {backup.unfinished ? (
+          <div>The last backup did not finish. Projects or versions may be missing.</div>
+        ) : null}
+        {leftOut.length > 0 ? (
+          <div>
+            <strong>This backup is partial.</strong> The last backup left these out:
+            <LeftOutList entries={leftOut} />
+          </div>
+        ) : null}
+        {backup.statusUnreadable ? (
+          <div>
+            cAdtree could not read the record of what the last backup left out, so
+            this backup may be partial.
+          </div>
+        ) : null}
+      </div>
+    </Notice>
+  );
+}
+
 function LeftOutList({ entries }: { entries: LeftOutEntry[] }) {
   return (
     <ul className="drive-backup-list">
@@ -95,6 +138,9 @@ export function DriveBackupModal({
   const blocked = !!plan?.unsavedProjects.length && projectsReadyToBackUp(plan).length === 0;
   const partial = !!backupResult?.leftOut.length;
   const selectedBackup = backups?.find((b) => b.folderId === selectedBackupId);
+  // With nothing to choose, still say why.
+  const noticeBackup =
+    selectedBackup ?? (backups?.every((b) => b.nothingToRestore) ? backups[0] : undefined);
   const nameCheck = useFolderNameCheck(
     restoreFolder?.name ?? "",
     restoreAddress,
@@ -399,7 +445,7 @@ export function DriveBackupModal({
                               type="radio"
                               name="drive-backup-home"
                               checked={selected}
-                              disabled={busy}
+                              disabled={busy || b.nothingToRestore}
                               onChange={() => onSelectBackup(b.folderId)}
                             />
                             <span>
@@ -409,11 +455,7 @@ export function DriveBackupModal({
                                 {b.workspaceCount === 1 ? "" : "s"} ·{" "}
                                 {b.projectCount} project
                                 {b.projectCount === 1 ? "" : "s"}
-                                {b.leftOut?.length
-                                  ? ` · partial backup, ${b.leftOut.length} left out`
-                                  : b.statusUnreadable
-                                    ? " · may be partial"
-                                    : ""}
+                                {backupListNote(b)}
                               </small>
                             </span>
                           </label>
@@ -423,20 +465,9 @@ export function DriveBackupModal({
                   </ul>
                 )}
 
-                {selectedBackup?.leftOut?.length ? (
-                  <Notice type="info">
-                    <strong>This backup is partial.</strong> The last backup left
-                    these out:
-                    <LeftOutList entries={selectedBackup.leftOut} />
-                  </Notice>
-                ) : selectedBackup?.statusUnreadable ? (
-                  <Notice type="info">
-                    cAdtree could not read the record of what the last backup
-                    left out, so this backup may be partial.
-                  </Notice>
-                ) : null}
+                {noticeBackup ? <SelectedBackupNotice backup={noticeBackup} /> : null}
 
-                {backups && backups.length > 0 ? (
+                {backups?.some((b) => !b.nothingToRestore) ? (
                   <div className="drive-restore-destination">
                     <div className="drive-restore-folder-row">
                       <div>
@@ -521,6 +552,7 @@ export function DriveBackupModal({
                     disabled={
                       busy ||
                       !selectedBackupId ||
+                      selectedBackup?.nothingToRestore ||
                       !restoreFolder ||
                       !restoreAddress.trim()
                     }

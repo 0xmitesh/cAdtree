@@ -11,6 +11,10 @@
  * - Leaves out a project with unsaved changes, and anything not ready, and backs up the rest.
  *   What was left out is returned and recorded on Drive (`.cadtree-backup-status.json`), so a
  *   partial backup is never presented as complete, and restoring from it says what it may miss.
+ *   The record is marked unfinished before a run changes anything in the home's Drive folder and
+ *   finished only after the home and workspace records are up, so a stopped run says so.
+ *   Before adding to a project Drive already holds complete, the record also lists what that copy
+ *   is made of, so a restore uses it until the project has been uploaded in full.
  *   An earlier copy of a left-out project stays on Drive untouched. Refuses only when unsaved
  *   changes leave no project at all to back up.
  * - Leaves out the copies kept by a finished Bring back or Copy files that only repeat saved bytes.
@@ -122,6 +126,8 @@ export interface SkippedBackupEntry {
   path?: string;
   /** Registration file name under `.cadtree-home/workspaces/` (workspaces only). */
   registration?: string;
+  /** Tells unreadable workspaces apart: they have no readable name or folder (workspaces only). */
+  key?: string;
 }
 
 /** Something a backup did not copy. Google Drive keeps any earlier copy of it as it was. */
@@ -131,6 +137,7 @@ export interface LeftOutEntry {
   workspaceName?: string;
   reason: string;
   path?: string;
+  key?: string;
   hasEarlierCopy: boolean;
 }
 
@@ -179,6 +186,10 @@ export interface DriveBackupSummary {
   leftOut: LeftOutEntry[];
   /** The record of what was left out is there but could not be read. */
   statusUnreadable?: boolean;
+  /** The last backup stopped part way. */
+  unfinished?: boolean;
+  /** A first backup that stopped before anything a restore can use was there. */
+  nothingToRestore?: boolean;
 }
 
 export interface HomeRestoreResult {
@@ -189,6 +200,9 @@ export interface HomeRestoreResult {
   bytesRestored: number;
   leftOut: LeftOutEntry[];
   statusUnreadable?: boolean;
+  unfinished?: boolean;
+  /** Half-copied folders on Drive that were not restored and that `leftOut` does not name. */
+  notRestored: string[];
 }
 
 export class UnsavedChangesBackupError extends Error {
@@ -345,8 +359,52 @@ function isLeftOutEntry(value: unknown): value is LeftOutEntry {
     typeof e.reason === "string" &&
     typeof e.hasEarlierCopy === "boolean" &&
     (e.workspaceName === undefined || typeof e.workspaceName === "string") &&
-    (e.path === undefined || typeof e.path === "string")
+    (e.path === undefined || typeof e.path === "string") &&
+    (e.key === undefined || typeof e.key === "string")
   );
+}
+
+/** One left-out thing, so a later run can tell which earlier entry it replaces. */
+function leftOutKey(e: LeftOutEntry): string {
+  return e.key ?? e.path ?? `${e.kind}:${e.name}`;
+}
+
+/**
+ * Per project, the records that made up the last complete copy on Drive, listed while a newer
+ * copy is only part there. Records refer to each other, so a part-uploaded set can fail to open.
+ */
+type EarlierCopies = Record<string, string[]>;
+
+function isEarlierCopies(value: unknown): value is EarlierCopies {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Object.values(value).every(
+      (paths) => Array.isArray(paths) && paths.every((p) => typeof p === "string"),
+    )
+  );
+}
+
+/** Records under a project that refer to each other. Saved file contents (objects) do not. */
+function isProjectRecordPath(relative: string): boolean {
+  return (
+    relative.startsWith(".cadtree/") ||
+    (relative.startsWith("vault/") && !relative.startsWith("vault/objects/"))
+  );
+}
+
+/** Takes out what a stopped run added to a project that already had a complete copy. */
+function keepEarlierCopies(items: Map<string, DriveItem>, copies: EarlierCopies): void {
+  for (const [project, paths] of Object.entries(copies)) {
+    const keep = new Set(paths);
+    const prefix = `${project}/`;
+    for (const path of [...items.keys()]) {
+      if (!path.startsWith(prefix)) continue;
+      const relative = path.slice(prefix.length);
+      if (isProjectRecordPath(relative) && !keep.has(relative)) items.delete(path);
+    }
+  }
 }
 
 /** Cancelling and Drive failures are reported as they are, never read as a damaged record. */
@@ -361,21 +419,74 @@ function rethrowIfDriveFailed(error: unknown, signal?: AbortSignal): void {
   }
 }
 
+const REGISTRATIONS = ".cadtree-home/workspaces/";
+const readyMarkerName = (regFile: string) => regFile.replace(/\.json$/, ".ready.json");
+const isRegistrationName = (name: string) =>
+  name.endsWith(".json") && !name.endsWith(".ready.json");
+
+/** The folder a workspace registration in a backup names, or "" when the record cannot be read. */
+async function registeredFolder(
+  drive: DriveAdapter,
+  item: DriveItem,
+  label: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  try {
+    const bytes = await downloadVerifiedBytes(drive, item, label, signal);
+    const { directory } = JSON.parse(new TextDecoder().decode(bytes)) as { directory?: unknown };
+    return typeof directory === "string" ? directory : "";
+  } catch (error) {
+    rethrowIfDriveFailed(error, signal);
+    return "";
+  }
+}
+
+/** Workspaces in a backup that a restore accepts: registration file name to folder name. */
+async function restorableWorkspaces(
+  drive: DriveAdapter,
+  filesByPath: Map<string, DriveItem>,
+  signal?: AbortSignal,
+): Promise<Map<string, string>> {
+  const found = new Map<string, string>();
+  for (const [path, item] of filesByPath) {
+    if (!path.startsWith(REGISTRATIONS)) continue;
+    const regFile = path.slice(REGISTRATIONS.length);
+    if (!isRegistrationName(regFile)) continue;
+    if (!filesByPath.has(REGISTRATIONS + readyMarkerName(regFile))) continue;
+    const directory = await registeredFolder(drive, item, path, signal);
+    if (directory && filesByPath.has(`${directory}/.cadtree-workspace.json`)) {
+      found.set(regFile, directory);
+    }
+  }
+  return found;
+}
+
 /** What the last backup left out. A record that cannot be read is reported, never taken as "nothing". */
 async function readBackupStatus(
   drive: DriveAdapter,
   item: DriveItem | undefined,
   signal?: AbortSignal,
-): Promise<{ leftOut: LeftOutEntry[]; statusUnreadable?: boolean }> {
+): Promise<{
+  leftOut: LeftOutEntry[];
+  unfinished?: boolean;
+  statusUnreadable?: boolean;
+  earlierCopies?: EarlierCopies;
+}> {
   if (!item) return { leftOut: [] };
   try {
     const bytes = await downloadVerifiedBytes(drive, item, BACKUP_STATUS_FILE, signal);
     const raw = JSON.parse(new TextDecoder().decode(bytes)) as {
       schemaVersion?: unknown;
       leftOut?: unknown;
+      unfinished?: unknown;
+      earlierCopies?: unknown;
     };
     if (raw.schemaVersion === 1 && Array.isArray(raw.leftOut) && raw.leftOut.every(isLeftOutEntry))
-      return { leftOut: raw.leftOut };
+      return {
+        leftOut: raw.leftOut,
+        ...(raw.unfinished ? { unfinished: true } : {}),
+        ...(isEarlierCopies(raw.earlierCopies) ? { earlierCopies: raw.earlierCopies } : {}),
+      };
   } catch (error) {
     rethrowIfDriveFailed(error, signal);
   }
@@ -420,6 +531,7 @@ export async function inspectHomeForBackup(
         status: entry.status,
         reason: entry.issues.join(" ") || `Workspace is ${entry.status}.`,
         path: entry.directory,
+        key: entry.key,
         registration:
           entry.key.endsWith(".json") && !entry.key.startsWith("unregistered:")
             ? entry.key
@@ -1023,7 +1135,12 @@ export async function backupHomeToDrive(params: {
     totalQueuedFiles += items.length;
     totalQueuedBytes += batchBytes;
 
-    for (const item of items) {
+    // A project's ready marker goes up after its empty marker folders, so a stopped run
+    // never leaves a marker vouching for a half-copied project.
+    const isReadyMarker = (item: ResolvedBackupAction) =>
+      item.driveRelativePath.endsWith("/.cadtree/ready.json");
+
+    const upload = async (item: ResolvedBackupAction) => {
       throwIfAborted(signal);
       const parts = item.driveRelativePath.split("/");
       const fileName = parts[parts.length - 1];
@@ -1078,7 +1195,9 @@ export async function backupHomeToDrive(params: {
       filesByPath.set(item.driveRelativePath, uploaded);
       totalUploadedFiles++;
       totalUploadedBytes += item.size;
-    }
+    };
+
+    for (const item of items) if (!isReadyMarker(item)) await upload(item);
 
     for (const emptyDir of emptyDirs) {
       throwIfAborted(signal);
@@ -1090,40 +1209,46 @@ export async function backupHomeToDrive(params: {
         signal,
       );
     }
+
+    for (const item of items) if (isReadyMarker(item)) await upload(item);
   };
 
   const statusItem = filesByPath.get(BACKUP_STATUS_FILE);
   const previous = await readBackupStatus(drive, statusItem, signal);
+  const workspacesOnDrive = plan.skippedEntries.some((e) => e.kind === "workspace")
+    ? await restorableWorkspaces(drive, filesByPath, signal)
+    : new Map<string, string>();
   const withEarlierCopy = ({ registration, ...entry }: LeftOutPlan): LeftOutEntry => ({
     ...entry,
     hasEarlierCopy:
-      (!!registration && filesByPath.has(`.cadtree-home/workspaces/${registration}`)) ||
-      (!!entry.path &&
-        filesByPath.has(
-          `${entry.path}/${entry.kind === "project" ? ".cadtree/ready.json" : ".cadtree-workspace.json"}`,
-        )),
+      entry.kind === "project"
+        ? !!entry.path && filesByPath.has(`${entry.path}/.cadtree/ready.json`)
+        : (!!registration && workspacesOnDrive.has(registration)) ||
+          (!!entry.path && [...workspacesOnDrive.values()].includes(entry.path)),
   });
   const leftOut = [
     ...unsavedLeftOut(plan.unsavedProjects),
     ...plan.skippedEntries.map(
-      ({ kind, name, workspaceName, reason, path, registration }): LeftOutPlan => ({
+      ({ kind, name, workspaceName, reason, path, registration, key }): LeftOutPlan => ({
         kind,
         name,
         workspaceName,
         reason,
         path,
         registration,
+        key,
       }),
     ),
   ].map(withEarlierCopy);
 
-  const writeBackupStatus = async (entries: LeftOutEntry[]) => {
+  const writeBackupStatus = async (entries: LeftOutEntry[], unfinished: boolean) => {
     const existing = filesByPath.get(BACKUP_STATUS_FILE);
-    if (!existing && entries.length === 0) return;
     const text = JSON.stringify({
       schemaVersion: 1,
       homeId: plan.home.identity.homeId,
       leftOut: entries,
+      ...(unfinished ? { unfinished: true } : {}),
+      ...(Object.keys(earlierCopies).length > 0 ? { earlierCopies } : {}),
     });
     const blob = new Blob([text]);
     const sha256 = hashString(text);
@@ -1146,12 +1271,39 @@ export async function backupHomeToDrive(params: {
     filesByPath.set(BACKUP_STATUS_FILE, uploaded);
   };
 
-  // Recorded before any project upload, so an interrupted run still reads as partial.
-  if (leftOut.length > 0) {
-    const key = (e: LeftOutEntry) => e.path ?? `${e.kind}:${e.name}`;
-    const current = new Set(leftOut.map(key));
-    await writeBackupStatus([...previous.leftOut.filter((e) => !current.has(key(e))), ...leftOut]);
-  }
+  // Kept until the project is uploaded in full, however many runs that takes.
+  const earlierCopies: EarlierCopies = { ...previous.earlierCopies };
+
+  // Marked unfinished before anything else in the home folder changes. What the earlier record
+  // left out is carried until this run has copied it.
+  const current = new Set(leftOut.map(leftOutKey));
+  let carried = previous.leftOut.filter((e) => !current.has(leftOutKey(e)));
+  const markUnfinished = () => writeBackupStatus([...carried, ...leftOut], true);
+  await markUnfinished();
+
+  /** Records at once that a project was copied, or left out after all. */
+  const settleProject = async (path: string, skipped: LeftOutEntry[]) => {
+    const before = carried.length;
+    carried = carried.filter((e) => e.path !== path);
+    leftOut.push(...skipped);
+    // A project that was skipped keeps its list: what is on Drive for it has not changed.
+    const completed = skipped.length === 0 && path in earlierCopies;
+    if (completed) delete earlierCopies[path];
+    if (completed || skipped.length > 0 || carried.length !== before) await markUnfinished();
+  };
+
+  /** Lists the complete copy Drive holds of a project before a run adds records to it. */
+  const rememberEarlierCopy = async (path: string, toUpload: string[], emptyDirs: string[]) => {
+    const prefix = `${path}/`;
+    if (path in earlierCopies || !filesByPath.has(`${prefix}.cadtree/ready.json`)) return;
+    const adds = [...toUpload, ...emptyDirs.filter((dir) => !foldersByPath.has(dir))];
+    if (!adds.some((p) => isProjectRecordPath(p.slice(prefix.length)))) return;
+    earlierCopies[path] = [...filesByPath.keys(), ...foldersByPath.keys()]
+      .filter((p) => p.startsWith(prefix))
+      .map((p) => p.slice(prefix.length))
+      .filter(isProjectRecordPath);
+    await markUnfinished();
+  };
 
   // Back up each ready project under its project writer lock (M1)
   let projectsBackedUp = 0;
@@ -1165,7 +1317,7 @@ export async function backupHomeToDrive(params: {
       const freshProject = await resolveManagedProject(wsRoot, proj.containerPath);
       const path = `${proj.workspaceDirectory}/${proj.containerPath}`;
       if (!freshProject.ready || freshProject.issues.length > 0) {
-        leftOut.push(
+        await settleProject(path, [
           withEarlierCopy({
             kind: "project",
             name: proj.project.record.name,
@@ -1173,7 +1325,7 @@ export async function backupHomeToDrive(params: {
             path,
             reason: freshProject.issues.join(" ") || "No longer ready for backup.",
           }),
-        );
+        ]);
         return;
       }
       const freshUnsaved = await findProjectUnsavedWarnings(
@@ -1184,7 +1336,7 @@ export async function backupHomeToDrive(params: {
         signal,
       );
       if (freshUnsaved.length > 0) {
-        leftOut.push(...unsavedLeftOut(freshUnsaved).map(withEarlierCopy));
+        await settleProject(path, unsavedLeftOut(freshUnsaved).map(withEarlierCopy));
         return;
       }
 
@@ -1209,11 +1361,16 @@ export async function backupHomeToDrive(params: {
       );
       totalSkippedFiles += resolved.skipped.length;
       totalSkippedBytes += resolved.skippedBytes;
+      await rememberEarlierCopy(
+        path,
+        resolved.toUpload.map((f) => f.driveRelativePath),
+        collected.emptyDirs,
+      );
       await uploadBatch(resolved.toUpload, collected.emptyDirs, resolved.uploadBytes);
       projectsBackedUp++;
+      await settleProject(path, []);
     }, { holder: DRIVE_BACKUP_LOCK_HOLDER });
   }
-  await writeBackupStatus(leftOut);
 
   // Back up home & workspace metadata and guides after all projects succeed
   const homeMeta = await collectHomeAndWorkspaceMetadata(plan, signal);
@@ -1221,6 +1378,7 @@ export async function backupHomeToDrive(params: {
   totalSkippedFiles += resolvedMeta.skipped.length;
   totalSkippedBytes += resolvedMeta.skippedBytes;
   await uploadBatch(resolvedMeta.toUpload, homeMeta.emptyDirs, resolvedMeta.uploadBytes);
+  await writeBackupStatus(leftOut, false);
 
   onProgress?.({
     phase: "uploading",
@@ -1349,91 +1507,146 @@ function validateHomeIdentityRecord(raw: unknown): HomeIdentity {
   return r as unknown as HomeIdentity;
 }
 
+/** Counts the workspaces and projects a restore of this folder brings back. */
+async function countRestorable(
+  drive: DriveAdapter,
+  inside: DriveItem[],
+  signal?: AbortSignal,
+): Promise<{ workspaceCount: number; projectCount: number }> {
+  const list = (folder: DriveItem) => drive.listChildren(folder.id, { signal });
+  const folderIn = (items: DriveItem[], name: string) =>
+    items.find((f) => f.mimeType === DRIVE_FOLDER_MIME && f.name === name);
+  const hasFile = (items: DriveItem[], name: string) =>
+    items.some((f) => f.mimeType !== DRIVE_FOLDER_MIME && f.name === name);
+
+  let workspaceCount = 0;
+  let projectCount = 0;
+  const meta = folderIn(inside, ".cadtree-home");
+  const workspacesDir = meta && folderIn(await list(meta), "workspaces");
+  const regs = workspacesDir ? await list(workspacesDir) : [];
+  for (const reg of regs) {
+    if (!isRegistrationName(reg.name) || !hasFile(regs, readyMarkerName(reg.name))) continue;
+    const directory = await registeredFolder(drive, reg, REGISTRATIONS + reg.name, signal);
+    const wsFolder = directory ? folderIn(inside, directory) : undefined;
+    if (!wsFolder) continue;
+    const wsInside = await list(wsFolder);
+    if (!hasFile(wsInside, ".cadtree-workspace.json")) continue;
+    workspaceCount++;
+    const projectsDir = folderIn(wsInside, "projects");
+    if (!projectsDir) continue;
+    for (const project of await list(projectsDir)) {
+      if (project.mimeType !== DRIVE_FOLDER_MIME) continue;
+      const cadtree = folderIn(await list(project), ".cadtree");
+      if (cadtree && hasFile(await list(cadtree), "ready.json")) projectCount++;
+    }
+  }
+  return { workspaceCount, projectCount };
+}
+
 /** Lists backed-up cAdtree homes under `My Drive / cAdtree Backups`. */
 export async function listDriveHomeBackups(
   drive: DriveAdapter,
   options?: { signal?: AbortSignal },
 ): Promise<DriveBackupSummary[]> {
-  throwIfAborted(options?.signal);
-  const root = await findBackupsRootFolder(drive, false, options?.signal);
+  const signal = options?.signal;
+  throwIfAborted(signal);
+  const root = await findBackupsRootFolder(drive, false, signal);
   if (!root) return [];
-  const children = await drive.listChildren(root.id, { signal: options?.signal });
+  const children = await drive.listChildren(root.id, { signal });
   const folders = children.filter((item) => item.mimeType === DRIVE_FOLDER_MIME);
   const summaries: DriveBackupSummary[] = [];
 
   for (const folder of folders) {
-    throwIfAborted(options?.signal);
-    const inside = await drive.listChildren(folder.id, { signal: options?.signal });
-    const homeFile = inside.find(
-      (f) => f.mimeType !== DRIVE_FOLDER_MIME && f.name === ".cadtree-home.json",
-    );
-    if (!homeFile) continue;
+    throwIfAborted(signal);
+    const inside = await drive.listChildren(folder.id, { signal });
+    const fileNamed = (name: string) =>
+      inside.find((f) => f.mimeType !== DRIVE_FOLDER_MIME && f.name === name);
+    const homeFile = fileNamed(".cadtree-home.json");
+    const statusFile = fileNamed(BACKUP_STATUS_FILE);
+    if (!homeFile && !statusFile) continue;
 
     try {
+      const { earlierCopies: _, ...status } = await readBackupStatus(drive, statusFile, signal);
+      const base = {
+        ...status,
+        folderId: folder.id,
+        folderName: folder.name,
+        modifiedTime: folder.modifiedTime,
+      };
+
+      if (!homeFile) {
+        // A first backup stopped before the home record: say so rather than list nothing.
+        const homeId = folder.appProperties?.cadtreeHomeId;
+        if (!status.unfinished || !homeId) continue;
+        summaries.push({
+          ...base,
+          homeId,
+          homeName: folder.appProperties?.cadtreeHomeName || folder.name,
+          workspaceCount: 0,
+          projectCount: 0,
+          nothingToRestore: true,
+        });
+        continue;
+      }
+
       const bytes = await downloadVerifiedBytes(
         drive,
         homeFile,
         `${folder.name}/.cadtree-home.json`,
-        options?.signal,
+        signal,
       );
       const identity = validateHomeIdentityRecord(JSON.parse(new TextDecoder().decode(bytes)));
-
-      // Count backed-up workspaces & projects
-      const wsRegFolder = inside.find(
-        (f) => f.mimeType === DRIVE_FOLDER_MIME && f.name === ".cadtree-home",
-      );
-      let workspaceCount = 0;
-      let projectCount = 0;
-      const wsFolders = inside.filter(
-        (f) => f.mimeType === DRIVE_FOLDER_MIME && !f.name.startsWith("."),
-      );
-      if (wsRegFolder) {
-        const regChildren = await drive.listChildren(wsRegFolder.id, { signal: options?.signal });
-        const workspacesDir = regChildren.find(
-          (f) => f.mimeType === DRIVE_FOLDER_MIME && f.name === "workspaces",
-        );
-        if (workspacesDir) {
-          const regs = await drive.listChildren(workspacesDir.id, { signal: options?.signal });
-          workspaceCount = regs.filter((r) => r.name.endsWith(".ready.json")).length;
-        }
-      } else {
-        workspaceCount = wsFolders.length;
-      }
-      for (const wsFolder of wsFolders) {
-        const wsInside = await drive.listChildren(wsFolder.id, { signal: options?.signal });
-        const projectsDir = wsInside.find(
-          (f) => f.mimeType === DRIVE_FOLDER_MIME && f.name === "projects",
-        );
-        if (projectsDir) {
-          const projItems = await drive.listChildren(projectsDir.id, { signal: options?.signal });
-          projectCount += projItems.filter((p) => p.mimeType === DRIVE_FOLDER_MIME).length;
-        }
-      }
-
-      const status = await readBackupStatus(
-        drive,
-        inside.find((f) => f.mimeType !== DRIVE_FOLDER_MIME && f.name === BACKUP_STATUS_FILE),
-        options?.signal,
-      );
-
       summaries.push({
-        ...status,
-        folderId: folder.id,
-        folderName: folder.name,
+        ...base,
         homeId: identity.homeId,
         homeName: identity.name,
         createdAt: identity.createdAt,
-        modifiedTime: folder.modifiedTime,
-        workspaceCount,
-        projectCount,
+        ...(await countRestorable(drive, inside, signal)),
       });
     } catch (error) {
-      rethrowIfDriveFailed(error, options?.signal);
-      // Skip incomplete or unreadable backup folders.
+      rethrowIfDriveFailed(error, signal);
+      // Skip a backup folder whose home record is unreadable.
     }
   }
 
   return summaries.sort((a, b) => a.homeName.localeCompare(b.homeName));
+}
+
+/**
+ * Takes the half-copied folders of a stopped or partial backup out of the files to restore, and
+ * names the ones the left-out list does not already say have no complete backup.
+ */
+function dropHalfCopied(
+  filesByPath: Map<string, DriveItem>,
+  workspaces: { wsDir: string; regFile: string; projects: { drivePrefix: string }[] }[],
+  leftOut: LeftOutEntry[],
+): string[] {
+  const folders = new Set(workspaces.map((w) => w.wsDir));
+  const projects = new Set(workspaces.flatMap((w) => w.projects.map((p) => p.drivePrefix)));
+  const registrations = new Set(
+    workspaces.flatMap((w) => [w.regFile, readyMarkerName(w.regFile)]),
+  );
+  const said = new Set(leftOut.filter((e) => !e.hasEarlierCopy).map((e) => e.path));
+  const dropped = new Set<string>();
+
+  for (const path of [...filesByPath.keys()]) {
+    if (path.startsWith(REGISTRATIONS)) {
+      if (!registrations.has(path.slice(REGISTRATIONS.length))) filesByPath.delete(path);
+      continue;
+    }
+    const match = /^([^/]+)\/(?:projects\/([^/]+)\/|\.cadtree-workspace\.json$)/.exec(path);
+    if (!match) continue;
+    const [, workspace, project] = match;
+    const projectPath = project && `${workspace}/projects/${project}`;
+    if (!folders.has(workspace)) {
+      filesByPath.delete(path);
+      if (!said.has(workspace)) dropped.add(workspace);
+    } else if (projectPath && !projects.has(projectPath)) {
+      filesByPath.delete(path);
+      if (!said.has(projectPath)) dropped.add(`${workspace} / ${project}`);
+    }
+  }
+  return [...dropped].sort();
 }
 
 function checkRestorePathBudget(
@@ -1556,15 +1769,19 @@ export async function restoreHomeFromDrive(params: {
   }
 
   // The record of what was left out is about the backup, not part of the home.
-  const status = await readBackupStatus(drive, filesByPath.get(BACKUP_STATUS_FILE), signal);
+  const { earlierCopies, ...status } = await readBackupStatus(
+    drive,
+    filesByPath.get(BACKUP_STATUS_FILE),
+    signal,
+  );
   filesByPath.delete(BACKUP_STATUS_FILE);
-  // A left-out project that never finished uploading has nothing to restore.
-  for (const entry of status.leftOut) {
-    if (entry.kind !== "project" || !entry.path) continue;
-    const prefix = `${entry.path}/`;
-    if (filesByPath.has(`${prefix}.cadtree/ready.json`)) continue;
-    for (const p of [...filesByPath.keys()]) if (p.startsWith(prefix)) filesByPath.delete(p);
+  if (earlierCopies) {
+    keepEarlierCopies(filesByPath, earlierCopies);
+    keepEarlierCopies(foldersByPath, earlierCopies);
   }
+  // A stopped or partial backup can hold half-copied folders. Those are left alone; in a
+  // backup that says it is whole, the same thing is damage and stops the restore.
+  const partial = !!status.unfinished || status.leftOut.length > 0;
 
   // Discover workspaces & projects from the Drive tree
   const regEntries = [...filesByPath.entries()]
@@ -1597,6 +1814,7 @@ export async function restoreHomeFromDrive(params: {
     const readyRegFile = regFile.replace(/\.json$/, ".ready.json");
     const readyItem = filesByPath.get(`.cadtree-home/workspaces/${readyRegFile}`);
     if (!readyItem) {
+      if (partial) continue;
       throw new Error(`Backup workspace registration ${regFile} is incomplete (missing ready marker).`);
     }
     const regBytes = await downloadVerifiedBytes(drive, regItem, regPath, signal);
@@ -1612,6 +1830,7 @@ export async function restoreHomeFromDrive(params: {
 
     const wsMetaItem = filesByPath.get(`${wsDir}/.cadtree-workspace.json`);
     if (!wsMetaItem) {
+      if (partial) continue;
       throw new Error(`Backup is missing ${wsDir}/.cadtree-workspace.json.`);
     }
     const wsMetaBytes = await downloadVerifiedBytes(
@@ -1632,11 +1851,14 @@ export async function restoreHomeFromDrive(params: {
       }
     }
 
-    const projects = [...projLeaves].sort().map((projLeaf) => ({
-      containerPath: `projects/${projLeaf}`,
-      projLeaf,
-      drivePrefix: `${wsDir}/projects/${projLeaf}`,
-    }));
+    const projects = [...projLeaves]
+      .sort()
+      .filter((leaf) => !partial || filesByPath.has(`${projPrefix}${leaf}/.cadtree/ready.json`))
+      .map((projLeaf) => ({
+        containerPath: `projects/${projLeaf}`,
+        projLeaf,
+        drivePrefix: `${wsDir}/projects/${projLeaf}`,
+      }));
     workspaces.push({
       wsDir,
       regFile,
@@ -1647,6 +1869,8 @@ export async function restoreHomeFromDrive(params: {
       projects,
     });
   }
+
+  const notRestored = partial ? dropHalfCopied(filesByPath, workspaces, status.leftOut) : [];
 
   // Pre-parse manifests / case locations for path-budget checks before writing any local files
   if (destinationAddress) {
@@ -2058,6 +2282,14 @@ export async function restoreHomeFromDrive(params: {
       filesRestored: processedFiles,
       bytesRestored: processedBytes,
       ...status,
+      notRestored,
     };
+  }).catch((error: unknown) => {
+    // A stopped run can leave a half-copied change behind: say so, and what to do about it.
+    if (status.unfinished && error instanceof Error && error.name === "Error") {
+      error.message +=
+        " The last backup did not finish. Run Back up again on the computer that has the home, then restore.";
+    }
+    throw error;
   });
 }

@@ -21,6 +21,7 @@ import App from "../App";
 import { useDriveBackup } from "../app/useDriveBackup";
 import { InMemoryDriveAdapter } from "../backup/drive-adapter";
 import { backupHomeToDrive, listDriveHomeBackups } from "../backup/drive-backup-service";
+import { hashString } from "../engine/hash";
 import {
   type DriveAuthAdapter,
   type DriveAuthState,
@@ -680,6 +681,68 @@ test("a partial backup never reads as complete, in the result or in the restore 
   assert.match(ui.container.textContent!, /This backup is partial\./);
 });
 
+async function restoreThroughHook(drive: InMemoryDriveAdapter) {
+  const driveAuth = createTestDriveAuth(true);
+  const messages: (string | undefined)[] = [];
+  let hook!: ReturnType<typeof useDriveBackup>;
+  function Harness() {
+    hook = useDriveBackup({
+      authUser: DEFAULT_TEST_USER,
+      signInAvailable: true,
+      home: null,
+      driveAuth: driveAuth.adapter,
+      driveAdapter: drive,
+      onHomeRestored: async (_h, _r, _a, message) => {
+        messages.push(message);
+      },
+    });
+    return null;
+  }
+  render(<Harness />);
+  await act(async () => hook.openBackupModal("restore"));
+  await waitFor(() => assert.equal(hook.backups?.length, 1));
+  const dest = new InMemoryFileSystemAdapter("Restored");
+  Object.assign(window, { showDirectoryPicker: async () => nativeDirectory(dest) });
+  await act(async () => {
+    await hook.pickRestoreFolder();
+    hook.setRestoreAddress("D:\\Restored");
+  });
+  await act(async () => {
+    await hook.startRestore();
+  });
+  assert.equal(hook.error, null);
+  cleanup();
+  return messages[0] ?? "";
+}
+
+test("the restore message says all saved versions were verified only for a finished, whole backup", async () => {
+  const { homeRoot } = await createSampleHomeOnDisk();
+  const drive = new InMemoryDriveAdapter();
+  await backupHomeToDrive({ homeRoot, drive });
+  assert.match(await restoreThroughHook(drive), /^Restored "Studio Home" from Google Drive and verified all saved versions\.$/);
+
+  const qualified = async (pattern: RegExp) => {
+    const message = await restoreThroughHook(drive);
+    assert.doesNotMatch(message, /all saved versions/);
+    assert.match(message, /verified the saved versions it restored\./);
+    assert.match(message, pattern);
+  };
+  const [backup] = await listDriveHomeBackups(drive);
+  const write = async (status: string) => {
+    const item = (await drive.listChildren(backup.folderId)).find((c) => c.name === ".cadtree-backup-status.json");
+    const blob = new Blob([status]);
+    await drive.uploadFile({ parentId: backup.folderId, name: ".cadtree-backup-status.json", existingFileId: item?.id, blob, size: blob.size, sha256: hashString(status) });
+  };
+  const record = (extra: object) => JSON.stringify({ schemaVersion: 1, homeId: backup.homeId, leftOut: [], ...extra });
+
+  await write(record({ unfinished: true }));
+  await qualified(/The last backup did not finish, so projects or versions may be missing\./);
+  await write(record({ leftOut: [{ kind: "project", name: "Pump", reason: "Has unsaved changes.", hasEarlierCopy: false }] }));
+  await qualified(/It came from a partial backup\. Pump: Has unsaved changes\. Google Drive has no complete backup of it\./);
+  await write("not json");
+  await qualified(/could not read the record/);
+});
+
 test("the backup summary counts only projects that will be backed up as ready", () => {
   const plan = {
     unsavedProjects: [{ workspaceName: "Client", projectName: "Gripper", path: "Client/projects/Gripper", branchName: "Main", reason: "Has unsaved working changes." }],
@@ -692,4 +755,23 @@ test("the backup summary counts only projects that will be backed up as ready", 
   } as never;
   const ui = render(modal({ home: { identity: { name: "Cadtree" } } as never, plan }));
   assert.match(ui.container.textContent!, /1 workspace · 1 ready project(?!s)/);
+});
+
+test("the restore list says when the last backup did not finish", () => {
+  const backup = { folderId: "f", folderName: "Cadtree", homeName: "Cadtree", workspaceCount: 1, projectCount: 2, leftOut: [], unfinished: true };
+  const restore = { activeTab: "restore" as const, restoreFolder: { name: "Cadtree" } as never, restoreAddress: "D:\\Cadtree" };
+  const ui = render(modal({ ...restore, backups: [backup] as never }));
+  const button = () => ui.getByRole("button", { name: "Restore into this folder" }) as HTMLButtonElement;
+  assert.match(ui.container.textContent!, /last backup did not finish/);
+  assert.match(ui.container.textContent!, /Projects or versions may be missing\./);
+  assert.equal(button().disabled, false);
+
+  ui.rerender(modal({ ...restore, backups: [{ ...backup, workspaceCount: 0, projectCount: 0, nothingToRestore: true }] as never }));
+  assert.match(ui.container.textContent!, /nothing to restore yet/);
+  assert.equal((ui.getByRole("radio") as HTMLInputElement).disabled, true);
+  assert.equal(button().disabled, true);
+
+  ui.rerender(modal({ ...restore, backups: [{ ...backup, unfinished: undefined, statusUnreadable: true }] as never }));
+  assert.match(ui.container.textContent!, /may be partial/);
+  assert.match(ui.container.textContent!, /could not read the record of what the last backup left out, so this backup may be partial\./);
 });
