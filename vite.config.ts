@@ -1,13 +1,17 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
-import { defineConfig, type ViteDevServer } from "vite";
+import { defineConfig, loadEnv, type ViteDevServer } from "vite";
+import { contentSecurityPolicyPlugin } from "./src/security/content-security-policy.ts";
 
 export default defineConfig(({ command, mode }) => {
   return {
     plugins: [
       react(),
       tailwindcss(),
+      ...(command === "build"
+        ? [contentSecurityPolicyPlugin(loadEnv(mode, import.meta.dirname, "VITE_"))]
+        : []),
       ...(command === "serve" &&
       (process.env.CADTREE_TEST_AUTH === "1" || mode === "synthetic")
         ? [

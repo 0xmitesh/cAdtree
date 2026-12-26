@@ -2810,11 +2810,12 @@ input::placeholder {
 .history-description {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px 14px;
 }
 .history-file-picker {
   display: inline-flex;
+  min-height: 32px;
   align-items: center;
   gap: 7px;
   min-width: 0;
@@ -3264,6 +3265,52 @@ input::placeholder {
 .case-lifecycle-error {
   color: #a04c2f;
 }
+/* Shares the File filter's row, so History starts no lower than before. */
+.history-search { flex: 1 1 320px; min-width: 0; max-width: 560px; }
+.history-search > label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+}
+.history-search > label > input { flex: 1 1 220px; width: auto; }
+.history-search-status { margin: 7px 0 0; }
+.history-search-status:empty { margin: 0; }
+.history-search .notice { margin: 10px 0 0; }
+.history-search-results {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  max-height: min(360px, 50vh);
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.history-search-results li + li { border-top: 1px solid var(--border); }
+.history-search-results button {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 11px 14px;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.history-search-results button:hover:enabled { background: #f3f6f3; }
+.history-search-results button:focus-visible { outline-offset: -3px; }
+.history-search-results button:disabled { cursor: default; }
+.history-search-results strong { font-size: 13px; }
+.history-search-where { color: var(--muted); }
+.history-search-match > span { color: var(--muted); }
+.history-search-results mark { background: #fdeeb5; color: inherit; }
 .history-design-cases { margin: 0 0 20px; padding: 12px 0 0; }
 .history-design-cases > summary { color: var(--teal); font-size: 14px; font-weight: 600; cursor: pointer; }
 .history-design-cases > .design-cases { margin-top: 12px; }

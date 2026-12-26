@@ -232,6 +232,12 @@ Settings is short. **Folder connections** lists a working folder only when a con
 
 After connecting a home, **Home options** appears beside **Create workspace** and provides **Edit home folder address** and **Import existing workspace**. **Switch home** is the button next to it. It is absent from the welcome screen. Import-specific copy and original-file protections are explained inside the import flow. Switching homes moves no files and deletes no home. Each home retains its own address. There is no permanent management block beneath the workspace cards.
 
+### Search versions and notes
+
+Use **Search versions and notes** at the top of History to find what you or others wrote in the open project: version names, **Why**, **What you noticed**, older Descriptions, file notes, and design case names and their reasons. Letter case does not matter, and when you type several words, every word has to appear in the same version or case. Each result says which version it is and on which case; choose it to open that version. A design case result opens the latest version saved on that case, or the version it starts from if nothing is saved on it yet. Versions on hidden cases are found too, and opening one turns **Show hidden cases** on. Press Escape to clear the box.
+
+If some records cannot be read, the results say which saved versions and design cases were not searched, so **No match** then means no match in what could be searched. They also say how many other records are damaged; **Settings**, under **Troubleshooting**, lists each one. Search covers one project at a time. It does not search file contents or references (the **References** tab has its own search), and it writes nothing to your folders.
+
 ### File history
 
 Use **File** beside the Current case indicator in History. **All files** keeps the existing complete project history. Click the box and pick a file, or type part of its path to narrow the list (case does not matter); use the arrow keys and Enter to choose, Escape to close the list, and the clear button (or **All files**) to return to the complete history. Every file is listed once, by its latest known name. Selecting it shows its addition, byte modifications, deletion, and reintroduction across Main and cases. Files deleted from the latest version remain in the list; the same filename in two directories is two files. Reverting to earlier bytes remains a separate modification.
