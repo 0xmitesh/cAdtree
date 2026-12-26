@@ -1665,6 +1665,35 @@ test("the record accepts only true or false for unfinished", async () => {
   }
 });
 
+test("an earlier backup of a project is claimed only when a restore would accept its workspace", async () => {
+  const { homeRoot, ws, proj } = await buildSampleHome();
+  await addSecondProject(ws);
+  const drive = new InMemoryDriveAdapter();
+  const upload = drive.uploadFile.bind(drive);
+  const stopOnReady = () => {
+    drive.uploadFile = async (request) => {
+      if (/^registration-.*\.ready\.json$/.test(request.name)) throw new DriveOfflineError();
+      return upload(request);
+    };
+  };
+  stopOnReady();
+  await assert.rejects(backupHomeToDrive({ homeRoot, drive }), DriveOfflineError);
+  await proj.workingFolders["branch-main"]!.writeFileText(["Parts", "Jaw.SLDPRT"], "jaw unsaved");
+  await assert.rejects(backupHomeToDrive({ homeRoot, drive }), DriveOfflineError);
+  drive.uploadFile = upload;
+
+  const [stopped] = await listDriveHomeBackups(drive);
+  assert.equal(stopped.workspaceCount, 0);
+  assert.deepEqual(stopped.leftOut.map((e) => [e.name, e.hasEarlierCopy]), [["Gripper", false]]);
+
+  // Once the run finishes the workspace is complete, so the earlier copy of Gripper counts.
+  const finished = await backupHomeToDrive({ homeRoot, drive });
+  assert.deepEqual(finished.leftOut.map((e) => [e.name, e.hasEarlierCopy]), [["Gripper", true]]);
+  const [summary] = await listDriveHomeBackups(drive);
+  assert.deepEqual(summary.leftOut.map((e) => e.hasEarlierCopy), [true]);
+  assert.equal((await restoreNew(drive, summary)).projectsRestored, 2);
+});
+
 test("a cancel raised by the Drive adapter is a cancel, not an unreadable record", async () => {
   const { homeRoot } = await buildSampleHome();
   const drive = new InMemoryDriveAdapter();

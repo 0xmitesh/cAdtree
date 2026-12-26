@@ -1268,16 +1268,18 @@ export async function backupHomeToDrive(params: {
     const missed = projectFoldersIn(filesByPath).filter((p) => !copying.has(p));
     if (missed.length > 0) throw new UnreadableBackupRecordError(homeFolder.name, missed, true);
   }
-  const workspacesOnDrive = plan.skippedEntries.some((e) => e.kind === "workspace")
-    ? await restorableWorkspaces(drive, filesByPath, signal)
-    : new Map<string, string>();
+  const workspacesOnDrive = await restorableWorkspaces(drive, filesByPath, signal);
+  const completeWorkspaces = new Set(workspacesOnDrive.values());
+  /** A restore accepts a project only inside a workspace it accepts. */
+  const hasProjectCopy = (path: string) =>
+    completeWorkspaces.has(path.split("/")[0]) && filesByPath.has(`${path}/.cadtree/ready.json`);
   const withEarlierCopy = ({ registration, ...entry }: LeftOutPlan): LeftOutEntry => ({
     ...entry,
     hasEarlierCopy:
       entry.kind === "project"
-        ? !!entry.path && filesByPath.has(`${entry.path}/.cadtree/ready.json`)
+        ? !!entry.path && hasProjectCopy(entry.path)
         : (!!registration && workspacesOnDrive.has(registration)) ||
-          (!!entry.path && [...workspacesOnDrive.values()].includes(entry.path)),
+          (!!entry.path && completeWorkspaces.has(entry.path)),
   });
   const leftOut = [
     ...unsavedLeftOut(plan.unsavedProjects),
@@ -1366,6 +1368,7 @@ export async function backupHomeToDrive(params: {
   };
 
   let projectsBackedUp = 0;
+  let finalLeftOut = leftOut;
   // Back up each ready project under its project writer lock (M1)
   for (const proj of readyProjects) {
     throwIfAborted(signal);
@@ -1438,7 +1441,14 @@ export async function backupHomeToDrive(params: {
   totalSkippedFiles += resolvedMeta.skipped.length;
   totalSkippedBytes += resolvedMeta.skippedBytes;
   await uploadBatch(resolvedMeta.toUpload, homeMeta.emptyDirs, resolvedMeta.uploadBytes);
-  await writeBackupStatus(leftOut, false);
+  // The workspaces this run copied are complete now, so earlier copies inside them count.
+  for (const workspace of plan.workspacesToBackup) completeWorkspaces.add(workspace.directory);
+  finalLeftOut = leftOut.map((entry) =>
+    entry.kind === "project" && entry.path
+      ? { ...entry, hasEarlierCopy: hasProjectCopy(entry.path) }
+      : entry,
+  );
+  await writeBackupStatus(finalLeftOut, false);
 
   onProgress?.({
     phase: "uploading",
@@ -1446,7 +1456,7 @@ export async function backupHomeToDrive(params: {
     totalFiles: totalQueuedFiles,
     processedBytes: totalUploadedBytes,
     totalBytes: totalQueuedBytes,
-    message: leftOut.length ? "Partial backup finished." : "Backup complete.",
+    message: finalLeftOut.length ? "Partial backup finished." : "Backup complete.",
   });
 
   return {
@@ -1458,7 +1468,7 @@ export async function backupHomeToDrive(params: {
     skippedBytes: totalSkippedBytes,
     workspacesBackedUp: plan.workspacesToBackup.length,
     projectsBackedUp,
-    leftOut,
+    leftOut: finalLeftOut,
     ...(recordUnreadable ? { recordReplaced: true } : {}),
     completedAt: new Date().toISOString(),
   };
