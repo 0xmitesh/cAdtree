@@ -802,6 +802,13 @@ test("the restore list says when the last backup did not finish", () => {
   assert.equal((ui.getByRole("radio") as HTMLInputElement).disabled, true);
   assert.equal(button().disabled, true);
 
+  const leftOut = [{ kind: "workspace", name: "Client ABC", workspaceName: "Client ABC", reason: "Its record cannot be read." }];
+  ui.rerender(modal({ ...restore, backups: [{ ...backup, unfinished: undefined, workspaceCount: 0, projectCount: 0, leftOut, nothingToRestore: true }] as never }));
+  assert.match(ui.container.textContent!, /Nothing can be restored from this backup, because no workspace is in it\. The last backup left these out:/);
+  assert.match(ui.container.textContent!, /Its record cannot be read\./);
+  assert.doesNotMatch(ui.container.textContent!, /did not finish/);
+  assert.equal(button().disabled, true);
+
   ui.rerender(modal({ ...restore, backups: [{ ...backup, unfinished: undefined, statusUnreadable: true }] as never }));
   assert.match(ui.container.textContent!, /may be partial/);
   assert.match(ui.container.textContent!, /could not read the record of what the last backup left out, so this backup may be partial\./);

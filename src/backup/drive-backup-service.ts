@@ -1961,8 +1961,11 @@ export async function listDriveHomeBackups(
         homeName: identity.name,
         createdAt: identity.createdAt,
         ...counts,
-        // Stopped before its first workspace was whole: a restore would make an empty home.
-        ...(status.unfinished && counts.workspaceCount === 0 ? { nothingToRestore: true } : {}),
+        // No workspace is whole on Drive and something is missing: a restore would make an
+        // empty home.
+        ...(counts.workspaceCount === 0 && (status.unfinished || status.leftOut.length > 0)
+          ? { nothingToRestore: true }
+          : {}),
       });
     } catch (error) {
       rethrowIfDriveFailed(error, signal);

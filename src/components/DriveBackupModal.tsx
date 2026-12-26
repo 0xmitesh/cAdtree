@@ -67,15 +67,25 @@ function backupListNote(b: DriveBackupSummary): string {
 }
 
 function SelectedBackupNotice({ backup }: { backup: DriveBackupSummary }) {
+  const leftOut = backup.leftOut ?? [];
   if (backup.nothingToRestore) {
     return (
       <Notice type="info">
-        The last backup did not finish, and nothing can be restored from it yet.
-        Run Back up again on the computer that has the home.
+        {backup.unfinished ? (
+          <>
+            The last backup did not finish, and nothing can be restored from it yet.
+            Run Back up again on the computer that has the home.
+          </>
+        ) : (
+          <>
+            Nothing can be restored from this backup, because no workspace is in it.
+            The last backup left these out:
+            <LeftOutList entries={leftOut} />
+          </>
+        )}
       </Notice>
     );
   }
-  const leftOut = backup.leftOut ?? [];
   if (!backup.unfinished && leftOut.length === 0 && !backup.statusUnreadable) return null;
   return (
     <Notice type="info">

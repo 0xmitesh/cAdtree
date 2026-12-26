@@ -1467,7 +1467,10 @@ test("an earlier backup of a workspace is claimed only when a restore would acce
   await assert.rejects(backupHomeToDrive({ homeRoot, drive }), NoProjectToBackUpError);
   const partial = await backupHomeToDrive({ homeRoot, drive, withoutProjects: true });
   assert.deepEqual(partial.leftOut.map((e) => [e.kind, e.hasEarlierCopy]), [["workspace", false]]);
+  // No workspace is in it, so it is not offered for restore.
   const [none] = await listDriveHomeBackups(drive);
+  assert.equal(none.nothingToRestore, true);
+  assert.equal(none.unfinished, undefined);
   assert.equal((await restoreNew(drive, none)).workspacesRestored, 0);
 
   const later = await backupHomeToDrive({ homeRoot, drive: complete, withoutProjects: true });
