@@ -2111,3 +2111,42 @@ test("a new project left unsaved after its first upload stopped does not stop th
   const [summary] = await listDriveHomeBackups(drive);
   assert.equal((await restoreNew(drive, summary)).projectsRestored, 1);
 });
+
+test("damaged and unsaved projects together are refused before anything on Drive changes, and both are named", async () => {
+  const { homeRoot, ws, proj } = await buildSampleHome();
+  const { mainDir: bracketDir } = await addSecondProject(ws);
+  const backedUp = new InMemoryDriveAdapter();
+  await backupHomeToDrive({ homeRoot, drive: backedUp });
+  await damageSavedFiles(proj.vaultDir);
+  await bracketDir.writeFileText(["Bracket.SLDPRT"], "bracket-unsaved");
+
+  for (const drive of [new InMemoryDriveAdapter(), backedUp]) {
+    const before = driveState(drive);
+    for (const withoutProjects of [false, true]) {
+      await assert.rejects(backupHomeToDrive({ homeRoot, drive, withoutProjects }), (error: Error) => {
+        assert.equal(error.name, "UnsavedChangesBackupError");
+        assert.match(error.message, /Unsaved changes found in: Bracket \(Main\)/);
+        assert.match(error.message, /Gripper: Some of its saved files are missing or damaged/);
+        assert.match(error.message, /Nothing was changed on Google Drive/);
+        return true;
+      });
+    }
+    assert.equal(driveState(drive), before);
+  }
+});
+
+test("an unsaved project is named together with one whose record cannot be read", async () => {
+  const { homeRoot, ws, proj } = await buildSampleHome();
+  const { mainDir: bracketDir } = await addSecondProject(ws);
+  await proj.vaultDir.writeFileText(["project.json"], "{broken");
+  await bracketDir.writeFileText(["Bracket.SLDPRT"], "bracket-unsaved");
+  const drive = new InMemoryDriveAdapter();
+  const before = driveState(drive);
+  await assert.rejects(backupHomeToDrive({ homeRoot, drive }), (error: Error) => {
+    assert.equal(error.name, "UnsavedChangesBackupError");
+    assert.match(error.message, /Bracket \(Main\)/);
+    assert.match(error.message, /Gripper: /);
+    return true;
+  });
+  assert.equal(driveState(drive), before);
+});

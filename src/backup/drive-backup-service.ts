@@ -213,11 +213,23 @@ export interface HomeRestoreResult {
 }
 
 export class UnsavedChangesBackupError extends Error {
-  constructor(readonly unsaved: UnsavedProjectWarning[]) {
+  /** `unavailable`: what else keeps the run from backing up any project at all. */
+  constructor(
+    readonly unsaved: UnsavedProjectWarning[],
+    unavailable: { name: string; reason: string }[] = [],
+  ) {
     const details = unsaved
       .map((u) => `${u.projectName} (${u.branchName}): ${u.reason}`)
       .join("; ");
-    super(`Save a version first before backing up. Unsaved changes found in: ${details}`);
+    const others = unavailable
+      .map((u) => `${u.name}: ${u.reason.replace(/\.?$/, ".")}`)
+      .join(" ");
+    super(
+      `Save a version first before backing up. Unsaved changes found in: ${details}` +
+        (others
+          ? ` No other project can be backed up. ${others} Nothing was changed on Google Drive.`
+          : ""),
+    );
     this.name = "UnsavedChangesBackupError";
   }
 }
@@ -1298,27 +1310,26 @@ export async function backupHomeToDrive(params: {
 
   const plan = params.plan ?? (await inspectHomeForBackup(homeRoot, { signal, onProgress }));
   let readyProjects = projectsReadyToBackUp(plan);
-  if (plan.unsavedProjects.length > 0 && readyProjects.length === 0) {
-    throw new UnsavedChangesBackupError(plan.unsavedProjects);
-  }
-
   // Whether there is any project to back up is settled before anything on Drive changes.
   const verified = new Map<string, Set<string>>();
   let damaged: (LeftOutPlan & { detail: string })[] = [];
-  if (plan.unsavedProjects.length === 0) {
-    const none = await findAllDamaged(plan, readyProjects, verified, signal);
-    if (none && none.length + plan.skippedEntries.length > 0) {
+  const none = await findAllDamaged(plan, readyProjects, verified, signal);
+  if (none) {
+    const unavailable = [...plan.skippedEntries, ...none];
+    // With unsaved work there is something to save first, so there is nothing to confirm.
+    if (plan.unsavedProjects.length > 0) {
+      throw new UnsavedChangesBackupError(plan.unsavedProjects, unavailable);
+    }
+    if (unavailable.length > 0) {
       if (!params.withoutProjects) {
         throw new NoProjectToBackUpError(
-          [...plan.skippedEntries, ...none].map(
-            ({ kind, name, workspaceName, reason, ...rest }) => ({
-              kind,
-              name,
-              workspaceName,
-              reason,
-              ...("detail" in rest ? { detail: rest.detail as string } : {}),
-            }),
-          ),
+          unavailable.map(({ kind, name, workspaceName, reason, ...rest }) => ({
+            kind,
+            name,
+            workspaceName,
+            reason,
+            ...("detail" in rest ? { detail: rest.detail as string } : {}),
+          })),
           plan.workspacesToBackup.map((w) => w.entry.name),
         );
       }
