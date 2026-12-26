@@ -1055,15 +1055,8 @@ export default function App({
     home,
     driveAuth,
     driveAdapter,
-    onHomeRestored: async (restoredHome, root, address, notice) => {
-      const baseMessage = `Restored "${restoredHome.identity.name}" from Google Drive and verified all saved versions.`;
-      await installHome(
-        restoredHome,
-        root,
-        address,
-        undefined,
-        notice ? `${baseMessage} ${notice}` : baseMessage,
-      );
+    onHomeRestored: async (restoredHome, root, address, message) => {
+      await installHome(restoredHome, root, address, undefined, message);
     },
   });
   // Quiet refresh of the page on screen: on focus, and after Apply or Bring back (see useAutoRefresh).
@@ -1677,6 +1670,11 @@ export default function App({
               tokenExpired={driveBackup.tokenExpired}
               plan={driveBackup.plan}
               backupResult={driveBackup.backupResult}
+              noProjects={driveBackup.noProjects}
+              onBackUpWithoutProjects={() => {
+                void driveBackup.startBackup({ withoutProjects: true });
+              }}
+              onCancelWithoutProjects={driveBackup.cancelWithoutProjects}
               backups={driveBackup.backups}
               selectedBackupId={driveBackup.selectedBackupId}
               onSelectBackup={driveBackup.setSelectedBackupId}

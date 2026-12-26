@@ -10,8 +10,11 @@ import {
   type HomeBackupPlan,
   type HomeBackupResult,
   type HomeRestoreResult,
+  NoProjectToBackUpError,
+  UnsavedChangesBackupError,
   backupHomeToDrive,
   inspectHomeForBackup,
+  leftOutSentence,
   listDriveHomeBackups,
   restoreHomeFromDrive,
 } from "../backup/drive-backup-service";
@@ -45,7 +48,7 @@ export interface UseDriveBackupArgs {
     homeState: HomeState,
     root: RealFileSystemAdapter,
     address: string,
-    notice?: string,
+    message: string,
   ) => Promise<void>;
 }
 
@@ -85,6 +88,8 @@ export function useDriveBackup({
   const [tokenExpired, setTokenExpired] = useState(false);
   const [plan, setPlan] = useState<HomeBackupPlan | null>(null);
   const [backupResult, setBackupResult] = useState<HomeBackupResult | null>(null);
+  // Damage leaves no project to back up: waits for the user to confirm or cancel.
+  const [noProjects, setNoProjects] = useState<NoProjectToBackUpError | null>(null);
   const [backups, setBackups] = useState<DriveBackupSummary[] | null>(null);
   const [selectedBackupId, setSelectedBackupId] = useState<string | null>(null);
   const [restoreFolder, setRestoreFolder] = useState<RealFileSystemAdapter | null>(null);
@@ -151,6 +156,7 @@ export function useDriveBackup({
     setTokenExpired(false);
     setPlan(null);
     setBackupResult(null);
+    setNoProjects(null);
     setBackups(null);
     setSelectedBackupId(null);
     setRestoreFolder(null);
@@ -174,6 +180,7 @@ export function useDriveBackup({
     setProgress(null);
     setPlan(null);
     setBackupResult(null);
+    setNoProjects(null);
     setError(null);
   }, [home, driveClient]);
 
@@ -214,6 +221,9 @@ export function useDriveBackup({
     const controller = beginAbortable();
     setBusy(true);
     setError(null);
+    // A re-check describes the home as it is now, not the last run.
+    setBackupResult(null);
+    setNoProjects(null);
     try {
       const next = await inspectHomeForBackup(home.root, {
         signal: controller.signal,
@@ -244,8 +254,9 @@ export function useDriveBackup({
       const list = await listDriveHomeBackups(driveClient, { signal: controller.signal });
       if (!mountedRef.current) return;
       setBackups(list);
-      if (list.length > 0 && !list.some((b) => b.folderId === selectedBackupId)) {
-        setSelectedBackupId(list[0].folderId);
+      const restorable = list.filter((b) => !b.nothingToRestore);
+      if (!restorable.some((b) => b.folderId === selectedBackupId)) {
+        setSelectedBackupId(restorable[0]?.folderId ?? null);
       }
     } catch (err) {
       applyError(err);
@@ -264,6 +275,7 @@ export function useDriveBackup({
     setError(null);
     setTokenExpired(false);
     setBackupResult(null);
+    setNoProjects(null);
     setRestoreResult(null);
     setActiveTab(tab);
     setModalOpen(true);
@@ -284,6 +296,7 @@ export function useDriveBackup({
     setActiveTab(tab);
     setError(null);
     setBackupResult(null);
+    setNoProjects(null);
     setRestoreResult(null);
     if (!driveAuth.getState().connected) return;
     if (tab === "backup" && home) void refreshPlan();
@@ -328,10 +341,11 @@ export function useDriveBackup({
     setError(null);
     setBackups(null);
     setBackupResult(null);
+    setNoProjects(null);
     setRestoreResult(null);
   };
 
-  const startBackup = async () => {
+  const startBackup = async ({ withoutProjects = false } = {}) => {
     if (!home || busy || connecting) return;
     if (!driveAuth.getState().connected) {
       setTokenExpired(true);
@@ -343,6 +357,7 @@ export function useDriveBackup({
     setBusy(true);
     setError(null);
     setBackupResult(null);
+    setNoProjects(null);
     try {
       const freshPlan = await inspectHomeForBackup(home.root, {
         signal: controller.signal,
@@ -359,6 +374,7 @@ export function useDriveBackup({
           plan: freshPlan,
           signal: controller.signal,
           onProgress: reportProgress,
+          withoutProjects,
         }),
       );
       if (mountedRef.current && prevHomeIdRef.current === targetHomeId) {
@@ -366,7 +382,15 @@ export function useDriveBackup({
       }
     } catch (err) {
       if (prevHomeIdRef.current === targetHomeId) {
-        applyError(err);
+        if (err instanceof NoProjectToBackUpError) {
+          if (mountedRef.current) setNoProjects(err);
+        } else {
+          // Nothing else can go up either, so the screen must not offer to back up the rest.
+          if (err instanceof UnsavedChangesBackupError && err.unavailable.length > 0) {
+            if (mountedRef.current) setPlan((p) => p && { ...p, nothingElseToBackUp: true });
+          }
+          applyError(err);
+        }
       }
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
@@ -377,6 +401,8 @@ export function useDriveBackup({
       }
     }
   };
+
+  const cancelWithoutProjects = () => setNoProjects(null);
 
   const pickRestoreFolder = async () => {
     if (busy || connecting) return;
@@ -448,7 +474,30 @@ export function useDriveBackup({
       // Release abort controller before installHome updates `home` cleanly.
       if (abortRef.current === controller) abortRef.current = null;
 
-      let notice: string | undefined;
+      const whole = !result.unfinished && !result.statusUnreadable && result.leftOut.length === 0;
+      const notes: string[] = [
+        `Restored "${result.homeState.identity.name}" from Google Drive and verified ${
+          whole ? "all saved versions" : "the saved versions it restored"
+        }.`,
+      ];
+      if (result.unfinished) {
+        notes.push("The last backup did not finish, so projects or versions may be missing.");
+      }
+      if (result.leftOut.length > 0) {
+        notes.push(
+          `It came from a partial backup. ${result.leftOut.map(leftOutSentence).join(" ")}`,
+        );
+      }
+      if (result.notRestored.length > 0) {
+        notes.push(
+          `Only part of these is on Google Drive, so they were not restored: ${result.notRestored.join(", ")}.`,
+        );
+      }
+      if (result.statusUnreadable) {
+        notes.push(
+          "cAdtree could not read the record of what the last backup left out, so something may be missing.",
+        );
+      }
       try {
         await rememberFolderAddress(
           result.homeState.identity.homeId,
@@ -462,8 +511,9 @@ export function useDriveBackup({
         };
         await rememberHome(binding);
       } catch {
-        notice =
-          "This browser could not save the restored home in your remembered list. Use \"Open my cAdtree home\" if needed later.";
+        notes.push(
+          "This browser could not save the restored home in your remembered list. Use \"Open my cAdtree home\" if needed later.",
+        );
       }
 
       if (!mountedRef.current) return;
@@ -472,7 +522,7 @@ export function useDriveBackup({
         result.homeState,
         restoreFolder,
         normalizedAddress,
-        notice,
+        notes.join(" "),
       );
       if (mountedRef.current) {
         setModalOpen(false);
@@ -528,6 +578,8 @@ export function useDriveBackup({
     tokenExpired,
     plan,
     backupResult,
+    noProjects,
+    cancelWithoutProjects,
     backups,
     selectedBackupId,
     setSelectedBackupId,
