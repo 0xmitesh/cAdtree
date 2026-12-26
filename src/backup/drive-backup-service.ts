@@ -971,6 +971,7 @@ async function findAllDamaged(
   projects: HomeBackupPlan["projectsToBackup"],
   verified: Map<string, Set<string>>,
   signal?: AbortSignal,
+  onProgress?: (progress: BackupProgress) => void,
 ): Promise<(LeftOutPlan & { detail: string })[] | null> {
   const savedBytes = (p: HomeBackupPlan["projectsToBackup"][number]) =>
     [...collectReferencedObjects(p.project.vaultState).values()].reduce((sum, n) => sum + n, 0);
@@ -980,6 +981,14 @@ async function findAllDamaged(
       .workspace!.root;
     const path = `${proj.workspaceDirectory}/${proj.containerPath}`;
     const seen = new Set<string>();
+    onProgress?.({
+      phase: "scanning",
+      processedFiles: 0,
+      totalFiles: 0,
+      processedBytes: 0,
+      totalBytes: 0,
+      message: `Checking the saved files of "${proj.project.record.name}"...`,
+    });
     try {
       await collectSingleProjectUploadFiles(
         wsRoot,
@@ -1313,7 +1322,7 @@ export async function backupHomeToDrive(params: {
   // Whether there is any project to back up is settled before anything on Drive changes.
   const verified = new Map<string, Set<string>>();
   let damaged: (LeftOutPlan & { detail: string })[] = [];
-  const none = await findAllDamaged(plan, readyProjects, verified, signal);
+  const none = await findAllDamaged(plan, readyProjects, verified, signal, onProgress);
   if (none) {
     const unavailable = [...plan.skippedEntries, ...none];
     // With unsaved work there is something to save first, so there is nothing to confirm.

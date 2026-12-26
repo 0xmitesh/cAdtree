@@ -1823,7 +1823,17 @@ test("damaged saved files in every project are found before anything changes on 
   });
   assert.equal(driveState(drive), empty);
 
-  const result = await backupHomeToDrive({ homeRoot, drive, withoutProjects: true });
+  const messages: string[] = [];
+  const result = await backupHomeToDrive({
+    homeRoot,
+    drive,
+    withoutProjects: true,
+    onProgress: (p) => messages.push(p.message),
+  });
+  // Reading the saved files can take long: the run says which project it is checking.
+  for (const name of ["Gripper", "Bracket"]) {
+    assert.ok(messages.includes(`Checking the saved files of "${name}"...`), name);
+  }
   assert.equal(result.projectsBackedUp, 0);
   assert.deepEqual(result.leftOut.map((e) => [e.name, e.hasEarlierCopy]).sort(), [["Bracket", false], ["Gripper", false]]);
   assert.match(result.leftOut[0].reason, /saved files are missing or damaged/);
