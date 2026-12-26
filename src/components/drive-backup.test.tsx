@@ -104,7 +104,7 @@ async function createSampleHomeOnDisk() {
     summary: "Initial valve",
     notes: { problem: "Init", modification: "", observations: "" },
   });
-  return { homeRoot, proj };
+  return { homeRoot, proj, ws };
 }
 
 beforeEach(async () => {
@@ -870,4 +870,50 @@ test("when every project is damaged, Back up now asks first: Cancel changes noth
   });
   await waitFor(() => assert.match(modal.textContent!, /0 projects · no project in it, 1 left out/));
   assert.match(modal.textContent!, /This backup has no projects\./);
+});
+
+test("when a damaged and an unsaved project leave nothing to back up, the screen does not offer to back up the rest", async () => {
+  const { homeRoot, proj, ws } = await createSampleHomeOnDisk();
+  const src = new InMemoryFileSystemAdapter("OtherSource");
+  await src.writeFileText(["Bracket.SLDPRT"], "bracket-v1");
+  const other = await importProject(ws.workspace.root, src, "Bracket");
+  await captureRevision(other.workingFolders["branch-main"]!, other.vaultDir, {
+    branchId: "branch-main",
+    summary: "Initial bracket",
+    notes: { problem: "Init", modification: "", observations: "" },
+  });
+  await other.workingFolders["branch-main"]!.writeFileText(["Bracket.SLDPRT"], "unsaved work");
+  const objects = await proj.vaultDir.getDirectory(["objects"]);
+  for (const prefix of await objects.listEntries()) {
+    const dir = await objects.getDirectory([prefix.name]);
+    for (const object of await dir.listEntries()) await dir.writeFileText([object.name], "damaged");
+  }
+  Object.assign(window, { showDirectoryPicker: async () => nativeDirectory(homeRoot) });
+  const auth = createTestAuthController({ ready: true, user: DEFAULT_TEST_USER });
+  const driveAuth = createTestDriveAuth(true);
+  const drive = new InMemoryDriveAdapter();
+
+  const ui = render(<App auth={auth.adapter} driveAuth={driveAuth.adapter} driveAdapter={drive} />);
+  fireEvent.click(ui.getByRole("button", { name: "Open my cAdtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
+  await completeHomeAddress(ui, "D:\\Studio Home");
+  await waitFor(() => assert.equal(appBusy(ui), false));
+  const backupBtn = await waitFor(() => ui.getByRole("button", { name: "Google Drive backup" }) as HTMLButtonElement);
+  await waitFor(() => assert.equal(backupBtn.disabled, false));
+  await act(async () => {
+    fireEvent.click(backupBtn);
+  });
+  const modal = ui.getByRole("dialog", { name: "Google Drive backup" });
+  const backUp = () => within(modal).getByRole("button", { name: /Back up now|Retry backup/ }) as HTMLButtonElement;
+  await waitFor(() => assert.equal(backUp().disabled, false));
+  assert.match(modal.textContent!, /Or back up the rest now/);
+  await act(async () => {
+    fireEvent.click(backUp());
+  });
+
+  await waitFor(() => assert.match(modal.textContent!, /No other project can be backed up\./));
+  assert.doesNotMatch(modal.textContent!, /back up the rest|will be left out/);
+  assert.match(modal.textContent!, /Save a version in these projects, then re-check:/);
+  assert.equal(backUp().disabled, true);
+  assert.equal((await drive.listChildren("root")).length, 0);
 });

@@ -191,7 +191,9 @@ export function DriveBackupModal({
   const isConnected = driveAuthState.connected && !tokenExpired;
   const unsavedCount = new Set(plan?.unsavedProjects.map((u) => u.path)).size;
   // Unsaved changes block the backup only when they leave no project to back up.
-  const blocked = !!plan?.unsavedProjects.length && projectsReadyToBackUp(plan).length === 0;
+  const blocked =
+    !!plan?.unsavedProjects.length &&
+    (!!plan.nothingElseToBackUp || projectsReadyToBackUp(plan).length === 0);
   const partial = !!backupResult?.leftOut.length;
   const noProjectBackedUp = partial && backupResult.projectsBackedUp === 0;
   // Another run stopped part way, so Drive does not count as a whole backup.

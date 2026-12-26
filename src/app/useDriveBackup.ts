@@ -11,6 +11,7 @@ import {
   type HomeBackupResult,
   type HomeRestoreResult,
   NoProjectToBackUpError,
+  UnsavedChangesBackupError,
   backupHomeToDrive,
   inspectHomeForBackup,
   leftOutSentence,
@@ -384,6 +385,10 @@ export function useDriveBackup({
         if (err instanceof NoProjectToBackUpError) {
           if (mountedRef.current) setNoProjects(err);
         } else {
+          // Nothing else can go up either, so the screen must not offer to back up the rest.
+          if (err instanceof UnsavedChangesBackupError && err.unavailable.length > 0) {
+            if (mountedRef.current) setPlan((p) => p && { ...p, nothingElseToBackUp: true });
+          }
           applyError(err);
         }
       }

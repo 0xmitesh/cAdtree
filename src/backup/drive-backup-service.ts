@@ -145,6 +145,8 @@ export interface LeftOutEntry {
 }
 
 export interface HomeBackupPlan {
+  /** Set after a run found that no project can be backed up, saved work or not. */
+  nothingElseToBackUp?: boolean;
   home: HomeState;
   driveFolderName: string;
   workspacesToBackup: {
@@ -218,7 +220,7 @@ export class UnsavedChangesBackupError extends Error {
   /** `unavailable`: what else keeps the run from backing up any project at all. */
   constructor(
     readonly unsaved: UnsavedProjectWarning[],
-    unavailable: { name: string; reason: string }[] = [],
+    readonly unavailable: { name: string; reason: string }[] = [],
   ) {
     const details = unsaved
       .map((u) => `${u.projectName} (${u.branchName}): ${u.reason}`)
