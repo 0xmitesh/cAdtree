@@ -1842,12 +1842,15 @@ export async function listDriveHomeBackups(
         signal,
       );
       const identity = validateHomeIdentityRecord(JSON.parse(new TextDecoder().decode(bytes)));
+      const counts = await countRestorable(drive, inside, signal);
       summaries.push({
         ...base,
         homeId: identity.homeId,
         homeName: identity.name,
         createdAt: identity.createdAt,
-        ...(await countRestorable(drive, inside, signal)),
+        ...counts,
+        // Stopped before its first workspace was whole: a restore would make an empty home.
+        ...(status.unfinished && counts.workspaceCount === 0 ? { nothingToRestore: true } : {}),
       });
     } catch (error) {
       rethrowIfDriveFailed(error, signal);

@@ -1342,6 +1342,7 @@ test("a first backup stopped at any change is never listed as complete", async (
       assert.equal(list[0].projectCount, 0);
       continue;
     }
+    assert.ok(list[0].workspaceCount > 0, `an empty home is offered after change ${at}`);
     const restored = await restoreNew(drive, list[0]);
     assert.equal(restored.unfinished, true);
     assert.equal(restored.projectsRestored, list[0].projectCount, `projects after change ${at}`);

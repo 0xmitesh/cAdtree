@@ -580,6 +580,12 @@ test("M6 + M9 + N4: failed restore tells user to choose a new empty folder, reme
   assert.match(restoredNotices[0] ?? "", /remembered list/i);
 });
 
+test("a restore list that fails to load stops saying it is looking", () => {
+  const ui = render(modal({ activeTab: "restore", backups: null, error: "You are offline." }));
+  assert.match(ui.container.textContent!, /You are offline\./);
+  assert.doesNotMatch(ui.container.textContent!, /Looking for backups/);
+});
+
 const modal = (props: Partial<Parameters<typeof DriveBackupModal>[0]>) => {
   const nothing = () => {};
   return (

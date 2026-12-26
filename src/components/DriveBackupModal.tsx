@@ -513,9 +513,12 @@ export function DriveBackupModal({
                 </div>
 
                 {backups === null ? (
-                  <p className="muted" role="status">
-                    Looking for backups in cAdtree Backups…
-                  </p>
+                  // The error above already says why there is no list.
+                  error ? null : (
+                    <p className="muted" role="status">
+                      Looking for backups in cAdtree Backups…
+                    </p>
+                  )
                 ) : backups.length === 0 ? (
                   <p className="muted">
                     No cAdtree home backups found in{" "}
