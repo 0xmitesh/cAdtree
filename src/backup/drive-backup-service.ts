@@ -170,6 +170,8 @@ export interface HomeBackupResult {
   projectsBackedUp: number;
   /** Empty only when everything in the home is in the backup. */
   leftOut: LeftOutEntry[];
+  /** The earlier record could not be read, and this run copied everything so could replace it. */
+  recordReplaced?: boolean;
   completedAt: string;
 }
 
@@ -212,6 +214,20 @@ export class UnsavedChangesBackupError extends Error {
       .join("; ");
     super(`Save a version first before backing up. Unsaved changes found in: ${details}`);
     this.name = "UnsavedChangesBackupError";
+  }
+}
+
+/**
+ * The record on Drive cannot be read and this run would not copy every project folder Drive
+ * holds again. It may be the only thing saying one of them is half updated, so it is kept.
+ */
+export class UnreadableBackupRecordError extends Error {
+  constructor(folderName: string, projectPaths: string[], nothingChanged: boolean) {
+    const names = projectPaths.map((p) => p.replace("/projects/", " / ")).join(", ");
+    super(
+      `cAdtree cannot read the record of the last backup on Google Drive, so it cannot tell whether the copies there are complete. This run would not copy ${names} again, so ${nothingChanged ? "nothing was changed" : "it stopped"}. Save or repair what is listed and back up again, or move the folder "${folderName}" out of "${CADTREE_BACKUPS_FOLDER_NAME}" in Google Drive to start a new backup.`,
+    );
+    this.name = "UnreadableBackupRecordError";
   }
 }
 
@@ -375,13 +391,17 @@ function leftOutKey(e: LeftOutEntry): string {
  */
 type EarlierCopies = Record<string, string[]>;
 
+/** A copy always has its ready marker, so a list without one is damaged, not a small copy. */
 function isEarlierCopies(value: unknown): value is EarlierCopies {
   return (
     !!value &&
     typeof value === "object" &&
     !Array.isArray(value) &&
     Object.values(value).every(
-      (paths) => Array.isArray(paths) && paths.every((p) => typeof p === "string"),
+      (paths) =>
+        Array.isArray(paths) &&
+        paths.includes(".cadtree/ready.json") &&
+        paths.every((p) => typeof p === "string" && isProjectRecordPath(p)),
     )
   );
 }
@@ -407,10 +427,21 @@ function keepEarlierCopies(items: Map<string, DriveItem>, copies: EarlierCopies)
   }
 }
 
+/** Project folders a backup holds, complete or not. */
+function projectFoldersIn(filesByPath: Map<string, DriveItem>): string[] {
+  const found = new Set<string>();
+  for (const path of filesByPath.keys()) {
+    const match = /^[^/]+\/projects\/[^/]+(?=\/)/.exec(path);
+    if (match) found.add(match[0]);
+  }
+  return [...found].sort();
+}
+
 /** Cancelling and Drive failures are reported as they are, never read as a damaged record. */
 function rethrowIfDriveFailed(error: unknown, signal?: AbortSignal): void {
   throwIfAborted(signal);
   if (
+    (error instanceof DOMException && error.name === "AbortError") ||
     error instanceof DriveTokenExpiredError ||
     error instanceof DriveOfflineError ||
     error instanceof DriveApiError
@@ -480,12 +511,24 @@ async function readBackupStatus(
       leftOut?: unknown;
       unfinished?: unknown;
       earlierCopies?: unknown;
+      payloadSha256?: unknown;
     };
-    if (raw.schemaVersion === 1 && Array.isArray(raw.leftOut) && raw.leftOut.every(isLeftOutEntry))
+    // Anything not exactly as written makes the whole record unreadable: a part of it applied
+    // on its own could drop saved versions from a restore without saying so.
+    if (
+      raw.schemaVersion === 1 &&
+      raw.payloadSha256 === managementChecksum(raw) &&
+      Array.isArray(raw.leftOut) &&
+      raw.leftOut.every(isLeftOutEntry) &&
+      (raw.unfinished === undefined || typeof raw.unfinished === "boolean") &&
+      (raw.earlierCopies === undefined || isEarlierCopies(raw.earlierCopies))
+    )
       return {
         leftOut: raw.leftOut,
         ...(raw.unfinished ? { unfinished: true } : {}),
-        ...(isEarlierCopies(raw.earlierCopies) ? { earlierCopies: raw.earlierCopies } : {}),
+        ...(raw.earlierCopies !== undefined
+          ? { earlierCopies: raw.earlierCopies as EarlierCopies }
+          : {}),
       };
   } catch (error) {
     rethrowIfDriveFailed(error, signal);
@@ -1215,6 +1258,16 @@ export async function backupHomeToDrive(params: {
 
   const statusItem = filesByPath.get(BACKUP_STATUS_FILE);
   const previous = await readBackupStatus(drive, statusItem, signal);
+  // An unreadable record may be all that says a copy on Drive is half updated. It is left as it
+  // is until a run has copied every project folder Drive holds.
+  const recordUnreadable = !!previous.statusUnreadable;
+  if (recordUnreadable) {
+    const copying = new Set(
+      readyProjects.map((p) => `${p.workspaceDirectory}/${p.containerPath}`),
+    );
+    const missed = projectFoldersIn(filesByPath).filter((p) => !copying.has(p));
+    if (missed.length > 0) throw new UnreadableBackupRecordError(homeFolder.name, missed, true);
+  }
   const workspacesOnDrive = plan.skippedEntries.some((e) => e.kind === "workspace")
     ? await restorableWorkspaces(drive, filesByPath, signal)
     : new Map<string, string>();
@@ -1243,13 +1296,14 @@ export async function backupHomeToDrive(params: {
 
   const writeBackupStatus = async (entries: LeftOutEntry[], unfinished: boolean) => {
     const existing = filesByPath.get(BACKUP_STATUS_FILE);
-    const text = JSON.stringify({
+    const body = {
       schemaVersion: 1,
       homeId: plan.home.identity.homeId,
       leftOut: entries,
       ...(unfinished ? { unfinished: true } : {}),
       ...(Object.keys(earlierCopies).length > 0 ? { earlierCopies } : {}),
-    });
+    };
+    const text = JSON.stringify({ ...body, payloadSha256: managementChecksum(body) });
     const blob = new Blob([text]);
     const sha256 = hashString(text);
     if (existing?.sha256Checksum === sha256) return;
@@ -1278,11 +1332,17 @@ export async function backupHomeToDrive(params: {
   // left out is carried until this run has copied it.
   const current = new Set(leftOut.map(leftOutKey));
   let carried = previous.leftOut.filter((e) => !current.has(leftOutKey(e)));
-  const markUnfinished = () => writeBackupStatus([...carried, ...leftOut], true);
+  const markUnfinished = async () => {
+    if (recordUnreadable) return;
+    await writeBackupStatus([...carried, ...leftOut], true);
+  };
   await markUnfinished();
 
   /** Records at once that a project was copied, or left out after all. */
   const settleProject = async (path: string, skipped: LeftOutEntry[]) => {
+    if (recordUnreadable && skipped.length > 0 && projectFoldersIn(filesByPath).includes(path)) {
+      throw new UnreadableBackupRecordError(homeFolder.name, [path], false);
+    }
     const before = carried.length;
     carried = carried.filter((e) => e.path !== path);
     leftOut.push(...skipped);
@@ -1305,8 +1365,8 @@ export async function backupHomeToDrive(params: {
     await markUnfinished();
   };
 
-  // Back up each ready project under its project writer lock (M1)
   let projectsBackedUp = 0;
+  // Back up each ready project under its project writer lock (M1)
   for (const proj of readyProjects) {
     throwIfAborted(signal);
     const wsRoot = plan.home.workspaces.find((w) => w.directory === proj.workspaceDirectory)!
@@ -1399,6 +1459,7 @@ export async function backupHomeToDrive(params: {
     workspacesBackedUp: plan.workspacesToBackup.length,
     projectsBackedUp,
     leftOut,
+    ...(recordUnreadable ? { recordReplaced: true } : {}),
     completedAt: new Date().toISOString(),
   };
 }
@@ -1781,7 +1842,7 @@ export async function restoreHomeFromDrive(params: {
   }
   // A stopped or partial backup can hold half-copied folders. Those are left alone; in a
   // backup that says it is whole, the same thing is damage and stops the restore.
-  const partial = !!status.unfinished || status.leftOut.length > 0;
+  const partial = !!status.unfinished || !!status.statusUnreadable || status.leftOut.length > 0;
 
   // Discover workspaces & projects from the Drive tree
   const regEntries = [...filesByPath.entries()]
@@ -2286,9 +2347,14 @@ export async function restoreHomeFromDrive(params: {
     };
   }).catch((error: unknown) => {
     // A stopped run can leave a half-copied change behind: say so, and what to do about it.
-    if (status.unfinished && error instanceof Error && error.name === "Error") {
-      error.message +=
-        " The last backup did not finish. Run Back up again on the computer that has the home, then restore.";
+    if (error instanceof Error && error.name === "Error") {
+      if (status.statusUnreadable) {
+        error.message +=
+          " cAdtree could not read the record of the last backup, so it cannot tell which copies are complete. Save every project, run Back up again on the computer that has the home, then restore.";
+      } else if (status.unfinished) {
+        error.message +=
+          " The last backup did not finish. Run Back up again on the computer that has the home, then restore.";
+      }
     }
     throw error;
   });

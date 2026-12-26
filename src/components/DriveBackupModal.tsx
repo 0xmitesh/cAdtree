@@ -370,6 +370,13 @@ export function DriveBackupModal({
                         {backupResult.skippedFiles > 0
                           ? `${backupResult.skippedFiles} unchanged file${backupResult.skippedFiles === 1 ? "" : "s"} already on Drive were skipped.`
                           : ""}
+                        {backupResult.recordReplaced ? (
+                          <p>
+                            cAdtree could not read the record of the backup before
+                            this one. This run copied every project on Google Drive
+                            again and wrote a new record.
+                          </p>
+                        ) : null}
                         {partial ? <LeftOutList entries={backupResult.leftOut} /> : null}
                       </Notice>
                     ) : null}

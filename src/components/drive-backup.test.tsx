@@ -33,7 +33,7 @@ import { AccountModal } from "./AccountControls";
 import { DriveBackupModal } from "./DriveBackupModal";
 import { clearAllConvenienceMetadata } from "../engine/idb-store";
 import { captureRevision } from "../engine/revision-service";
-import { importProject } from "../engine/workspace-service";
+import { importProject, managementChecksum } from "../engine/workspace-service";
 
 Object.assign(globalThis, { indexedDB });
 
@@ -681,6 +681,14 @@ test("a partial backup never reads as complete, in the result or in the restore 
   assert.match(ui.container.textContent!, /This backup is partial\./);
 });
 
+test("the result says when the record was replaced", () => {
+  const home = { identity: { name: "Cadtree" } } as never;
+  const done = { uploadedFiles: 2, uploadedBytes: 10, skippedFiles: 0, projectsBackedUp: 1, leftOut: [] };
+  const ui = render(modal({ home, backupResult: { ...done, recordReplaced: true } as never }));
+  assert.match(ui.container.textContent!, /Backup complete: 2 files uploaded/);
+  assert.match(ui.container.textContent!, /cAdtree could not read the record of the backup before this one\. This run copied every project on Google Drive again and wrote a new record\./);
+});
+
 async function restoreThroughHook(drive: InMemoryDriveAdapter) {
   const driveAuth = createTestDriveAuth(true);
   const messages: (string | undefined)[] = [];
@@ -733,7 +741,10 @@ test("the restore message says all saved versions were verified only for a finis
     const blob = new Blob([status]);
     await drive.uploadFile({ parentId: backup.folderId, name: ".cadtree-backup-status.json", existingFileId: item?.id, blob, size: blob.size, sha256: hashString(status) });
   };
-  const record = (extra: object) => JSON.stringify({ schemaVersion: 1, homeId: backup.homeId, leftOut: [], ...extra });
+  const record = (extra: object) => {
+    const body = { schemaVersion: 1, homeId: backup.homeId, leftOut: [], ...extra };
+    return JSON.stringify({ ...body, payloadSha256: managementChecksum(body) });
+  };
 
   await write(record({ unfinished: true }));
   await qualified(/The last backup did not finish, so projects or versions may be missing\./);

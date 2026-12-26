@@ -24,6 +24,7 @@ import {
   createProject,
   importProject,
   openWorkspace,
+  managementChecksum,
 } from "../engine/workspace-service";
 import {
   DRIVE_CHUNK_ALIGN_BYTES,
@@ -1533,4 +1534,147 @@ test("a project left half-updated and then skipped is still restored from its ea
   assert.equal(summary.unfinished, undefined);
   const restored = await restoreNew(drive, summary);
   assert.equal(restored.projectsRestored, 2);
+});
+
+const STATUS = ".cadtree-backup-status.json";
+
+type DriveNodes = { nodes: Map<string, { name: string; children?: Set<string>; bytes?: Uint8Array }> };
+
+async function statusFile(drive: InMemoryDriveAdapter) {
+  const nodes = (drive as unknown as DriveNodes).nodes;
+  for (const [id, node] of nodes) if (node.name === STATUS) return { id, node };
+  throw new Error("no status record");
+}
+
+async function readRecord(drive: InMemoryDriveAdapter): Promise<Record<string, unknown>> {
+  const { id } = await statusFile(drive);
+  return JSON.parse(await new Response(await drive.downloadFileStream(id)).text());
+}
+
+/** Overwrites the record on Drive; `sealed` gives it a matching checksum. */
+async function writeRecord(drive: InMemoryDriveAdapter, value: object | string, sealed = false) {
+  const { id } = await statusFile(drive);
+  const parent = [...(drive as unknown as DriveNodes).nodes].find(([, n]) => n.children?.has(id))![0];
+  const body = typeof value === "string" || !sealed ? value : { ...value, payloadSha256: managementChecksum(value) };
+  const text = typeof body === "string" ? body : JSON.stringify(body);
+  const blob = new Blob([text]);
+  await drive.uploadFile({ parentId: parent, name: STATUS, existingFileId: id, blob, size: blob.size, sha256: hashString(text) });
+}
+
+/** Gripper is complete on Drive, then a run stops part way through adding a version and a case. */
+async function halfUpdatedBackup() {
+  const sample = await buildSampleHome();
+  const { homeRoot, ws, proj } = sample;
+  const drive = new InMemoryDriveAdapter();
+  await backupHomeToDrive({ homeRoot, drive });
+  const mainDir = proj.workingFolders["branch-main"]!;
+  await mainDir.writeFileText(["Parts", "Jaw.SLDPRT"], "jaw-v3-geometry");
+  const v = await captureRevision(mainDir, proj.vaultDir, { branchId: "branch-main", summary: "V3", notes });
+  await createManagedBranch(ws.workspace.root, proj.record.containerPath, {
+    sourceRevisionId: v.revision.manifest.revisionId,
+    name: "Short jaw",
+    reason: "Reduce reach",
+  });
+  const upload = drive.uploadFile.bind(drive);
+  drive.uploadFile = async (request) => {
+    if (request.name.endsWith(".done.json")) throw new DriveOfflineError();
+    return upload(request);
+  };
+  await assert.rejects(backupHomeToDrive({ homeRoot, drive }), DriveOfflineError);
+  drive.uploadFile = upload;
+  return { ...sample, drive, mainDir };
+}
+
+const driveState = (drive: InMemoryDriveAdapter) =>
+  JSON.stringify([...(drive as unknown as DriveNodes).nodes].map(([id, n]) => [id, n.name, n.bytes && hashBytes(n.bytes)]));
+
+test("a record that cannot be read is never replaced while a copy on Drive would be skipped", async () => {
+  const { homeRoot, ws, proj, drive, mainDir } = await halfUpdatedBackup();
+  await addSecondProject(ws);
+  await writeRecord(drive, "{broken json");
+  await mainDir.writeFileText(["Parts", "Jaw.SLDPRT"], "jaw unsaved");
+  const before = driveState(drive);
+
+  await assert.rejects(backupHomeToDrive({ homeRoot, drive }), {
+    name: "UnreadableBackupRecordError",
+    message: /Client ABC \/ Gripper/,
+  });
+  assert.equal(driveState(drive), before);
+  assert.equal((await listDriveHomeBackups(drive))[0].statusUnreadable, true);
+
+  // Every copy on Drive is copied again in full: the record can be replaced, and the run says so.
+  await captureRevision(mainDir, proj.vaultDir, { branchId: "branch-main", summary: "V4", notes });
+  const upload = drive.uploadFile.bind(drive);
+  drive.uploadFile = async (request) => {
+    if (request.name.endsWith(".done.json")) throw new DriveOfflineError();
+    return upload(request);
+  };
+  await assert.rejects(backupHomeToDrive({ homeRoot, drive }), DriveOfflineError);
+  drive.uploadFile = upload;
+  assert.equal((await listDriveHomeBackups(drive))[0].statusUnreadable, true, "a stopped run keeps the warning");
+
+  const result = await backupHomeToDrive({ homeRoot, drive });
+  assert.equal(result.recordReplaced, true);
+  const [summary] = await listDriveHomeBackups(drive);
+  assert.equal(summary.statusUnreadable, undefined);
+  assert.equal((await restoreNew(drive, summary)).projectsRestored, 2);
+});
+
+test("a damaged, empty or incomplete list of earlier copies makes the record unreadable", async () => {
+  const { drive } = await halfUpdatedBackup();
+  const { payloadSha256: _, ...good } = await readRecord(drive);
+  const [path, paths] = Object.entries(good.earlierCopies as Record<string, string[]>)[0];
+  const done = paths.find((p) => p.endsWith(".done.json"))!;
+  const damaged: [string, unknown][] = [
+    ["a string", "bad"],
+    ["a list", []],
+    ["null", null],
+    ["a number for a path", { [path]: [123] }],
+    ["a string for a list", { [path]: "not-arr" }],
+    ["an empty list", { [path]: [] }],
+    ["no ready marker", { [path]: paths.filter((p) => p !== ".cadtree/ready.json") }],
+    ["a path that is not a record", { [path]: [...paths, "../elsewhere"] }],
+  ];
+  const cases: [string, object, boolean][] = damaged.map(([label, earlierCopies]) => [label, { ...good, earlierCopies }, true]);
+  // One entry lost after the record was written: only its checksum can tell.
+  cases.push([
+    "a lost entry",
+    { ...good, earlierCopies: { [path]: paths.filter((p) => p !== done) }, payloadSha256: managementChecksum(good) },
+    false,
+  ]);
+  for (const [label, value, sealed] of cases) {
+    const copy = copyDrive(drive);
+    await writeRecord(copy, value, sealed);
+    const [summary] = await listDriveHomeBackups(copy);
+    assert.equal(summary.statusUnreadable, true, label);
+    // The half-updated project stops the restore; it is never restored with versions silently gone.
+    await assert.rejects(restoreNew(copy, summary), /could not read the record/i, label);
+  }
+});
+
+test("the record accepts only true or false for unfinished", async () => {
+  const { homeRoot } = await buildSampleHome();
+  const drive = new InMemoryDriveAdapter();
+  await backupHomeToDrive({ homeRoot, drive });
+  const { payloadSha256: _, ...good } = await readRecord(drive);
+  for (const unfinished of ["false", 0, 1, null, {}]) {
+    await writeRecord(drive, { ...good, unfinished }, true);
+    const [summary] = await listDriveHomeBackups(drive);
+    assert.equal(summary.statusUnreadable, true, JSON.stringify(unfinished));
+    assert.equal(summary.unfinished, undefined);
+  }
+});
+
+test("a cancel raised by the Drive adapter is a cancel, not an unreadable record", async () => {
+  const { homeRoot } = await buildSampleHome();
+  const drive = new InMemoryDriveAdapter();
+  await backupHomeToDrive({ homeRoot, drive });
+  const { id } = await statusFile(drive);
+  const download = drive.downloadFileStream.bind(drive);
+  drive.downloadFileStream = async (fileId, opts) => {
+    if (fileId === id) throw new DOMException("Operation cancelled.", "AbortError");
+    return download(fileId, opts);
+  };
+  await assert.rejects(listDriveHomeBackups(drive), { name: "AbortError" });
+  await assert.rejects(backupHomeToDrive({ homeRoot, drive }), { name: "AbortError" });
 });
