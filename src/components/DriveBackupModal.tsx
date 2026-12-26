@@ -185,7 +185,8 @@ export function DriveBackupModal({
   const partial = !!backupResult?.leftOut.length;
   const noProjectBackedUp = partial && backupResult.projectsBackedUp === 0;
   // Another run stopped part way, so Drive does not count as a whole backup.
-  const unfinished = !!backupResult?.otherRunUnfinished;
+  const recordLost = !!backupResult?.recordTurnedUnreadable;
+  const unfinished = !!backupResult?.otherRunUnfinished || recordLost;
   const selectedBackup = backups?.find((b) => b.folderId === selectedBackupId);
   // With nothing to choose, still say why.
   const noticeBackup =
@@ -426,7 +427,13 @@ export function DriveBackupModal({
                         {noProjectBackedUp ? (
                           <p>This is not a usable backup of your projects.</p>
                         ) : null}
-                        {unfinished ? (
+                        {recordLost ? (
+                          <p>
+                            The record of this backup on Google Drive changed while
+                            this one ran and cAdtree cannot read it, so the backup
+                            does not count as complete. Back up again.
+                          </p>
+                        ) : unfinished ? (
                           <p>
                             Another backup of this home stopped part way while this
                             one ran, so Google Drive is still marked as not

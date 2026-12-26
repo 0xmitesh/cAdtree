@@ -177,6 +177,8 @@ export interface HomeBackupResult {
   recordReplaced?: boolean;
   /** Another run stopped part way while this one ran, so Drive is still marked unfinished. */
   otherRunUnfinished?: boolean;
+  /** The record on Drive changed during this run and cannot be read, so it was left as it is. */
+  recordTurnedUnreadable?: boolean;
   completedAt: string;
 }
 
@@ -1571,6 +1573,7 @@ export async function backupHomeToDrive(params: {
   let carried = previous.leftOut.filter((e) => !current.has(leftOutKey(e)));
   let marked = false;
   let otherRunUnfinished = false;
+  let recordTurnedUnreadable = false;
   /**
    * Another computer can back up the same home at the same time, and Drive has no lock. Says
    * whether another run has written the record since this one did, and keeps its unfinished
@@ -1586,6 +1589,11 @@ export async function backupHomeToDrive(params: {
       options.signal,
     );
     if (other.runId === runId) return false;
+    // Left as it is, so the backup is not read as complete.
+    if (other.statusUnreadable && !recordUnreadable) {
+      recordTurnedUnreadable = true;
+      return false;
+    }
     if (other.unfinished) {
       otherRunUnfinished = true;
       for (const [path, paths] of Object.entries(other.earlierCopies ?? {})) {
@@ -1597,6 +1605,7 @@ export async function backupHomeToDrive(params: {
   const markUnfinished = async () => {
     if (recordUnreadable) return;
     if (marked) await noticeOtherRun();
+    if (recordTurnedUnreadable) return;
     await writeBackupStatus([...carried, ...leftOut], true);
     marked = true;
   };
@@ -1706,7 +1715,7 @@ export async function backupHomeToDrive(params: {
         : entry,
     );
     await noticeOtherRun();
-    await writeBackupStatus(finalLeftOut, otherRunUnfinished);
+    if (!recordTurnedUnreadable) await writeBackupStatus(finalLeftOut, otherRunUnfinished);
   } catch (error) {
     // A run that finished meanwhile may have marked the backup whole: say again that it is not.
     // Best effort, also after a cancel, and it never hides the error that stopped this run.
@@ -1743,6 +1752,7 @@ export async function backupHomeToDrive(params: {
     leftOut: finalLeftOut,
     ...(recordUnreadable ? { recordReplaced: true } : {}),
     ...(otherRunUnfinished ? { otherRunUnfinished: true } : {}),
+    ...(recordTurnedUnreadable ? { recordTurnedUnreadable: true } : {}),
     completedAt: new Date().toISOString(),
   };
 }

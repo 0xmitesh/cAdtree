@@ -703,6 +703,10 @@ test("the result says when another run left the backup unfinished or the record 
   ui.rerender(modal({ home, backupResult: { ...done, recordReplaced: true } as never }));
   assert.match(ui.container.textContent!, /Backup complete: 2 files uploaded/);
   assert.match(ui.container.textContent!, /cAdtree could not read the record of the backup before this one\. This run copied every project on Google Drive again and wrote a new record\./);
+
+  ui.rerender(modal({ home, backupResult: { ...done, recordTurnedUnreadable: true } as never }));
+  assert.match(ui.container.textContent!, /The record of this backup on Google Drive changed while this one ran and cAdtree cannot read it, so the backup does not count as complete\. Back up again\./);
+  assert.doesNotMatch(ui.container.textContent!, /Backup complete|up to date|stopped part way/);
 });
 
 async function restoreThroughHook(drive: InMemoryDriveAdapter) {

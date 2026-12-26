@@ -1754,6 +1754,31 @@ test("a run that finishes after another run stopped part way keeps the unfinishe
   assert.equal((await restoreNew(drive, summary)).projectsRestored, 2);
 });
 
+test("a record that turns unreadable during a run is left as it is, and the result says so", async () => {
+  const { homeRoot } = await buildSampleHome();
+  const drive = new InMemoryDriveAdapter();
+  await backupHomeToDrive({ homeRoot, drive });
+  await homeRoot.writeFileText(["_INDEX cAdtree.txt"], "changed since the last run");
+  const upload = drive.uploadFile.bind(drive);
+  drive.uploadFile = async (request) => {
+    if (request.name.startsWith("_INDEX")) {
+      drive.uploadFile = upload;
+      await writeRecord(drive, "{broken");
+    }
+    return upload(request);
+  };
+  const result = await backupHomeToDrive({ homeRoot, drive });
+  assert.equal(result.recordTurnedUnreadable, true);
+  const [summary] = await listDriveHomeBackups(drive);
+  assert.equal(summary.statusUnreadable, true);
+
+  // The next run copies every project and writes a new record.
+  const next = await backupHomeToDrive({ homeRoot, drive });
+  assert.equal(next.recordTurnedUnreadable, undefined);
+  assert.equal(next.recordReplaced, true);
+  assert.equal((await listDriveHomeBackups(drive))[0].statusUnreadable, undefined);
+});
+
 test("a cancel raised by the Drive adapter is a cancel, not an unreadable record", async () => {
   const { homeRoot } = await buildSampleHome();
   const drive = new InMemoryDriveAdapter();
