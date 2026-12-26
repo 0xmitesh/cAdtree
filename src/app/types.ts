@@ -18,7 +18,12 @@ export type Context = {
 /** Runs an operation through the shared operation lifecycle (see useOperation). */
 export type Perform = ReturnType<typeof useOperation>["perform"];
 /** Re-finds the open project before a write; throws when it is unavailable or was renamed. */
-export type AssertProjectWritable = (context: Context, readOnlyOperation?: boolean) => Promise<ManagedProject | null>;
+export type AssertProjectWritable = (
+  context: Context,
+  readOnlyOperation?: boolean,
+  /** The project as this operation last read it, when that is newer than the one on screen. */
+  open?: ManagedProject,
+) => Promise<ManagedProject | null>;
 
 export type BannerScope = "workspace" | "project";
 

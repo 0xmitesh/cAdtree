@@ -363,10 +363,11 @@ export function ChangesCaptureView({
               ? null
               : "Not checked yet"}
           {isChecking ? <span className="muted small" data-testid="auto-check"> · Checking files…</span> : null}
+          {/* With no folder connected there are no files to check, so a failure is in reading the project. */}
           {checkFailed && !isChecking ? (
             <span className="muted small" data-testid="check-failed">
-              {scan ? " · " : ""}Couldn't check files ·{" "}
-              <button className="text-button" disabled={busy || !workingFolderName} onClick={onScan}>
+              {scan ? " · " : ""}{workingFolderName ? "Couldn't check files" : "Couldn't read the project"} ·{" "}
+              <button className="text-button" disabled={busy} onClick={onScan}>
                 Retry
               </button>
             </span>
