@@ -3826,6 +3826,15 @@ input::placeholder {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+.drive-backup-list li + li {
+  margin-top: 6px;
+}
+/* The technical text belongs to the item above it, so no divider. */
+.drive-backup-list .technical-details {
+  border-top: 0;
+  margin-top: 2px;
+  padding-top: 0;
+}
 .drive-notice-blocks {
   display: grid;
   gap: 6px;
