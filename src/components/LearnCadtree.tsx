@@ -1,10 +1,6 @@
 import { useState } from "react";
 import { ArrowRight, File, Folder, FolderOpen, House } from "lucide-react";
-import { START_TUTORIAL, type TutorialDefinition } from "../tutorials/start-tutorial";
-import { SAVE_FIRST_REVISION_TUTORIAL } from "../tutorials/save-first-revision";
-import { BRING_EXISTING_WORK_TUTORIAL } from "../tutorials/bring-existing-work";
-import { EXPLORE_DESIGN_ALTERNATIVES_TUTORIAL } from "../tutorials/explore-design-alternatives";
-import { COMPARE_APPLY_RECOVER_TUTORIAL } from "../tutorials/compare-apply-recover";
+import { BRING_EXISTING_WORK, COMPARE_AND_RECOVER, EXPLORE_ALTERNATIVES, SAVE_FIRST_VERSION, START_WITH_CADTREE, type TutorialEntry } from "../tutorials/catalog";
 import { TutorialViewerModal } from "./TutorialViewerModal";
 
 type Preview = "home" | "revision" | "existing" | "alternatives" | "compare";
@@ -15,55 +11,55 @@ type TutorialCard = {
   preview: Preview;
   category: "primary" | "secondary";
 } & (
-  | { status: "available"; tutorial: TutorialDefinition }
+  | { status: "available"; tutorial: TutorialEntry }
   | { status: "coming-soon" }
 );
 
 const TUTORIAL_CARDS: TutorialCard[] = [
   {
     id: "start-with-cadtree",
-    title: START_TUTORIAL.title,
-    description: "Set up cAdtree home, create a workspace and create your first project.",
+    title: START_WITH_CADTREE.title,
+    description: START_WITH_CADTREE.description,
     preview: "home",
     category: "primary",
     status: "available",
-    tutorial: START_TUTORIAL,
+    tutorial: START_WITH_CADTREE,
   },
   {
     id: "first-revision",
-    title: SAVE_FIRST_REVISION_TUTORIAL.title,
-    description: "Find your files, save a version and keep reference files with it.",
+    title: SAVE_FIRST_VERSION.title,
+    description: SAVE_FIRST_VERSION.description,
     preview: "revision",
     category: "primary",
     status: "available",
-    tutorial: SAVE_FIRST_REVISION_TUTORIAL,
+    tutorial: SAVE_FIRST_VERSION,
   },
   {
     id: "existing-work",
-    title: BRING_EXISTING_WORK_TUTORIAL.title,
-    description: "Copy an existing workspace or project into cAdtree.",
+    title: BRING_EXISTING_WORK.title,
+    description: BRING_EXISTING_WORK.description,
     preview: "existing",
     category: "secondary",
     status: "available",
-    tutorial: BRING_EXISTING_WORK_TUTORIAL,
+    tutorial: BRING_EXISTING_WORK,
   },
   {
     id: "design-alternatives",
-    title: EXPLORE_DESIGN_ALTERNATIVES_TUTORIAL.title,
-    description: "Create a separate design direction from a saved version.",
+    title: EXPLORE_ALTERNATIVES.title,
+    description: EXPLORE_ALTERNATIVES.description,
     preview: "alternatives",
     category: "secondary",
     status: "available",
-    tutorial: EXPLORE_DESIGN_ALTERNATIVES_TUTORIAL,
+    tutorial: EXPLORE_ALTERNATIVES,
   },
   {
     id: "compare-recover",
-    title: COMPARE_APPLY_RECOVER_TUTORIAL.title,
-    description: "Compare versions, copy from a case and bring back earlier work.",
+    title: COMPARE_AND_RECOVER.title,
+    description: COMPARE_AND_RECOVER.description,
     preview: "compare",
     category: "secondary",
     status: "available",
-    tutorial: COMPARE_APPLY_RECOVER_TUTORIAL,
+    tutorial: COMPARE_AND_RECOVER,
   },
 ];
 
@@ -113,10 +109,10 @@ function TutorialPreview({ kind }: { kind: Preview }) {
 
 export function LearnCadtree({ busy, onStartTutorial, showHeading = true }: {
   busy: boolean;
-  onStartTutorial?: (tutorial: TutorialDefinition) => void;
+  onStartTutorial?: (tutorial: TutorialEntry) => void;
   showHeading?: boolean;
 }) {
-  const [activeTutorial, setActiveTutorial] = useState<TutorialDefinition | null>(null);
+  const [activeTutorial, setActiveTutorial] = useState<TutorialEntry | null>(null);
   return (
     <section className="welcome-learn" aria-labelledby={showHeading ? "learn-cadtree-title" : undefined} aria-label={showHeading ? undefined : "Learn cAdtree"}>
       <header className="learn-heading">
@@ -134,7 +130,7 @@ export function LearnCadtree({ busy, onStartTutorial, showHeading = true }: {
                 <div className="learn-card-action">
                   {card.status === "available" ? (
                     <>
-                      <span className="learn-card-meta">{card.tutorial.steps.length} steps</span>
+                      <span className="learn-card-meta">{card.tutorial.steps} steps</span>
                       <button type="button" className="text-button learn-start" disabled={busy}
                         aria-describedby={`learn-${card.id} learn-${card.id}-description`}
                         onClick={() => (onStartTutorial ?? setActiveTutorial)(card.tutorial)}>

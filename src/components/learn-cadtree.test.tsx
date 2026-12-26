@@ -8,7 +8,7 @@ import { nativeDirectory } from "../../tests/native-fs";
 
 afterEach(cleanup);
 
-test("homepage Learn cards replace the footer link and only the available tutorial opens", () => {
+test("homepage Learn cards replace the footer link and only the available tutorial opens", async () => {
   let start = 0, open = 0, returns = 0;
   const ui = render(<HomeWelcome remembered={null} busy={false}
     onStart={() => start++} onOpen={() => open++} onReturn={() => returns++} />);
@@ -20,7 +20,7 @@ test("homepage Learn cards replace the footer link and only the available tutori
   ]);
   assert.equal(within(learn).queryAllByText("Coming soon").length, 0);
   assert.equal(within(learn).getAllByRole("button").length, 5);
-  assert.ok(within(cards[0]).getByText("6 steps"));
+  assert.ok(within(cards[0]).getByText("5 steps"));
   assert.equal(ui.queryByText("Tutorial: Start with cAdtree"), null);
   const benefits = ui.getByRole("region", { name: "Make space for better work" });
   assert.ok(learn.compareDocumentPosition(benefits) & window.Node.DOCUMENT_POSITION_FOLLOWING);
@@ -32,12 +32,12 @@ test("homepage Learn cards replace the footer link and only the available tutori
     ["V1", "V3"],
     "the compare card preview says version, never revision",
   );
-  assert.ok(within(cards[4]).getByText("7 steps"));
+  assert.ok(within(cards[4]).getByText("6 steps"));
   assert.ok(within(cards[4]).getByRole("button", { name: "Start tutorial" }));
   fireEvent.click(within(cards[0]).getByRole("button", { name: "Start tutorial" }));
   const dialog = within(ui.getByRole("dialog", { name: "Start with cAdtree" }));
-  assert.ok(dialog.getByText("Step 1 of 6"));
-  assert.ok(dialog.getByRole("heading", { name: "Create or open your cAdtree home" }));
+  assert.ok(await dialog.findByText("Step 1 of 5"));
+  assert.ok(dialog.getByRole("heading", { name: "Choose your home folder" }));
   fireEvent.click(dialog.getByRole("button", { name: "Close" }));
   assert.equal(ui.queryByRole("dialog"), null);
   assert.deepEqual([start, open, returns], [0, 0, 0], "tutorial does not invoke folder workflows");
