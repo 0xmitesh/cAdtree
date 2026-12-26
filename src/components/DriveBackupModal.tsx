@@ -310,11 +310,13 @@ export function DriveBackupModal({
               <div className="operation" role="status">
                 <div>
                   <strong>{progress.message}</strong>
-                  <p>
-                    {progress.processedFiles} / {plural(progress.totalFiles, "file")} ·{" "}
-                    {formatBytes(progress.processedBytes)} /{" "}
-                    {formatBytes(progress.totalBytes)}
-                  </p>
+                  {progress.totalFiles > 0 && (
+                    <p>
+                      {progress.processedFiles} / {plural(progress.totalFiles, "file")} ·{" "}
+                      {formatBytes(progress.processedBytes)} /{" "}
+                      {formatBytes(progress.totalBytes)}
+                    </p>
+                  )}
                   <p className="small muted">
                     Keep this page open while transferring. Reloading the page restarts the file in progress.
                   </p>

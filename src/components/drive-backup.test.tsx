@@ -917,3 +917,10 @@ test("when a damaged and an unsaved project leave nothing to back up, the screen
   assert.equal(backUp().disabled, true);
   assert.equal((await drive.listChildren("root")).length, 0);
 });
+
+test("the progress box shows no file counts before there are any files", () => {
+  const counts = { processedFiles: 0, totalFiles: 0, processedBytes: 0, totalBytes: 0 };
+  const ui = render(modal({ busy: true, progress: { phase: "scanning", message: "Checking...", ...counts } }));
+  assert.match(ui.container.textContent!, /Checking\.\.\./);
+  assert.doesNotMatch(ui.container.textContent!, /0 \/ 0/);
+});
