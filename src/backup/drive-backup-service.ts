@@ -15,9 +15,12 @@
  *   finished only after the home and workspace records are up, so a stopped run says so.
  *   Before adding to a project Drive already holds complete, the record also lists what that copy
  *   is made of, so a restore uses it until the project has been uploaded in full.
- *   An earlier copy of a left-out project stays on Drive untouched. Refuses only when unsaved
- *   changes leave no project at all to back up.
- * - Leaves out the copies kept by a finished Bring back or Copy files that only repeat saved bytes.
+ *   An earlier copy of a left-out project stays on Drive untouched. Refuses when unsaved
+ *   changes leave no project at all to back up. When damage does, it asks first: nothing on
+ *   Drive changes until the user confirms a run that backs up no project.
+ *   A record that cannot be read is kept until a run has copied every project folder Drive holds.
+ * - Leaves out the copies kept by a finished Bring back, Copy files, Discard or Get this version
+ *   that only repeat saved bytes.
  * - Never overwrites a revision record or immutable vault file whose checksum differs on Drive.
  * - Restores only into a new empty local folder, respects path-budget limits, downloads into staging,
  *   verifies every object with `verifyStoredObject`, and validates each project with `openExistingVault`.
@@ -219,6 +222,37 @@ export class UnsavedChangesBackupError extends Error {
   }
 }
 
+/** Something that keeps one project out of a run that would back up no project at all. */
+export interface UnavailableProject {
+  kind: "workspace" | "project";
+  name: string;
+  workspaceName?: string;
+  reason: string;
+  /** What reading the saved files said, for support. */
+  detail?: string;
+}
+
+/**
+ * Damage leaves no project to back up. Thrown before anything on Drive changes, so the user can
+ * decide whether to upload the home's and workspaces' own records anyway.
+ */
+export class NoProjectToBackUpError extends Error {
+  constructor(
+    readonly projects: UnavailableProject[],
+    readonly workspaceNames: string[],
+  ) {
+    super("No project in this home can be backed up. Nothing was changed on Google Drive.");
+    this.name = "NoProjectToBackUpError";
+  }
+}
+
+/** Saved file contents of a project are missing or changed, so it cannot be backed up. */
+class DamagedProjectError extends Error {
+  constructor(projectName: string, readonly detail: string) {
+    super(`Cannot back up project "${projectName}": ${detail}`);
+  }
+}
+
 /**
  * The record on Drive cannot be read and this run would not copy every project folder Drive
  * holds again. It may be the only thing saying one of them is half updated, so it is kept.
@@ -352,7 +386,7 @@ export function projectsReadyToBackUp(plan: HomeBackupPlan): HomeBackupPlan["pro
 }
 
 /** How a left-out item is named on screen. */
-function leftOutLabel(entry: Pick<LeftOutEntry, "kind" | "name" | "workspaceName">): string {
+export function leftOutLabel(entry: Pick<LeftOutEntry, "kind" | "name" | "workspaceName">): string {
   if (entry.kind === "workspace") return `Workspace ${entry.name}`;
   return entry.workspaceName ? `${entry.workspaceName} / ${entry.name}` : entry.name;
 }
@@ -811,6 +845,8 @@ async function collectSingleProjectUploadFiles(
   containerPath: string,
   project: ManagedProject,
   signal?: AbortSignal,
+  /** Saved objects of this project already verified in this run. */
+  verified = new Set<string>(),
 ): Promise<CollectedProjectData> {
   const files: PlannedUploadFile[] = [];
   const emptyDirs: string[] = [];
@@ -848,11 +884,15 @@ async function collectSingleProjectUploadFiles(
   const referencedObjects = collectReferencedObjects(project.vaultState);
   for (const [sha256, expectedSize] of referencedObjects) {
     throwIfAborted(signal);
-    const verification = await verifyStoredObject(vaultDir, sha256, expectedSize, signal);
-    if (!verification.valid) {
-      throw new Error(
-        `Cannot back up project "${project.record.name}": ${verification.reason ?? `corrupt object ${sha256}`}`,
-      );
+    if (!verified.has(`${sha256}:${expectedSize}`)) {
+      const verification = await verifyStoredObject(vaultDir, sha256, expectedSize, signal);
+      if (!verification.valid) {
+        throw new DamagedProjectError(
+          project.record.name,
+          verification.reason ?? `corrupt object ${sha256}`,
+        );
+      }
+      verified.add(`${sha256}:${expectedSize}`);
     }
     const objSegments = getObjectPathSegments(sha256);
     files.push({
@@ -907,6 +947,52 @@ async function collectSingleProjectUploadFiles(
   }
 
   return { files, emptyDirs };
+}
+
+/**
+ * The ready projects whose saved files are damaged, when that is every one of them; null when
+ * one of them can be backed up. Reads only, and the smallest project first, so a healthy home
+ * costs little here. What a healthy project had verified is kept for the run.
+ */
+async function findAllDamaged(
+  plan: HomeBackupPlan,
+  projects: HomeBackupPlan["projectsToBackup"],
+  verified: Map<string, Set<string>>,
+  signal?: AbortSignal,
+): Promise<(LeftOutPlan & { detail: string })[] | null> {
+  const savedBytes = (p: HomeBackupPlan["projectsToBackup"][number]) =>
+    [...collectReferencedObjects(p.project.vaultState).values()].reduce((sum, n) => sum + n, 0);
+  const damaged: (LeftOutPlan & { detail: string })[] = [];
+  for (const proj of [...projects].sort((a, b) => savedBytes(a) - savedBytes(b))) {
+    const wsRoot = plan.home.workspaces.find((w) => w.directory === proj.workspaceDirectory)!
+      .workspace!.root;
+    const path = `${proj.workspaceDirectory}/${proj.containerPath}`;
+    const seen = new Set<string>();
+    try {
+      await collectSingleProjectUploadFiles(
+        wsRoot,
+        proj.workspaceDirectory,
+        proj.containerPath,
+        proj.project,
+        signal,
+        seen,
+      );
+    } catch (error) {
+      if (!(error instanceof DamagedProjectError)) throw error;
+      damaged.push({
+        kind: "project",
+        name: proj.project.record.name,
+        workspaceName: proj.workspaceName,
+        path,
+        reason: "Some of its saved files are missing or damaged.",
+        detail: error.detail,
+      });
+      continue;
+    }
+    verified.set(path, seen);
+    return null;
+  }
+  return damaged;
 }
 
 const LIST_TREE_CONCURRENCY = 4;
@@ -1138,14 +1224,41 @@ export async function backupHomeToDrive(params: {
   resumableThresholdBytes?: number;
   onProgress?: (progress: BackupProgress) => void;
   signal?: AbortSignal;
+  /** The user confirmed a run that backs up no project because all of them are damaged. */
+  withoutProjects?: boolean;
 }): Promise<HomeBackupResult> {
   const { homeRoot, drive, signal, onProgress } = params;
   throwIfAborted(signal);
 
   const plan = params.plan ?? (await inspectHomeForBackup(homeRoot, { signal, onProgress }));
-  const readyProjects = projectsReadyToBackUp(plan);
+  let readyProjects = projectsReadyToBackUp(plan);
   if (plan.unsavedProjects.length > 0 && readyProjects.length === 0) {
     throw new UnsavedChangesBackupError(plan.unsavedProjects);
+  }
+
+  // Whether there is any project to back up is settled before anything on Drive changes.
+  const verified = new Map<string, Set<string>>();
+  let damaged: (LeftOutPlan & { detail: string })[] = [];
+  if (plan.unsavedProjects.length === 0) {
+    const none = await findAllDamaged(plan, readyProjects, verified, signal);
+    if (none && none.length + plan.skippedEntries.length > 0) {
+      if (!params.withoutProjects) {
+        throw new NoProjectToBackUpError(
+          [...plan.skippedEntries, ...none].map(
+            ({ kind, name, workspaceName, reason, ...rest }) => ({
+              kind,
+              name,
+              workspaceName,
+              reason,
+              ...("detail" in rest ? { detail: rest.detail as string } : {}),
+            }),
+          ),
+          plan.workspacesToBackup.map((w) => w.entry.name),
+        );
+      }
+      damaged = none;
+      readyProjects = [];
+    }
   }
 
   onProgress?.({
@@ -1289,6 +1402,7 @@ export async function backupHomeToDrive(params: {
   });
   const leftOut = [
     ...unsavedLeftOut(plan.unsavedProjects),
+    ...damaged.map(({ detail: _, ...entry }): LeftOutPlan => entry),
     ...plan.skippedEntries.map(
       ({ kind, name, workspaceName, reason, path, registration, key }): LeftOutPlan => ({
         kind,
@@ -1449,6 +1563,7 @@ export async function backupHomeToDrive(params: {
           proj.containerPath,
           freshProject,
           signal,
+          verified.get(path),
         );
         checkProjectDriveDivergence(
           freshProject.record.name,

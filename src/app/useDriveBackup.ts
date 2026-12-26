@@ -10,6 +10,7 @@ import {
   type HomeBackupPlan,
   type HomeBackupResult,
   type HomeRestoreResult,
+  NoProjectToBackUpError,
   backupHomeToDrive,
   inspectHomeForBackup,
   leftOutSentence,
@@ -86,6 +87,8 @@ export function useDriveBackup({
   const [tokenExpired, setTokenExpired] = useState(false);
   const [plan, setPlan] = useState<HomeBackupPlan | null>(null);
   const [backupResult, setBackupResult] = useState<HomeBackupResult | null>(null);
+  // Damage leaves no project to back up: waits for the user to confirm or cancel.
+  const [noProjects, setNoProjects] = useState<NoProjectToBackUpError | null>(null);
   const [backups, setBackups] = useState<DriveBackupSummary[] | null>(null);
   const [selectedBackupId, setSelectedBackupId] = useState<string | null>(null);
   const [restoreFolder, setRestoreFolder] = useState<RealFileSystemAdapter | null>(null);
@@ -152,6 +155,7 @@ export function useDriveBackup({
     setTokenExpired(false);
     setPlan(null);
     setBackupResult(null);
+    setNoProjects(null);
     setBackups(null);
     setSelectedBackupId(null);
     setRestoreFolder(null);
@@ -175,6 +179,7 @@ export function useDriveBackup({
     setProgress(null);
     setPlan(null);
     setBackupResult(null);
+    setNoProjects(null);
     setError(null);
   }, [home, driveClient]);
 
@@ -217,6 +222,7 @@ export function useDriveBackup({
     setError(null);
     // A re-check describes the home as it is now, not the last run.
     setBackupResult(null);
+    setNoProjects(null);
     try {
       const next = await inspectHomeForBackup(home.root, {
         signal: controller.signal,
@@ -268,6 +274,7 @@ export function useDriveBackup({
     setError(null);
     setTokenExpired(false);
     setBackupResult(null);
+    setNoProjects(null);
     setRestoreResult(null);
     setActiveTab(tab);
     setModalOpen(true);
@@ -288,6 +295,7 @@ export function useDriveBackup({
     setActiveTab(tab);
     setError(null);
     setBackupResult(null);
+    setNoProjects(null);
     setRestoreResult(null);
     if (!driveAuth.getState().connected) return;
     if (tab === "backup" && home) void refreshPlan();
@@ -332,10 +340,11 @@ export function useDriveBackup({
     setError(null);
     setBackups(null);
     setBackupResult(null);
+    setNoProjects(null);
     setRestoreResult(null);
   };
 
-  const startBackup = async () => {
+  const startBackup = async ({ withoutProjects = false } = {}) => {
     if (!home || busy || connecting) return;
     if (!driveAuth.getState().connected) {
       setTokenExpired(true);
@@ -347,6 +356,7 @@ export function useDriveBackup({
     setBusy(true);
     setError(null);
     setBackupResult(null);
+    setNoProjects(null);
     try {
       const freshPlan = await inspectHomeForBackup(home.root, {
         signal: controller.signal,
@@ -363,6 +373,7 @@ export function useDriveBackup({
           plan: freshPlan,
           signal: controller.signal,
           onProgress: reportProgress,
+          withoutProjects,
         }),
       );
       if (mountedRef.current && prevHomeIdRef.current === targetHomeId) {
@@ -370,7 +381,11 @@ export function useDriveBackup({
       }
     } catch (err) {
       if (prevHomeIdRef.current === targetHomeId) {
-        applyError(err);
+        if (err instanceof NoProjectToBackUpError) {
+          if (mountedRef.current) setNoProjects(err);
+        } else {
+          applyError(err);
+        }
       }
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
@@ -381,6 +396,8 @@ export function useDriveBackup({
       }
     }
   };
+
+  const cancelWithoutProjects = () => setNoProjects(null);
 
   const pickRestoreFolder = async () => {
     if (busy || connecting) return;
@@ -556,6 +573,8 @@ export function useDriveBackup({
     tokenExpired,
     plan,
     backupResult,
+    noProjects,
+    cancelWithoutProjects,
     backups,
     selectedBackupId,
     setSelectedBackupId,

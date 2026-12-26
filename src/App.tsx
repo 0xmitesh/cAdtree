@@ -1660,6 +1660,11 @@ export default function App({
               tokenExpired={driveBackup.tokenExpired}
               plan={driveBackup.plan}
               backupResult={driveBackup.backupResult}
+              noProjects={driveBackup.noProjects}
+              onBackUpWithoutProjects={() => {
+                void driveBackup.startBackup({ withoutProjects: true });
+              }}
+              onCancelWithoutProjects={driveBackup.cancelWithoutProjects}
               backups={driveBackup.backups}
               selectedBackupId={driveBackup.selectedBackupId}
               onSelectBackup={driveBackup.setSelectedBackupId}

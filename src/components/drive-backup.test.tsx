@@ -434,6 +434,9 @@ test("M8 + M5: switching homes aborts in-flight backup and clears result; progre
         tokenExpired={hook.tokenExpired}
         plan={hook.plan}
         backupResult={hook.backupResult}
+        noProjects={hook.noProjects}
+        onBackUpWithoutProjects={() => void hook.startBackup({ withoutProjects: true })}
+        onCancelWithoutProjects={hook.cancelWithoutProjects}
         backups={hook.backups}
         selectedBackupId={hook.selectedBackupId}
         onSelectBackup={hook.setSelectedBackupId}
@@ -591,6 +594,9 @@ const modal = (props: Partial<Parameters<typeof DriveBackupModal>[0]>) => {
       tokenExpired={false}
       plan={null}
       backupResult={null}
+      noProjects={null}
+      onBackUpWithoutProjects={nothing}
+      onCancelWithoutProjects={nothing}
       backups={[{ folderId: "f", homeName: "Cadtree", createdAt: "2026-12-22T10:00:00.000Z" } as never]}
       selectedBackupId="f"
       onSelectBackup={nothing}
@@ -789,4 +795,62 @@ test("the restore list says when the last backup did not finish", () => {
   ui.rerender(modal({ ...restore, backups: [{ ...backup, unfinished: undefined, statusUnreadable: true }] as never }));
   assert.match(ui.container.textContent!, /may be partial/);
   assert.match(ui.container.textContent!, /could not read the record of what the last backup left out, so this backup may be partial\./);
+});
+
+test("when every project is damaged, Back up now asks first: Cancel changes nothing, confirming says no project was backed up", async () => {
+  const { homeRoot, proj } = await createSampleHomeOnDisk();
+  const objects = await proj.vaultDir.getDirectory(["objects"]);
+  for (const prefix of await objects.listEntries()) {
+    const dir = await objects.getDirectory([prefix.name]);
+    for (const object of await dir.listEntries()) await dir.writeFileText([object.name], "damaged");
+  }
+  Object.assign(window, { showDirectoryPicker: async () => nativeDirectory(homeRoot) });
+  const auth = createTestAuthController({ ready: true, user: DEFAULT_TEST_USER });
+  const driveAuth = createTestDriveAuth(true);
+  const drive = new InMemoryDriveAdapter();
+
+  const ui = render(<App auth={auth.adapter} driveAuth={driveAuth.adapter} driveAdapter={drive} />);
+  fireEvent.click(ui.getByRole("button", { name: "Open my cAdtree home" }));
+  fireEvent.click(ui.getByRole("button", { name: "Choose folder" }));
+  await completeHomeAddress(ui, "D:\\Studio Home");
+  await waitFor(() => assert.equal(appBusy(ui), false));
+  const backupBtn = await waitFor(() => ui.getByRole("button", { name: "Google Drive backup" }) as HTMLButtonElement);
+  await waitFor(() => assert.equal(backupBtn.disabled, false));
+  await act(async () => {
+    fireEvent.click(backupBtn);
+  });
+  const modal = ui.getByRole("dialog", { name: "Google Drive backup" });
+  const button = (name: string) => within(modal).queryByRole("button", { name }) as HTMLButtonElement | null;
+  const press = async (name: string) => {
+    await waitFor(() => assert.equal(button(name)?.disabled, false));
+    await act(async () => {
+      fireEvent.click(button(name)!);
+    });
+  };
+
+  await press("Back up now");
+  await waitFor(() => assert.match(modal.textContent!, /No project will be backed up/));
+  assert.match(modal.textContent!, /Client X \/ Valve: Some of its saved files are missing or damaged\./);
+  assert.match(modal.textContent!, /records of the workspace Client X/);
+  assert.match(modal.textContent!, /This is not a usable backup of your projects\./);
+  assert.match(modal.textContent!, /copies already on Google Drive stay as they are/);
+  assert.doesNotMatch(modal.textContent!, /ready project/);
+  assert.equal(button("Back up now"), null);
+  assert.equal((await drive.listChildren("root")).length, 0);
+
+  await press("Cancel");
+  assert.doesNotMatch(modal.textContent!, /No project will be backed up/);
+  assert.equal((await drive.listChildren("root")).length, 0);
+
+  await press("Back up now");
+  await press("Back up without projects");
+  await waitFor(() => assert.match(modal.textContent!, /No project was backed up\. 1 left out\./));
+  assert.match(modal.textContent!, /This is not a usable backup of your projects\./);
+  assert.doesNotMatch(modal.textContent!, /Backup complete|ready project/);
+
+  await act(async () => {
+    fireEvent.click(within(modal).getByRole("tab", { name: "Restore home" }));
+  });
+  await waitFor(() => assert.match(modal.textContent!, /0 projects · no project in it, 1 left out/));
+  assert.match(modal.textContent!, /This backup has no projects\./);
 });

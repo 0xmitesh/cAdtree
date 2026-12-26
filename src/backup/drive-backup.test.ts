@@ -39,6 +39,7 @@ import {
   CADTREE_BACKUPS_FOLDER_NAME,
   UnsavedChangesBackupError,
   backupHomeToDrive,
+  NoProjectToBackUpError,
   driveHomeFolderName,
   inspectHomeForBackup,
   listDriveHomeBackups,
@@ -1458,12 +1459,14 @@ test("an earlier backup of a workspace is claimed only when a restore would acce
   const meta = await ws.workspace.root.readFileBytes([".cadtree-workspace.json"]);
   await ws.workspace.root.removeEntry([".cadtree-workspace.json"]);
 
-  const partial = await backupHomeToDrive({ homeRoot, drive });
+  // With its only workspace unreadable, no project can be backed up: the run asks first.
+  await assert.rejects(backupHomeToDrive({ homeRoot, drive }), NoProjectToBackUpError);
+  const partial = await backupHomeToDrive({ homeRoot, drive, withoutProjects: true });
   assert.deepEqual(partial.leftOut.map((e) => [e.kind, e.hasEarlierCopy]), [["workspace", false]]);
   const [none] = await listDriveHomeBackups(drive);
   assert.equal((await restoreNew(drive, none)).workspacesRestored, 0);
 
-  const later = await backupHomeToDrive({ homeRoot, drive: complete });
+  const later = await backupHomeToDrive({ homeRoot, drive: complete, withoutProjects: true });
   assert.deepEqual(later.leftOut.map((e) => [e.kind, e.hasEarlierCopy]), [["workspace", true]]);
   const [kept] = await listDriveHomeBackups(complete);
   assert.equal(kept.workspaceCount, 1);
@@ -1759,4 +1762,80 @@ test("a cancel raised by the Drive adapter is a cancel, not an unreadable record
   };
   await assert.rejects(listDriveHomeBackups(drive), { name: "AbortError" });
   await assert.rejects(backupHomeToDrive({ homeRoot, drive }), { name: "AbortError" });
+});
+
+type SampleVault = Awaited<ReturnType<typeof buildSampleHome>>["proj"]["vaultDir"];
+
+/** Changes every saved file's bytes, which only reading them back can find. */
+async function damageSavedFiles(vaultDir: SampleVault) {
+  const objects = await vaultDir.getDirectory(["objects"], { create: false });
+  for (const folder of await objects.listEntries()) {
+    const inside = await objects.getDirectory([folder.name], { create: false });
+    for (const file of await inside.listEntries()) await inside.writeFileText([file.name], "damaged");
+  }
+}
+
+test("a home whose projects are all damaged is backed up only after the user confirms", async () => {
+  const { homeRoot, ws, proj } = await buildSampleHome();
+  const { other } = await addSecondProject(ws);
+  const drive = new InMemoryDriveAdapter();
+  await backupHomeToDrive({ homeRoot, drive });
+  for (const name of ["Gripper", "Bracket"]) {
+    const records = await ws.workspace.root.getDirectory(["projects", name, ".cadtree"], { create: false });
+    await records.writeFileText(["project.json"], "not json");
+  }
+  const before = driveState(drive);
+
+  await assert.rejects(backupHomeToDrive({ homeRoot, drive }), (error: unknown) => {
+    assert.ok(error instanceof NoProjectToBackUpError);
+    assert.deepEqual(error.projects.map((e) => e.name).sort(), ["Bracket", "Gripper"]);
+    assert.deepEqual(error.workspaceNames, ["Client ABC"]);
+    return true;
+  });
+  assert.equal(driveState(drive), before);
+
+  const result = await backupHomeToDrive({ homeRoot, drive, withoutProjects: true });
+  assert.equal(result.projectsBackedUp, 0);
+  assert.deepEqual(result.leftOut.map((e) => [e.name, e.hasEarlierCopy]).sort(), [["Bracket", true], ["Gripper", true]]);
+  const [summary] = await listDriveHomeBackups(drive);
+  assert.equal(summary.leftOut.length, 2);
+  assert.equal(summary.unfinished, undefined);
+  // The good copies from before are still what a restore brings back.
+  assert.equal((await restoreNew(drive, summary)).projectsRestored, 2);
+  assert.ok(proj && other);
+});
+
+test("damaged saved files in every project are found before anything changes on Drive", async () => {
+  const { homeRoot, ws, proj } = await buildSampleHome();
+  const { other } = await addSecondProject(ws);
+  await damageSavedFiles(proj.vaultDir);
+  await damageSavedFiles(other.vaultDir);
+  const drive = new InMemoryDriveAdapter();
+  const empty = driveState(drive);
+
+  await assert.rejects(backupHomeToDrive({ homeRoot, drive }), {
+    name: "NoProjectToBackUpError",
+    message: /No project in this home can be backed up\. Nothing was changed on Google Drive\./,
+  });
+  assert.equal(driveState(drive), empty);
+
+  const result = await backupHomeToDrive({ homeRoot, drive, withoutProjects: true });
+  assert.equal(result.projectsBackedUp, 0);
+  assert.deepEqual(result.leftOut.map((e) => [e.name, e.hasEarlierCopy]).sort(), [["Bracket", false], ["Gripper", false]]);
+  assert.match(result.leftOut[0].reason, /saved files are missing or damaged/);
+  const [summary] = await listDriveHomeBackups(drive);
+  assert.equal(summary.projectCount, 0);
+  assert.equal(summary.leftOut.length, 2);
+});
+
+test("one damaged project among healthy ones still stops the run, confirmed or not", async () => {
+  const { homeRoot, ws, proj } = await buildSampleHome();
+  await addSecondProject(ws);
+  await damageSavedFiles(proj.vaultDir);
+  for (const withoutProjects of [false, true]) {
+    await assert.rejects(
+      backupHomeToDrive({ homeRoot, drive: new InMemoryDriveAdapter(), withoutProjects }),
+      /Cannot back up project "Gripper"/,
+    );
+  }
 });
