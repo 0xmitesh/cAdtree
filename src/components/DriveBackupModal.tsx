@@ -1,11 +1,16 @@
 import { useId } from "react";
 import { Cloud, FolderOpen, RefreshCw } from "lucide-react";
 import type { DriveBackupTab } from "../app/useDriveBackup";
-import type {
-  BackupProgress,
-  DriveBackupSummary,
-  HomeBackupPlan,
-  HomeBackupResult,
+import {
+  type BackupProgress,
+  type DriveBackupSummary,
+  type HomeBackupPlan,
+  type HomeBackupResult,
+  type LeftOutEntry,
+  type NoProjectToBackUpError,
+  leftOutLabel,
+  leftOutSentence,
+  projectsReadyToBackUp,
 } from "../backup/drive-backup-service";
 import type { DriveAuthState } from "../backup/google-drive-auth";
 import type { RealFileSystemAdapter } from "../engine/fs-adapter";
@@ -28,6 +33,9 @@ export interface DriveBackupModalProps {
   tokenExpired: boolean;
   plan: HomeBackupPlan | null;
   backupResult: HomeBackupResult | null;
+  noProjects: NoProjectToBackUpError | null;
+  onBackUpWithoutProjects: () => void;
+  onCancelWithoutProjects: () => void;
   backups: DriveBackupSummary[] | null;
   selectedBackupId: string | null;
   onSelectBackup: (folderId: string) => void;
@@ -46,6 +54,107 @@ export interface DriveBackupModalProps {
   onClose: () => void;
 }
 
+function backupListNote(b: DriveBackupSummary): string {
+  const notes: string[] = [];
+  if (b.unfinished) notes.push("last backup did not finish");
+  if (b.nothingToRestore) notes.push("nothing to restore yet");
+  else if (b.leftOut?.length) {
+    const kind = b.projectCount === 0 ? "no project in it" : "partial backup";
+    notes.push(`${kind}, ${b.leftOut.length} left out`);
+  }
+  else if (b.statusUnreadable) notes.push("may be partial");
+  return notes.map((note) => ` · ${note}`).join("");
+}
+
+function SelectedBackupNotice({ backup }: { backup: DriveBackupSummary }) {
+  const leftOut = backup.leftOut ?? [];
+  if (backup.nothingToRestore) {
+    return (
+      <Notice type="info">
+        {backup.unfinished ? (
+          <>
+            The last backup did not finish, and nothing can be restored from it yet.
+            Run Back up again on the computer that has the home.
+          </>
+        ) : (
+          <>
+            Nothing can be restored from this backup, because no workspace is in it.
+            The last backup left these out:
+            <LeftOutList entries={leftOut} />
+          </>
+        )}
+      </Notice>
+    );
+  }
+  if (!backup.unfinished && leftOut.length === 0 && !backup.statusUnreadable) return null;
+  return (
+    <Notice type="info">
+      <div className="drive-notice-blocks">
+        {backup.unfinished ? (
+          <div>The last backup did not finish. Projects or versions may be missing.</div>
+        ) : null}
+        {leftOut.length > 0 ? (
+          <div>
+            <strong>
+              {backup.projectCount === 0 ? "This backup has no projects." : "This backup is partial."}
+            </strong>{" "}
+            The last backup left these out:
+            <LeftOutList entries={leftOut} />
+          </div>
+        ) : null}
+        {backup.statusUnreadable ? (
+          <div>
+            cAdtree could not read the record of what the last backup left out, so
+            this backup may be partial.
+          </div>
+        ) : null}
+      </div>
+    </Notice>
+  );
+}
+
+function NoProjectsConfirmation({ found }: { found: NoProjectToBackUpError }) {
+  const names = found.workspaceNames;
+  return (
+    <Notice type="error">
+      <strong>No project will be backed up</strong>
+      <p>cAdtree cannot back up any project in this home:</p>
+      <ul className="drive-backup-list">
+        {found.projects.map((item, idx) => (
+          <li key={`${item.kind}-${item.name}-${idx}`}>
+            {leftOutLabel(item)}: {item.reason}
+            {item.detail ? (
+              <details className="disclosure technical-details">
+                <summary>Technical details</summary>
+                <p className="file-path">{item.detail}</p>
+              </details>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      <p>
+        If you continue, cAdtree uploads only the home&apos;s own record and guide
+        files{names.length ? `, the records of the ${names.length === 1 ? "workspace" : "workspaces"} ${names.join(", ")}` : ""},
+        and a list of what was left out.
+      </p>
+      <p>
+        This is not a usable backup of your projects. Project copies already on
+        Google Drive stay as they are.
+      </p>
+    </Notice>
+  );
+}
+
+function LeftOutList({ entries }: { entries: LeftOutEntry[] }) {
+  return (
+    <ul className="drive-backup-list">
+      {entries.map((entry, idx) => (
+        <li key={`${entry.path ?? entry.name}-${idx}`}>{leftOutSentence(entry)}</li>
+      ))}
+    </ul>
+  );
+}
+
 export function DriveBackupModal({
   home,
   driveAuthState,
@@ -57,6 +166,9 @@ export function DriveBackupModal({
   tokenExpired,
   plan,
   backupResult,
+  noProjects,
+  onBackUpWithoutProjects,
+  onCancelWithoutProjects,
   backups,
   selectedBackupId,
   onSelectBackup,
@@ -77,6 +189,20 @@ export function DriveBackupModal({
   const addressInputId = useId();
   const addressHelpId = useId();
   const isConnected = driveAuthState.connected && !tokenExpired;
+  const unsavedCount = new Set(plan?.unsavedProjects.map((u) => u.path)).size;
+  // Unsaved changes block the backup only when they leave no project to back up.
+  const blocked =
+    !!plan?.unsavedProjects.length &&
+    (!!plan.nothingElseToBackUp || projectsReadyToBackUp(plan).length === 0);
+  const partial = !!backupResult?.leftOut.length;
+  const noProjectBackedUp = partial && backupResult.projectsBackedUp === 0;
+  // Another run stopped part way, so Drive does not count as a whole backup.
+  const recordLost = !!backupResult?.recordTurnedUnreadable;
+  const unfinished = !!backupResult?.otherRunUnfinished || recordLost;
+  const selectedBackup = backups?.find((b) => b.folderId === selectedBackupId);
+  // With nothing to choose, still say why.
+  const noticeBackup =
+    selectedBackup ?? (backups?.every((b) => b.nothingToRestore) ? backups[0] : undefined);
   const nameCheck = useFolderNameCheck(
     restoreFolder?.name ?? "",
     restoreAddress,
@@ -184,11 +310,13 @@ export function DriveBackupModal({
               <div className="operation" role="status">
                 <div>
                   <strong>{progress.message}</strong>
-                  <p>
-                    {progress.processedFiles} / {plural(progress.totalFiles, "file")} ·{" "}
-                    {formatBytes(progress.processedBytes)} /{" "}
-                    {formatBytes(progress.totalBytes)}
-                  </p>
+                  {progress.totalFiles > 0 && (
+                    <p>
+                      {progress.processedFiles} / {plural(progress.totalFiles, "file")} ·{" "}
+                      {formatBytes(progress.processedBytes)} /{" "}
+                      {formatBytes(progress.totalBytes)}
+                    </p>
+                  )}
                   <p className="small muted">
                     Keep this page open while transferring. Reloading the page restarts the file in progress.
                   </p>
@@ -233,43 +361,46 @@ export function DriveBackupModal({
                           {plan?.driveFolderName ?? home.identity.name}
                         </code>
                       </p>
-                      {plan ? (
+                      {plan && !noProjects && !noProjectBackedUp ? (
                         <p className="small">
                           {plan.workspacesToBackup.length} workspace
                           {plan.workspacesToBackup.length === 1 ? "" : "s"} ·{" "}
-                          {plan.projectsToBackup.length} ready project
-                          {plan.projectsToBackup.length === 1 ? "" : "s"}
+                          {plural(projectsReadyToBackUp(plan).length, "ready project")}
                         </p>
                       ) : null}
                     </div>
 
-                    {plan?.skippedEntries.length ? (
+                    {!backupResult && !noProjects && plan?.skippedEntries.length ? (
                       <Notice type="info">
                         <strong>
-                          {plan.skippedEntries.length} item
-                          {plan.skippedEntries.length === 1 ? "" : "s"} skipped
-                          (not ready):
+                          Not ready, so left out of the backup:
                         </strong>
                         <ul className="drive-backup-list">
                           {plan.skippedEntries.map((item, idx) => (
                             <li key={`${item.kind}-${item.name}-${idx}`}>
                               {item.workspaceName
                                 ? `${item.workspaceName} / ${item.name}`
-                                : item.name}{" "}
-                              ({item.status})
+                                : item.name}
+                              : {item.reason}
                             </li>
                           ))}
                         </ul>
                       </Notice>
                     ) : null}
 
-                    {plan?.unsavedProjects.length ? (
-                      <Notice type="error">
-                        <strong>Save a version first</strong>
+                    {!backupResult && !noProjects && plan?.unsavedProjects.length ? (
+                      <Notice type={blocked ? "error" : "info"}>
+                        <strong>
+                          {blocked
+                            ? "Save a version first"
+                            : `${plural(unsavedCount, "project")} will be left out`}
+                        </strong>
                         <p>
                           Backups include saved versions only; unsaved working
-                          files are not backed up. Save a version in these
-                          projects, then re-check:
+                          files are not backed up.{" "}
+                          {blocked
+                            ? "Save a version in these projects, then re-check:"
+                            : "To include these projects, save a version and re-check. Or back up the rest now:"}
                         </p>
                         <ul className="drive-backup-list">
                           {plan.unsavedProjects.map((u, idx) => (
@@ -289,50 +420,102 @@ export function DriveBackupModal({
                     ) : null}
 
                     {backupResult ? (
-                      <Notice type="success">
+                      <Notice type={partial || unfinished ? "info" : "success"}>
                         <strong>
-                          {backupResult.uploadedFiles === 0
-                            ? "Google Drive backup is already up to date."
-                            : `Backup complete: ${backupResult.uploadedFiles} file${backupResult.uploadedFiles === 1 ? "" : "s"} uploaded (${formatBytes(backupResult.uploadedBytes)}).`}
+                          {noProjectBackedUp
+                            ? `No project was backed up. ${backupResult.leftOut.length} left out.`
+                            : partial
+                            ? `Partial backup: ${plural(backupResult.projectsBackedUp, "project")} backed up, ${backupResult.leftOut.length} left out.`
+                            : unfinished
+                              ? "This run finished, but the backup is not complete."
+                              : backupResult.uploadedFiles === 0
+                              ? "Google Drive backup is already up to date."
+                              : `Backup complete: ${backupResult.uploadedFiles} file${backupResult.uploadedFiles === 1 ? "" : "s"} uploaded (${formatBytes(backupResult.uploadedBytes)}).`}
                         </strong>{" "}
+                        {partial
+                          ? `${plural(backupResult.uploadedFiles, "file")} uploaded (${formatBytes(backupResult.uploadedBytes)}).`
+                          : ""}{" "}
                         {backupResult.skippedFiles > 0
                           ? `${backupResult.skippedFiles} unchanged file${backupResult.skippedFiles === 1 ? "" : "s"} already on Drive were skipped.`
                           : ""}
+                        {noProjectBackedUp ? (
+                          <p>This is not a usable backup of your projects.</p>
+                        ) : null}
+                        {recordLost ? (
+                          <p>
+                            The record of this backup on Google Drive changed while
+                            this one ran and cAdtree cannot read it, so the backup
+                            does not count as complete. Back up again.
+                          </p>
+                        ) : unfinished ? (
+                          <p>
+                            Another backup of this home stopped part way while this
+                            one ran, so Google Drive is still marked as not
+                            finished. Back up again.
+                          </p>
+                        ) : null}
+                        {backupResult.recordReplaced ? (
+                          <p>
+                            cAdtree could not read the record of the backup before
+                            this one. This run copied every project on Google Drive
+                            again and wrote a new record.
+                          </p>
+                        ) : null}
+                        {partial ? <LeftOutList entries={backupResult.leftOut} /> : null}
                       </Notice>
                     ) : null}
 
-                    <div className="modal-actions drive-backup-actions">
-                      <button
-                        type="button"
-                        className="text-button"
-                        disabled={busy}
-                        onClick={onDisconnectDrive}
-                      >
-                        Disconnect Google Drive
-                      </button>
-                      <button
-                        type="button"
-                        className="button secondary"
-                        disabled={busy}
-                        onClick={onRefreshPlan}
-                      >
-                        <RefreshCw size={15} aria-hidden="true" />
-                        Re-check files
-                      </button>
-                      <button
-                        type="button"
-                        className="button primary"
-                        disabled={
-                          busy ||
-                          !plan ||
-                          plan.unsavedProjects.length > 0
-                        }
-                        onClick={onStartBackup}
-                      >
-                        <Cloud size={16} aria-hidden="true" />
-                        {error ? "Retry backup" : "Back up now"}
-                      </button>
-                    </div>
+                    {noProjects ? (
+                      <>
+                        <NoProjectsConfirmation found={noProjects} />
+                        <div className="modal-actions drive-backup-actions">
+                          <button
+                            type="button"
+                            className="button secondary"
+                            onClick={onCancelWithoutProjects}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            className="button primary"
+                            onClick={onBackUpWithoutProjects}
+                          >
+                            <Cloud size={16} aria-hidden="true" />
+                            Back up without projects
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="modal-actions drive-backup-actions">
+                        <button
+                          type="button"
+                          className="text-button"
+                          disabled={busy}
+                          onClick={onDisconnectDrive}
+                        >
+                          Disconnect Google Drive
+                        </button>
+                        <button
+                          type="button"
+                          className="button secondary"
+                          disabled={busy}
+                          onClick={onRefreshPlan}
+                        >
+                          <RefreshCw size={15} aria-hidden="true" />
+                          Re-check files
+                        </button>
+                        <button
+                          type="button"
+                          className="button primary"
+                          disabled={busy || !plan || blocked}
+                          onClick={onStartBackup}
+                        >
+                          <Cloud size={16} aria-hidden="true" />
+                          {error ? "Retry backup" : "Back up now"}
+                        </button>
+                      </div>
+                    )}
                   </>
                 )}
               </div>
@@ -351,9 +534,12 @@ export function DriveBackupModal({
                 </div>
 
                 {backups === null ? (
-                  <p className="muted" role="status">
-                    Looking for backups in cAdtree Backups…
-                  </p>
+                  // The error above already says why there is no list.
+                  error ? null : (
+                    <p className="muted" role="status">
+                      Looking for backups in cAdtree Backups…
+                    </p>
+                  )
                 ) : backups.length === 0 ? (
                   <p className="muted">
                     No cAdtree home backups found in{" "}
@@ -376,7 +562,7 @@ export function DriveBackupModal({
                               type="radio"
                               name="drive-backup-home"
                               checked={selected}
-                              disabled={busy}
+                              disabled={busy || b.nothingToRestore}
                               onChange={() => onSelectBackup(b.folderId)}
                             />
                             <span>
@@ -386,6 +572,7 @@ export function DriveBackupModal({
                                 {b.workspaceCount === 1 ? "" : "s"} ·{" "}
                                 {b.projectCount} project
                                 {b.projectCount === 1 ? "" : "s"}
+                                {backupListNote(b)}
                               </small>
                             </span>
                           </label>
@@ -395,7 +582,9 @@ export function DriveBackupModal({
                   </ul>
                 )}
 
-                {backups && backups.length > 0 ? (
+                {noticeBackup ? <SelectedBackupNotice backup={noticeBackup} /> : null}
+
+                {backups?.some((b) => !b.nothingToRestore) ? (
                   <div className="drive-restore-destination">
                     <div className="drive-restore-folder-row">
                       <div>
@@ -480,6 +669,7 @@ export function DriveBackupModal({
                     disabled={
                       busy ||
                       !selectedBackupId ||
+                      selectedBackup?.nothingToRestore ||
                       !restoreFolder ||
                       !restoreAddress.trim()
                     }

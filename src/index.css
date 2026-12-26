@@ -3863,10 +3863,28 @@ input::placeholder {
 .drive-summary-card p {
   margin: 2px 0;
 }
+.drive-backup-pane > .notice {
+  margin: 0;
+}
 .drive-backup-list {
   margin: 6px 0 0;
   padding-left: 18px;
+  list-style: disc;
   font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.drive-backup-list li + li {
+  margin-top: 6px;
+}
+/* The technical text belongs to the item above it, so no divider. */
+.drive-backup-list .technical-details {
+  border-top: 0;
+  margin-top: 2px;
+  padding-top: 0;
+}
+.drive-notice-blocks {
+  display: grid;
+  gap: 6px;
 }
 .drive-restore-header {
   display: flex;

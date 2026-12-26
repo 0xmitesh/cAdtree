@@ -97,6 +97,7 @@ import {
   PROJECT_NEEDS_ATTENTION,
   ProjectRenamedNotice,
   type OpenProjectLookup,
+  isProjectBlocked,
   locateProjectById,
   renamedNotice,
 } from "./app/project-lookup";
@@ -630,18 +631,49 @@ export default function App({
       true,
     );
   };
+  // Shows the open project as it was just read from disk. The read-only reason and the records it is about
+  // change together, so no screen shows older history under a newer warning. It never writes and unblocks nothing.
+  // Returns the case now shown (undefined if the operation was replaced first): callers go on with that one.
+  const showProjectRead = async (
+    context: Context,
+    project: ManagedProject,
+    branchId = activeBranchId,
+  ) => {
+    // Damage an earlier content check found is read again, as when the project is opened.
+    const state = await applyKnownDamage(project.vaultDir, project.vaultState, context.signal);
+    if (!context.current()) return;
+    // A damaged case record takes its case out of the list: show Main, as opening the project again does.
+    const shown = state.branches.some((branch) => branch.branchId === branchId)
+      ? branchId
+      : MAIN_BRANCH_ID;
+    setManagedProject(project);
+    applyVaultState(state);
+    setWorkingFolders(project.workingFolders);
+    if (shown !== branchId) setActiveBranchId(shown);
+    setWorkingDir(project.workingFolders[shown] ?? null);
+    // A project that must stay read-only shows no earlier check of the files, the same as when it is opened.
+    if (isProjectBlocked(project)) setScanResult(null);
+    return shown;
+  };
   // Re-find the open project by its ID (a rename in Explorer or Finder changes only its location).
   // A rename is rebound in memory; none, several or duplicate copies make the project read-only. Never writes.
   const refindOpenProject = async (
     context: Context,
     prescanned?: WorkspaceState,
+    // open: the project as the caller last read it. reshow: show the read even when nothing is wrong
+    // (Reconnect, Reset). remember: store where a renamed project was found.
+    {
+      open = managedProject,
+      reshow = false,
+      remember = true,
+    }: { open?: ManagedProject | null; reshow?: boolean; remember?: boolean } = {},
   ): Promise<OpenProjectLookup | null> => {
-    if (!managedProject || !workspace) return null;
+    if (!open || !workspace) return null;
     const current = prescanned ?? (await openWorkspace(workspace.root));
     const found = locateProjectById(
       current,
-      managedProject.record.projectId,
-      managedProject.record.containerPath,
+      open.record.projectId,
+      open.record.containerPath,
     );
     if (!context.current()) return found;
     setWorkspace(current);
@@ -650,20 +682,20 @@ export default function App({
       return found;
     }
     setProjectUnavailable(null);
-    if (found.renamed) {
-      const project = found.project;
-      setManagedProject(project);
-      setVaultDir(project.vaultDir);
-      applyVaultState(project.vaultState);
-      setWorkingFolders(project.workingFolders);
-      setWorkingDir(project.workingFolders[activeBranchId] ?? null);
-      setScanResult(null);
+    const { project, renamed } = found;
+    // Damage that appeared, or was put right, is shown at once, not at the next open.
+    if (!reshow && !renamed && !isProjectBlocked(project) && !isProjectBlocked(open)) return found;
+    const shown = await showProjectRead(context, project);
+    if (shown === undefined || (!reshow && !renamed)) return found;
+    setVaultDir(project.vaultDir);
+    setScanResult(null);
+    if (reshow) setCheckFailed(false);
+    if (renamed && remember)
       void persistWorkspace(
         current,
         { path: project.record.containerPath, id: project.record.projectId },
-        activeBranchId,
+        shown,
       );
-    }
     return found;
   };
   // Run before every write: a project that was renamed, removed or duplicated while open must not be written to.
@@ -673,8 +705,9 @@ export default function App({
   const assertProjectWritable = async (
     context: Context,
     readOnlyOperation = false,
+    open?: ManagedProject,
   ): Promise<ManagedProject | null> => {
-    const found = await refindOpenProject(context);
+    const found = await refindOpenProject(context, undefined, { open });
     if (!found) return null;
     if (found.kind === "unavailable") throw new Error(found.reason);
     if (found.renamed)
@@ -693,16 +726,9 @@ export default function App({
       const current = await openWorkspace(workspace.root);
       if (context.current()) setWorkspace(current);
       if (managedProject) {
-        const found = await refindOpenProject(context, current);
-        if (found?.kind === "ok" && context.current()) {
-          setManagedProject(found.project);
-          applyVaultState(found.project.vaultState);
-          setWorkingFolders(found.project.workingFolders);
-          setWorkingDir(found.project.workingFolders[activeBranchId] ?? null);
-          setScanResult(null);
-          if (found.renamed)
-            setStatusBanner({ type: "info", message: renamedNotice(found.project) });
-        }
+        const found = await refindOpenProject(context, current, { reshow: true });
+        if (found?.kind === "ok" && found.renamed && context.current())
+          setStatusBanner({ type: "info", message: renamedNotice(found.project) });
       }
     });
   };
@@ -1015,10 +1041,9 @@ export default function App({
     perform,
     assertProjectWritable,
     refindOpenProject,
+    projectUnavailable,
+    showProjectRead,
     applyVaultState,
-    setManagedProject,
-    setWorkingFolders,
-    setWorkingDir,
     setScanResult,
     setCheckFailed,
     setStatusBanner,
@@ -1030,15 +1055,8 @@ export default function App({
     home,
     driveAuth,
     driveAdapter,
-    onHomeRestored: async (restoredHome, root, address, notice) => {
-      const baseMessage = `Restored "${restoredHome.identity.name}" from Google Drive and verified all saved versions.`;
-      await installHome(
-        restoredHome,
-        root,
-        address,
-        undefined,
-        notice ? `${baseMessage} ${notice}` : baseMessage,
-      );
+    onHomeRestored: async (restoredHome, root, address, message) => {
+      await installHome(restoredHome, root, address, undefined, message);
     },
   });
   // Quiet refresh of the page on screen: on focus, and after Apply or Bring back (see useAutoRefresh).
@@ -1204,24 +1222,16 @@ export default function App({
   } = useDiagnosticsActions({
     vaultDir,
     vaultState,
-    activeBranchId,
-    managedProject,
-    workspace,
     homeAddressCache,
     perform,
     assertProjectWritable,
+    refindOpenProject,
     applyVaultState,
     setHomeAddress,
     setConvenienceEpoch,
     setRememberedWorkspace,
     setRememberedHome,
-    setWorkspace,
-    setProjectUnavailable,
-    setManagedProject,
     setVaultState,
-    setWorkingFolders,
-    setWorkingDir,
-    setScanResult,
     setActiveTab,
     setStatusBanner,
   });
@@ -1242,7 +1252,7 @@ export default function App({
       .filter((b) => !workingFolders[b.branchId])
       .map((b) => b.name) ?? [];
   const managedBlockReason = managedProject && projectUnavailable
-    ? `This project is read-only. ${projectUnavailable}`
+    ? `This project is read-only. ${projectUnavailable} What is shown here was read earlier and may be out of date.`
     : managedProject && (!managedProject.ready || managedProject.issues.length)
       ? `This project is read-only. ${managedProject.issues.join(" ")}`
       : undefined;
@@ -1438,15 +1448,8 @@ export default function App({
                 workspace.root,
                 managedProject.record.containerPath,
               );
-              if (context.current()) {
-                setManagedProject(current);
-                setWorkingFolders(current.workingFolders);
-                setWorkingDir(
-                  current.workingFolders[activeBranchId] ??
-                    null,
-                );
-              }
-              if (!current.ready || current.issues.length)
+              await showProjectRead(context, current);
+              if (isProjectBlocked(current))
                 throw new Error(
                   `This project is read-only. ${current.issues.join(" ")}`,
                 );
@@ -1667,6 +1670,11 @@ export default function App({
               tokenExpired={driveBackup.tokenExpired}
               plan={driveBackup.plan}
               backupResult={driveBackup.backupResult}
+              noProjects={driveBackup.noProjects}
+              onBackUpWithoutProjects={() => {
+                void driveBackup.startBackup({ withoutProjects: true });
+              }}
+              onCancelWithoutProjects={driveBackup.cancelWithoutProjects}
               backups={driveBackup.backups}
               selectedBackupId={driveBackup.selectedBackupId}
               onSelectBackup={driveBackup.setSelectedBackupId}
