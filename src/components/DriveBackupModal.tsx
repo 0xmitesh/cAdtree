@@ -137,6 +137,8 @@ export function DriveBackupModal({
   // Unsaved changes block the backup only when they leave no project to back up.
   const blocked = !!plan?.unsavedProjects.length && projectsReadyToBackUp(plan).length === 0;
   const partial = !!backupResult?.leftOut.length;
+  // Another run stopped part way, so Drive does not count as a whole backup.
+  const unfinished = !!backupResult?.otherRunUnfinished;
   const selectedBackup = backups?.find((b) => b.folderId === selectedBackupId);
   // With nothing to choose, still say why.
   const noticeBackup =
@@ -356,11 +358,13 @@ export function DriveBackupModal({
                     ) : null}
 
                     {backupResult ? (
-                      <Notice type={partial ? "info" : "success"}>
+                      <Notice type={partial || unfinished ? "info" : "success"}>
                         <strong>
                           {partial
                             ? `Partial backup: ${plural(backupResult.projectsBackedUp, "project")} backed up, ${backupResult.leftOut.length} left out.`
-                            : backupResult.uploadedFiles === 0
+                            : unfinished
+                              ? "This run finished, but the backup is not complete."
+                              : backupResult.uploadedFiles === 0
                               ? "Google Drive backup is already up to date."
                               : `Backup complete: ${backupResult.uploadedFiles} file${backupResult.uploadedFiles === 1 ? "" : "s"} uploaded (${formatBytes(backupResult.uploadedBytes)}).`}
                         </strong>{" "}
@@ -370,6 +374,13 @@ export function DriveBackupModal({
                         {backupResult.skippedFiles > 0
                           ? `${backupResult.skippedFiles} unchanged file${backupResult.skippedFiles === 1 ? "" : "s"} already on Drive were skipped.`
                           : ""}
+                        {unfinished ? (
+                          <p>
+                            Another backup of this home stopped part way while this
+                            one ran, so Google Drive is still marked as not
+                            finished. Back up again.
+                          </p>
+                        ) : null}
                         {backupResult.recordReplaced ? (
                           <p>
                             cAdtree could not read the record of the backup before

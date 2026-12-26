@@ -172,6 +172,8 @@ export interface HomeBackupResult {
   leftOut: LeftOutEntry[];
   /** The earlier record could not be read, and this run copied everything so could replace it. */
   recordReplaced?: boolean;
+  /** Another run stopped part way while this one ran, so Drive is still marked unfinished. */
+  otherRunUnfinished?: boolean;
   completedAt: string;
 }
 
@@ -502,6 +504,8 @@ async function readBackupStatus(
   unfinished?: boolean;
   statusUnreadable?: boolean;
   earlierCopies?: EarlierCopies;
+  /** Which run wrote the record, so a run can tell that another one has written since. */
+  runId?: string;
 }> {
   if (!item) return { leftOut: [] };
   try {
@@ -511,6 +515,7 @@ async function readBackupStatus(
       leftOut?: unknown;
       unfinished?: unknown;
       earlierCopies?: unknown;
+      runId?: unknown;
       payloadSha256?: unknown;
     };
     // Anything not exactly as written makes the whole record unreadable: a part of it applied
@@ -529,6 +534,7 @@ async function readBackupStatus(
         ...(raw.earlierCopies !== undefined
           ? { earlierCopies: raw.earlierCopies as EarlierCopies }
           : {}),
+        ...(typeof raw.runId === "string" ? { runId: raw.runId } : {}),
       };
   } catch (error) {
     rethrowIfDriveFailed(error, signal);
@@ -1296,11 +1302,17 @@ export async function backupHomeToDrive(params: {
     ),
   ].map(withEarlierCopy);
 
-  const writeBackupStatus = async (entries: LeftOutEntry[], unfinished: boolean) => {
+  const runId = crypto.randomUUID();
+  const writeBackupStatus = async (
+    entries: LeftOutEntry[],
+    unfinished: boolean,
+    options: { again?: boolean; signal?: AbortSignal } = { signal },
+  ) => {
     const existing = filesByPath.get(BACKUP_STATUS_FILE);
     const body = {
       schemaVersion: 1,
       homeId: plan.home.identity.homeId,
+      runId,
       leftOut: entries,
       ...(unfinished ? { unfinished: true } : {}),
       ...(Object.keys(earlierCopies).length > 0 ? { earlierCopies } : {}),
@@ -1308,7 +1320,7 @@ export async function backupHomeToDrive(params: {
     const text = JSON.stringify({ ...body, payloadSha256: managementChecksum(body) });
     const blob = new Blob([text]);
     const sha256 = hashString(text);
-    if (existing?.sha256Checksum === sha256) return;
+    if (!options.again && existing?.sha256Checksum === sha256) return;
     const uploaded = await drive.uploadFile({
       parentId: homeFolder.id,
       name: BACKUP_STATUS_FILE,
@@ -1317,11 +1329,11 @@ export async function backupHomeToDrive(params: {
       size: blob.size,
       sha256,
       mimeType: "application/json",
-      signal,
+      signal: options.signal,
     });
     const expectedMd5 =
       !uploaded.sha256Checksum && uploaded.md5Checksum !== undefined
-        ? await md5Blob(blob, signal)
+        ? await md5Blob(blob, options.signal)
         : undefined;
     verifyDriveItemIntegrity(uploaded, blob.size, sha256, BACKUP_STATUS_FILE, expectedMd5);
     filesByPath.set(BACKUP_STATUS_FILE, uploaded);
@@ -1334,9 +1346,36 @@ export async function backupHomeToDrive(params: {
   // left out is carried until this run has copied it.
   const current = new Set(leftOut.map(leftOutKey));
   let carried = previous.leftOut.filter((e) => !current.has(leftOutKey(e)));
+  let marked = false;
+  let otherRunUnfinished = false;
+  /**
+   * Another computer can back up the same home at the same time, and Drive has no lock. Says
+   * whether another run has written the record since this one did, and keeps its unfinished
+   * mark and its lists. A run that writes nothing more cannot be seen this way.
+   */
+  const noticeOtherRun = async (options: { signal?: AbortSignal } = { signal }) => {
+    const own = filesByPath.get(BACKUP_STATUS_FILE);
+    if (!own) return false;
+    const items = await drive.listChildren(homeFolder.id, options);
+    const other = await readBackupStatus(
+      drive,
+      items.find((item) => item.id === own.id),
+      options.signal,
+    );
+    if (other.runId === runId) return false;
+    if (other.unfinished) {
+      otherRunUnfinished = true;
+      for (const [path, paths] of Object.entries(other.earlierCopies ?? {})) {
+        earlierCopies[path] ??= paths;
+      }
+    }
+    return true;
+  };
   const markUnfinished = async () => {
     if (recordUnreadable) return;
+    if (marked) await noticeOtherRun();
     await writeBackupStatus([...carried, ...leftOut], true);
+    marked = true;
   };
   await markUnfinished();
 
@@ -1369,86 +1408,102 @@ export async function backupHomeToDrive(params: {
 
   let projectsBackedUp = 0;
   let finalLeftOut = leftOut;
-  // Back up each ready project under its project writer lock (M1)
-  for (const proj of readyProjects) {
-    throwIfAborted(signal);
-    const wsRoot = plan.home.workspaces.find((w) => w.directory === proj.workspaceDirectory)!
-      .workspace!.root;
-
-    await withProjectWriterLock(proj.project.record.projectId, async () => {
+  try {
+    // Back up each ready project under its project writer lock (M1)
+    for (const proj of readyProjects) {
       throwIfAborted(signal);
-      const freshProject = await resolveManagedProject(wsRoot, proj.containerPath);
-      const path = `${proj.workspaceDirectory}/${proj.containerPath}`;
-      if (!freshProject.ready || freshProject.issues.length > 0) {
-        await settleProject(path, [
-          withEarlierCopy({
-            kind: "project",
-            name: proj.project.record.name,
-            workspaceName: proj.workspaceName,
-            path,
-            reason: freshProject.issues.join(" ") || "No longer ready for backup.",
-          }),
-        ]);
-        return;
-      }
-      const freshUnsaved = await findProjectUnsavedWarnings(
-        proj.workspaceName,
-        freshProject.record.name,
-        path,
-        freshProject,
-        signal,
-      );
-      if (freshUnsaved.length > 0) {
-        await settleProject(path, unsavedLeftOut(freshUnsaved).map(withEarlierCopy));
-        return;
-      }
+      const wsRoot = plan.home.workspaces.find((w) => w.directory === proj.workspaceDirectory)!
+        .workspace!.root;
 
-      const collected = await collectSingleProjectUploadFiles(
-        wsRoot,
-        proj.workspaceDirectory,
-        proj.containerPath,
-        freshProject,
-        signal,
-      );
-      checkProjectDriveDivergence(
-        freshProject.record.name,
-        proj.workspaceDirectory,
-        proj.containerPath,
-        collected.files,
-        filesByPath,
-      );
-      const resolved = await resolveFilesAgainstDrive(
-        collected.files,
-        filesByPath,
-        signal,
-      );
-      totalSkippedFiles += resolved.skipped.length;
-      totalSkippedBytes += resolved.skippedBytes;
-      await rememberEarlierCopy(
-        path,
-        resolved.toUpload.map((f) => f.driveRelativePath),
-        collected.emptyDirs,
-      );
-      await uploadBatch(resolved.toUpload, collected.emptyDirs, resolved.uploadBytes);
-      projectsBackedUp++;
-      await settleProject(path, []);
-    }, { holder: DRIVE_BACKUP_LOCK_HOLDER });
+      await withProjectWriterLock(proj.project.record.projectId, async () => {
+        throwIfAborted(signal);
+        const freshProject = await resolveManagedProject(wsRoot, proj.containerPath);
+        const path = `${proj.workspaceDirectory}/${proj.containerPath}`;
+        if (!freshProject.ready || freshProject.issues.length > 0) {
+          await settleProject(path, [
+            withEarlierCopy({
+              kind: "project",
+              name: proj.project.record.name,
+              workspaceName: proj.workspaceName,
+              path,
+              reason: freshProject.issues.join(" ") || "No longer ready for backup.",
+            }),
+          ]);
+          return;
+        }
+        const freshUnsaved = await findProjectUnsavedWarnings(
+          proj.workspaceName,
+          freshProject.record.name,
+          path,
+          freshProject,
+          signal,
+        );
+        if (freshUnsaved.length > 0) {
+          await settleProject(path, unsavedLeftOut(freshUnsaved).map(withEarlierCopy));
+          return;
+        }
+
+        const collected = await collectSingleProjectUploadFiles(
+          wsRoot,
+          proj.workspaceDirectory,
+          proj.containerPath,
+          freshProject,
+          signal,
+        );
+        checkProjectDriveDivergence(
+          freshProject.record.name,
+          proj.workspaceDirectory,
+          proj.containerPath,
+          collected.files,
+          filesByPath,
+        );
+        const resolved = await resolveFilesAgainstDrive(
+          collected.files,
+          filesByPath,
+          signal,
+        );
+        totalSkippedFiles += resolved.skipped.length;
+        totalSkippedBytes += resolved.skippedBytes;
+        await rememberEarlierCopy(
+          path,
+          resolved.toUpload.map((f) => f.driveRelativePath),
+          collected.emptyDirs,
+        );
+        await uploadBatch(resolved.toUpload, collected.emptyDirs, resolved.uploadBytes);
+        projectsBackedUp++;
+        await settleProject(path, []);
+      }, { holder: DRIVE_BACKUP_LOCK_HOLDER });
+    }
+
+    // Back up home & workspace metadata and guides after all projects succeed
+    const homeMeta = await collectHomeAndWorkspaceMetadata(plan, signal);
+    const resolvedMeta = await resolveFilesAgainstDrive(homeMeta.files, filesByPath, signal);
+    totalSkippedFiles += resolvedMeta.skipped.length;
+    totalSkippedBytes += resolvedMeta.skippedBytes;
+    await uploadBatch(resolvedMeta.toUpload, homeMeta.emptyDirs, resolvedMeta.uploadBytes);
+    // The workspaces this run copied are complete now, so earlier copies inside them count.
+    for (const workspace of plan.workspacesToBackup) completeWorkspaces.add(workspace.directory);
+    finalLeftOut = leftOut.map((entry) =>
+      entry.kind === "project" && entry.path
+        ? { ...entry, hasEarlierCopy: hasProjectCopy(entry.path) }
+        : entry,
+    );
+    await noticeOtherRun();
+    await writeBackupStatus(finalLeftOut, otherRunUnfinished);
+  } catch (error) {
+    // A run that finished meanwhile may have marked the backup whole: say again that it is not.
+    // Best effort, also after a cancel, and it never hides the error that stopped this run.
+    if (!recordUnreadable) {
+      try {
+        if (await noticeOtherRun({})) {
+          await writeBackupStatus([...carried, ...leftOut], true, { again: true });
+        }
+      } catch {
+        // Drive cannot be reached: the record stays as the other run wrote it.
+      }
+    }
+    throw error;
   }
-
-  // Back up home & workspace metadata and guides after all projects succeed
-  const homeMeta = await collectHomeAndWorkspaceMetadata(plan, signal);
-  const resolvedMeta = await resolveFilesAgainstDrive(homeMeta.files, filesByPath, signal);
-  totalSkippedFiles += resolvedMeta.skipped.length;
-  totalSkippedBytes += resolvedMeta.skippedBytes;
-  await uploadBatch(resolvedMeta.toUpload, homeMeta.emptyDirs, resolvedMeta.uploadBytes);
-  // The workspaces this run copied are complete now, so earlier copies inside them count.
-  for (const workspace of plan.workspacesToBackup) completeWorkspaces.add(workspace.directory);
-  finalLeftOut = leftOut.map((entry) =>
-    entry.kind === "project" && entry.path
-      ? { ...entry, hasEarlierCopy: hasProjectCopy(entry.path) }
-      : entry,
-  );
-  await writeBackupStatus(finalLeftOut, false);
 
   onProgress?.({
     phase: "uploading",
@@ -1470,6 +1525,7 @@ export async function backupHomeToDrive(params: {
     projectsBackedUp,
     leftOut: finalLeftOut,
     ...(recordUnreadable ? { recordReplaced: true } : {}),
+    ...(otherRunUnfinished ? { otherRunUnfinished: true } : {}),
     completedAt: new Date().toISOString(),
   };
 }
@@ -1637,7 +1693,11 @@ export async function listDriveHomeBackups(
     if (!homeFile && !statusFile) continue;
 
     try {
-      const { earlierCopies: _, ...status } = await readBackupStatus(drive, statusFile, signal);
+      const { earlierCopies: _, runId: __, ...status } = await readBackupStatus(
+        drive,
+        statusFile,
+        signal,
+      );
       const base = {
         ...status,
         folderId: folder.id,
@@ -1840,7 +1900,7 @@ export async function restoreHomeFromDrive(params: {
   }
 
   // The record of what was left out is about the backup, not part of the home.
-  const { earlierCopies, ...status } = await readBackupStatus(
+  const { earlierCopies, runId: _, ...status } = await readBackupStatus(
     drive,
     filesByPath.get(BACKUP_STATUS_FILE),
     signal,

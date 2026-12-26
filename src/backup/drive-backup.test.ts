@@ -1694,6 +1694,59 @@ test("an earlier backup of a project is claimed only when a restore would accept
   assert.equal((await restoreNew(drive, summary)).projectsRestored, 2);
 });
 
+test("a run that another run finishes over still marks the backup unfinished when it fails", async () => {
+  const { homeRoot, ws } = await buildSampleHome();
+  await addSecondProject(ws);
+  await homeRoot.writeFileText(["_INDEX cAdtree.txt"], "index");
+  const drive = new InMemoryDriveAdapter();
+  const upload = drive.uploadFile.bind(drive);
+  let other: Promise<unknown> | undefined;
+  drive.uploadFile = async (request) => {
+    // The home index goes up outside any project lock, as it would from a second computer.
+    if (request.name.startsWith("_INDEX") && !other) {
+      drive.uploadFile = upload;
+      // It backs up from start to end while this file is on its way.
+      other = backupHomeToDrive({ homeRoot, drive });
+      await other;
+      throw new DriveApiError(500, "Server error");
+    }
+    return upload(request);
+  };
+  await assert.rejects(backupHomeToDrive({ homeRoot, drive }), DriveApiError);
+  assert.ok(other);
+  assert.equal((await listDriveHomeBackups(drive))[0].unfinished, true);
+});
+
+test("a run that finishes after another run stopped part way keeps the unfinished mark", async () => {
+  const { homeRoot, ws, proj } = await buildSampleHome();
+  await addSecondProject(ws);
+  const drive = new InMemoryDriveAdapter();
+  await backupHomeToDrive({ homeRoot, drive });
+  await homeRoot.writeFileText(["_INDEX cAdtree.txt"], "changed since the last run");
+  const upload = drive.uploadFile.bind(drive);
+  drive.uploadFile = async (request) => {
+    if (request.name.startsWith("_INDEX")) {
+      drive.uploadFile = upload;
+      // A second computer, with a newer version, starts now and stops part way.
+      const mainDir = proj.workingFolders["branch-main"]!;
+      await mainDir.writeFileText(["Parts", "Jaw.SLDPRT"], "jaw-v3-geometry");
+      await captureRevision(mainDir, proj.vaultDir, { branchId: "branch-main", summary: "V3", notes });
+      drive.uploadFile = async (next) => {
+        if (next.name.endsWith(".done.json")) throw new DriveOfflineError();
+        return upload(next);
+      };
+      await assert.rejects(backupHomeToDrive({ homeRoot, drive }), DriveOfflineError);
+      drive.uploadFile = upload;
+    }
+    return upload(request);
+  };
+  const result = await backupHomeToDrive({ homeRoot, drive });
+  assert.equal(result.otherRunUnfinished, true);
+  const [summary] = await listDriveHomeBackups(drive);
+  assert.equal(summary.unfinished, true);
+  assert.equal((await restoreNew(drive, summary)).projectsRestored, 2);
+});
+
 test("a cancel raised by the Drive adapter is a cancel, not an unreadable record", async () => {
   const { homeRoot } = await buildSampleHome();
   const drive = new InMemoryDriveAdapter();

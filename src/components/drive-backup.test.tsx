@@ -681,10 +681,14 @@ test("a partial backup never reads as complete, in the result or in the restore 
   assert.match(ui.container.textContent!, /This backup is partial\./);
 });
 
-test("the result says when the record was replaced", () => {
+test("the result says when another run left the backup unfinished or the record was replaced", () => {
   const home = { identity: { name: "Cadtree" } } as never;
   const done = { uploadedFiles: 2, uploadedBytes: 10, skippedFiles: 0, projectsBackedUp: 1, leftOut: [] };
-  const ui = render(modal({ home, backupResult: { ...done, recordReplaced: true } as never }));
+  const ui = render(modal({ home, backupResult: { ...done, otherRunUnfinished: true } as never }));
+  assert.match(ui.container.textContent!, /Another backup of this home stopped part way while this one ran, so Google Drive is still marked as not finished\. Back up again\./);
+  assert.doesNotMatch(ui.container.textContent!, /Backup complete|up to date/);
+
+  ui.rerender(modal({ home, backupResult: { ...done, recordReplaced: true } as never }));
   assert.match(ui.container.textContent!, /Backup complete: 2 files uploaded/);
   assert.match(ui.container.textContent!, /cAdtree could not read the record of the backup before this one\. This run copied every project on Google Drive again and wrote a new record\./);
 });
