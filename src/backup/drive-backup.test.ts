@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { InMemoryFileSystemAdapter } from "../engine/fs-adapter";
+import { InMemoryFileSystemAdapter, type FileSystemDirectoryAdapter } from "../engine/fs-adapter";
 import { createHome, createHomeWorkspace, openHome } from "../engine/home-service";
 import { hashBytes, hashString } from "../engine/hash";
 import { withProjectWriterLock } from "../engine/locks";
@@ -25,7 +25,10 @@ import {
   importProject,
   openWorkspace,
   managementChecksum,
+  resolveManagedProject,
 } from "../engine/workspace-service";
+import { changeCaseLifecycle } from "../engine/case-lifecycle-service";
+import { caseLifecycle } from "../engine/case-lifecycle";
 import {
   DRIVE_CHUNK_ALIGN_BYTES,
   DriveApiError,
@@ -1542,7 +1545,7 @@ test("a project left half-updated and then skipped is still restored from its ea
 
 const STATUS = ".cadtree-backup-status.json";
 
-type DriveNodes = { nodes: Map<string, { name: string; children?: Set<string>; bytes?: Uint8Array }> };
+type DriveNodes = { nodes: Map<string, { name: string; children?: Set<string>; data?: Uint8Array }> };
 
 async function statusFile(drive: InMemoryDriveAdapter) {
   const nodes = (drive as unknown as DriveNodes).nodes;
@@ -1590,7 +1593,7 @@ async function halfUpdatedBackup() {
 }
 
 const driveState = (drive: InMemoryDriveAdapter) =>
-  JSON.stringify([...(drive as unknown as DriveNodes).nodes].map(([id, n]) => [id, n.name, n.bytes && hashBytes(n.bytes)]));
+  JSON.stringify([...(drive as unknown as DriveNodes).nodes].map(([id, n]) => [id, n.name, n.data && hashBytes(n.data)]));
 
 test("a record that cannot be read is never replaced while a copy on Drive would be skipped", async () => {
   const { homeRoot, ws, proj, drive, mainDir } = await halfUpdatedBackup();
@@ -1839,4 +1842,272 @@ test("one damaged project among healthy ones still stops the run, confirmed or n
       /Cannot back up project "Gripper"/,
     );
   }
+});
+
+/**
+ * A first computer backs up, a second one restores that backup into a folder of its own and adds
+ * every kind of record: a version, a case, a hidden case, a Bring back, a reference, a project and
+ * a workspace.
+ */
+async function twoComputers() {
+  const first = await buildSampleHome();
+  await addSecondProject(first.ws);
+  const base = new InMemoryDriveAdapter();
+  await backupHomeToDrive({ homeRoot: first.homeRoot, drive: base });
+
+  const second = new InMemoryFileSystemAdapter("Second");
+  const [backup] = await listDriveHomeBackups(base);
+  await restoreHomeFromDrive({ drive: base, backup, destinationRoot: second });
+  const wsRoot = await second.getDirectory(["Client ABC"]);
+  const gripper = await resolveManagedProject(wsRoot, "projects/Gripper");
+  const { vaultDir, workingFolders } = gripper;
+  const { projectId } = gripper.record;
+  const mainDir = workingFolders["branch-main"]!;
+  const state = () => openExistingVault(vaultDir);
+
+  await mainDir.writeFileText(["Parts", "Jaw.SLDPRT"], "jaw-v2-geometry");
+  const v2 = await captureRevision(mainDir, vaultDir, { branchId: "branch-main", summary: "V2", notes });
+  await createManagedBranch(wsRoot, "projects/Gripper", {
+    sourceRevisionId: v2.revision.manifest.revisionId,
+    name: "Alt branch",
+    reason: "Try another jaw",
+  });
+  const light = (await state()).branches.find((b) => b.name === "Light jaw")!;
+  await changeCaseLifecycle(
+    vaultDir,
+    {
+      projectId,
+      branchId: light.branchId,
+      activeBranchId: "branch-main",
+      status: "archived",
+      expectedVersion: caseLifecycle(await state(), light.branchId).version,
+    },
+    { workingFolders: (await resolveManagedProject(wsRoot, "projects/Gripper")).workingFolders },
+  );
+  const prepared = prepareApplyPreview(await state(), first.v1.revision.manifest.revisionId, "branch-main", "revert");
+  assert.equal(prepared.status, "available");
+  if (prepared.status !== "available") throw new Error("no Bring back");
+  const selection = Object.fromEntries(
+    prepared.context.rows
+      .filter((r) => r.kind === "available")
+      .map((r) => [r.path, { selected: true, decision: "use-source" as const }]),
+  );
+  await applyAndSave(
+    vaultDir,
+    applicationReview(buildApplyPreview(prepared.context, selection, "Back to V1"), selection),
+    { workingFolders: (await resolveManagedProject(wsRoot, "projects/Gripper")).workingFolders },
+  );
+  const spec = new TextEncoder().encode("PDF spec bytes");
+  await importReferenceAttachment(
+    vaultDir,
+    projectId,
+    {
+      name: "Spec.pdf",
+      size: spec.byteLength,
+      type: "application/pdf",
+      stream: () => new Blob([spec]).stream(),
+    },
+    { title: "Material spec", description: "Material spec", tags: [] },
+    undefined,
+    { applyToProject: true, savedBy: { id: "u1", displayName: "Engineer" } },
+  );
+  const widget = await createProject(wsRoot, "Widget");
+  await widget.workingFolders["branch-main"]!.writeFileText(["Widget.SLDPRT"], "widget-v1");
+  await captureRevision(widget.workingFolders["branch-main"]!, widget.vaultDir, { branchId: "branch-main", summary: "Widget V1", notes });
+  const clientB = await createHomeWorkspace(second, "Client B", {
+    expectedHomeId: (await openHome(second)).identity.homeId,
+  });
+  const gamma = await createProject(clientB.workspace.root, "Gamma");
+  await gamma.workingFolders["branch-main"]!.writeFileText(["Gamma.SLDPRT"], "gamma-v1");
+  await captureRevision(gamma.workingFolders["branch-main"]!, gamma.vaultDir, { branchId: "branch-main", summary: "Gamma V1", notes });
+
+  return { ...first, base, second };
+}
+
+const isRecordPath = (path: string) =>
+  /^[^/]+\/projects\/[^/]+\/(\.cadtree|vault)\//.test(path) &&
+  !/\/vault\/(objects|cache|staging|quarantine)\//.test(path) &&
+  !/\/vault\/revisions\/[^/]+\.txt$/.test(path);
+
+async function hasPath(root: InMemoryFileSystemAdapter, path: string) {
+  const parts = path.split("/");
+  try {
+    return await (await root.getDirectory(parts.slice(0, -1), { create: false })).hasFile([parts.at(-1)!]);
+  } catch {
+    return false;
+  }
+}
+
+/** The older copy backs up: it must stop with nothing changed, or leave a backup that is whole. */
+async function olderBackup(drive: InMemoryDriveAdapter, homeRoot: InMemoryFileSystemAdapter, at: string) {
+  const before = driveState(drive);
+  const failure = await backupHomeToDrive({ homeRoot, drive }).then(() => null, (error: unknown) => error);
+  if (failure) {
+    assert.ok(failure instanceof DriveConflictError || (failure as Error).name === "UnreadableBackupRecordError", `${at}: ${failure}`);
+    assert.equal(driveState(drive), before, `${at}: Drive changed`);
+    return "stopped";
+  }
+  const [summary] = await listDriveHomeBackups(drive);
+  assert.equal(summary.unfinished, undefined, at);
+  for (const path of (await driveFiles(drive, summary.folderId)).keys()) {
+    if (isRecordPath(path)) assert.ok(await hasPath(homeRoot, path), `${at}: marked whole with ${path} only on Drive`);
+  }
+  const restored = await restoreNew(drive, summary);
+  assert.equal(restored.projectsRestored, summary.projectCount, at);
+  return "whole";
+}
+
+test("an older copy either stops or leaves a backup that restores, wherever a newer run stopped", async () => {
+  const { homeRoot, second, base } = await twoComputers();
+  const outcomes = new Set<string>();
+
+  for (let at = 1; ; at++) {
+    const drive = copyDrive(base);
+    const resume = stopAt(drive, at);
+    const failure = await backupHomeToDrive({ homeRoot: second, drive }).then(() => null, (error: unknown) => error);
+    resume();
+    if (failure) assert.ok(failure instanceof DriveOfflineError, String(failure));
+
+    const readable = copyDrive(drive);
+    outcomes.add(await olderBackup(readable, homeRoot, `stopped at change ${at}`));
+    if (at > 1) {
+      const unreadable = copyDrive(drive);
+      await writeRecord(unreadable, "{broken json");
+      await olderBackup(unreadable, homeRoot, `unreadable record, stopped at change ${at}`);
+    }
+
+    // The computer that stopped finishes its own backup.
+    await backupHomeToDrive({ homeRoot: second, drive });
+    const [summary] = await listDriveHomeBackups(drive);
+    assert.equal(summary.unfinished, undefined, `resumed after change ${at}`);
+    assert.equal((await restoreNew(drive, summary)).projectsRestored, 4, `resumed after change ${at}`);
+
+    if (!failure) {
+      assert.ok(at > 20, "the sweep covered the whole run");
+      break;
+    }
+  }
+  assert.deepEqual([...outcomes].sort(), ["stopped", "whole"]);
+});
+
+/** Moves a home's folder out of "cAdtree Backups", as a user would in Google Drive. */
+async function moveOutOfBackups(drive: InMemoryDriveAdapter, folderId: string) {
+  const nodes = (drive as unknown as DriveNodes).nodes;
+  const [, backups] = [...nodes].find(([, n]) => n.name === CADTREE_BACKUPS_FOLDER_NAME)!;
+  assert.ok(backups.children!.delete(folderId));
+  nodes.get("root")!.children!.add(folderId);
+}
+
+test("the stop for newer work names a way forward that works", async () => {
+  const { homeRoot, second, base } = await twoComputers();
+
+  // The newer run stopped part way: moving the folder out starts a new backup.
+  const stopped = copyDrive(base);
+  const upload = stopped.uploadFile.bind(stopped);
+  stopped.uploadFile = async (request) => {
+    if (request.name.endsWith(".done.json")) throw new DriveOfflineError();
+    return upload(request);
+  };
+  await assert.rejects(backupHomeToDrive({ homeRoot: second, drive: stopped }), DriveOfflineError);
+  stopped.uploadFile = upload;
+  const [{ folderId, folderName }] = await listDriveHomeBackups(stopped);
+  await assert.rejects(backupHomeToDrive({ homeRoot, drive: stopped }), (error: Error) => {
+    assert.equal(error.name, "DriveConflictError");
+    assert.match(error.message, /Google Drive holds newer work than this folder for "(Gripper|Gamma|Widget)"/);
+    assert.match(error.message, /Nothing on Google Drive was changed/);
+    assert.ok(error.message.includes(`move the folder "${folderName}" out of "cAdtree Backups"`), error.message);
+    assert.doesNotMatch(error.message, /restore that backup/);
+    return true;
+  });
+  await moveOutOfBackups(stopped, folderId);
+  await backupHomeToDrive({ homeRoot, drive: stopped });
+  const [fresh] = await listDriveHomeBackups(stopped);
+  assert.notEqual(fresh.folderId, folderId);
+  assert.equal(fresh.unfinished, undefined);
+  assert.equal((await restoreNew(stopped, fresh)).projectsRestored, 2);
+
+  // The newer run finished: restoring it into a new folder and continuing there also works.
+  const finished = copyDrive(base);
+  await backupHomeToDrive({ homeRoot: second, drive: finished });
+  await assert.rejects(backupHomeToDrive({ homeRoot, drive: finished }), /restore that backup from Google Drive into a new folder/);
+  const third = new InMemoryFileSystemAdapter("Third");
+  const [newer] = await listDriveHomeBackups(finished);
+  await restoreHomeFromDrive({ drive: finished, backup: newer, destinationRoot: third });
+  await backupHomeToDrive({ homeRoot: third, drive: finished });
+  const [again] = await listDriveHomeBackups(finished);
+  assert.equal((await restoreNew(finished, again)).projectsRestored, 4);
+});
+
+test("files the plan no longer uploads, a lost record and a deleted project do not stop a backup", async () => {
+  const { homeRoot, ws, proj, v1 } = await buildSampleHome();
+  await addSecondProject(ws);
+  const mainDir = proj.workingFolders["branch-main"]!;
+  await mainDir.writeFileText(["Parts", "Jaw.SLDPRT"], "jaw-v2-geometry");
+  await captureRevision(mainDir, proj.vaultDir, { branchId: "branch-main", summary: "V2", notes });
+  const prepared = prepareApplyPreview(await openExistingVault(proj.vaultDir), v1.revision.manifest.revisionId, "branch-main", "revert");
+  assert.equal(prepared.status, "available");
+  if (prepared.status !== "available") return;
+  const selection = Object.fromEntries(
+    prepared.context.rows
+      .filter((r) => r.kind === "available")
+      .map((r) => [r.path, { selected: true, decision: "use-source" as const }]),
+  );
+  await applyAndSave(proj.vaultDir, applicationReview(buildApplyPreview(prepared.context, selection, "Back to V1"), selection), {
+    workingFolders: (await openWorkspace(ws.workspace.root)).projects.find((p) => p.name === "Gripper")!.project!.workingFolders,
+  });
+  const drive = new InMemoryDriveAdapter();
+  await backupHomeToDrive({ homeRoot, drive });
+  const [{ folderId }] = await listDriveHomeBackups(drive);
+
+  // An older version of the app also uploaded the staged copies of finished operations.
+  const nodes = (drive as unknown as DriveNodes).nodes;
+  const childOf = async (parent: string, name: string) =>
+    (await drive.listChildren(parent)).find((item) => item.name === name)?.id ?? (await drive.createFolder(parent, name)).id;
+  const applications = await proj.vaultDir.getDirectory(["applications"]);
+  let staged = 0;
+  const copy = async (dir: FileSystemDirectoryAdapter, path: string[]) => {
+    for (const entry of await dir.listEntries()) {
+      if (entry.kind === "directory") await copy(await dir.getDirectory([entry.name]), [...path, entry.name]);
+      else {
+        let parent = folderId;
+        for (const part of path) parent = await childOf(parent, part);
+        if ((await drive.listChildren(parent)).some((item) => item.name === entry.name)) continue;
+        await drive.seedFile(parent, entry.name, await dir.readFileBytes([entry.name]));
+        staged++;
+      }
+    }
+  };
+  await copy(applications, ["Client ABC", "projects", "Gripper", "vault", "applications"]);
+  assert.ok(staged > 0, "the plan leaves some staged copies out");
+  await backupHomeToDrive({ homeRoot, drive });
+
+  // The record is gone.
+  const { id } = await statusFile(drive);
+  for (const node of nodes.values()) node.children?.delete(id);
+  nodes.delete(id);
+  await backupHomeToDrive({ homeRoot, drive });
+
+  // A project that is complete on Drive was deleted from the folder.
+  await (await ws.workspace.root.getDirectory(["projects"])).removeEntry(["Bracket"], { recursive: true });
+  await backupHomeToDrive({ homeRoot, drive });
+});
+
+test("a new project left unsaved after its first upload stopped does not stop the next backup", async () => {
+  const { homeRoot, ws } = await buildSampleHome();
+  const drive = new InMemoryDriveAdapter();
+  await backupHomeToDrive({ homeRoot, drive });
+  const { mainDir } = await addSecondProject(ws);
+  const upload = drive.uploadFile.bind(drive);
+  drive.uploadFile = async (request) => {
+    if (request.name.endsWith(".done.json")) throw new DriveOfflineError();
+    return upload(request);
+  };
+  await assert.rejects(backupHomeToDrive({ homeRoot, drive }), DriveOfflineError);
+  drive.uploadFile = upload;
+  await mainDir.writeFileText(["Bracket.SLDPRT"], "bracket-unsaved");
+
+  const result = await backupHomeToDrive({ homeRoot, drive });
+  assert.deepEqual(result.leftOut.map((e) => e.name), ["Bracket"]);
+  const [summary] = await listDriveHomeBackups(drive);
+  assert.equal((await restoreNew(drive, summary)).projectsRestored, 1);
 });

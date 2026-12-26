@@ -1188,27 +1188,93 @@ async function resolveFilesAgainstDrive(
   return { toUpload, skipped, uploadBytes, skippedBytes };
 }
 
-function checkProjectDriveDivergence(
-  projectName: string,
-  workspaceDirectory: string,
-  containerPath: string,
-  plannedFiles: PlannedUploadFile[],
-  filesByPath: Map<string, DriveItem>,
-): void {
-  const localPaths = new Set(plannedFiles.map((f) => f.driveRelativePath));
-  const revPrefix = `${workspaceDirectory}/${containerPath}/vault/revisions/`;
-  const donePrefix = `${workspaceDirectory}/${containerPath}/vault/completed/`;
-  for (const drivePath of filesByPath.keys()) {
-    if (
-      ((drivePath.startsWith(revPrefix) && drivePath.endsWith(".manifest.json")) ||
-        (drivePath.startsWith(donePrefix) && drivePath.endsWith(".done.json"))) &&
-      !localPaths.has(drivePath)
-    ) {
-      throw new DriveConflictError(
-        `Backup stopped: Google Drive already contains a saved version record for "${projectName}" that is not in this local folder (${drivePath}). Back up elsewhere or restore first instead of overwriting.`,
-      );
-    }
+/**
+ * What Drive holds that this folder does not: a backup from an older copy would call Drive whole
+ * again. Records are written once and the app never removes them, so for a project being backed
+ * up, a record that is only on Drive means this folder is behind. Kinds as in path-budget:
+ *
+ *   counts:  .cadtree/ (project, ready, attempt, branches), vault/project.json and everything in
+ *            vault/{branches, revisions/*.manifest.json, completed, components, case-lifecycle,
+ *            references, applications, knowledge}, with their empty `.done` marker folders
+ *   ignored: vault/objects (content only, reached through a record), vault/revisions/*.txt
+ *            (derived listings), vault/{cache, staging, quarantine}, the offline guides,
+ *            working/, Discarded/, OS clutter, temporary and lock files
+ *
+ * A record this folder has but no longer uploads (a staged copy of a finished operation, sent by
+ * an older version of the app) is not Drive-only. A project this run leaves out is not checked:
+ * nothing is added to it and its earlier copy stays listed. A project or workspace that this
+ * folder does not have at all counts only while it is not whole on Drive.
+ */
+async function workOnlyOnDrive(options: {
+  homeRoot: FileSystemDirectoryAdapter;
+  /** Projects being backed up, by their folder path. */
+  projects: Map<string, string>;
+  filesByPath: Map<string, DriveItem>;
+  foldersByPath: Map<string, DriveItem>;
+  workspacesOnDrive: Map<string, string>;
+  hasProjectCopy: (path: string) => boolean;
+  signal?: AbortSignal;
+}): Promise<{ what: string; whole: boolean }[]> {
+  const { homeRoot, projects, filesByPath, foldersByPath, workspacesOnDrive, hasProjectCopy, signal } =
+    options;
+  const behind = new Map<string, { what: string; whole: boolean }>();
+  const siblings = new Map<string, Set<string>>();
+  for (const path of filesByPath.keys()) {
+    const slash = path.lastIndexOf("/");
+    const folder = path.slice(0, slash);
+    if (!siblings.has(folder)) siblings.set(folder, new Set());
+    siblings.get(folder)!.add(path.slice(slash + 1));
   }
+
+  const check = async (path: string, isFolder: boolean) => {
+    const match = /^([^/]+\/projects\/[^/]+)\/(.+)$/.exec(path);
+    if (!match) return;
+    const [, project, record] = match;
+    const name = projects.get(project);
+    if (name === undefined || behind.has(project) || !isProjectRecordPath(record)) return;
+    if (/^vault\/(cache|staging|quarantine)(\/|$)/.test(record)) return;
+    if (isFolder) {
+      if (!record.endsWith(".done")) return;
+    } else {
+      if (/^vault\/revisions\/[^/]+\.txt$/.test(record)) return;
+      const slash = path.lastIndexOf("/");
+      if (isClutterOrTempEntry(path.slice(slash + 1), siblings.get(path.slice(0, slash))!)) return;
+    }
+    throwIfAborted(signal);
+    const parts = path.split("/");
+    if (!(await (isFolder ? homeRoot.hasDirectory(parts) : homeRoot.hasFile(parts)))) {
+      behind.set(project, { what: `"${name}"`, whole: hasProjectCopy(project) });
+    }
+  };
+  for (const path of filesByPath.keys()) await check(path, false);
+  for (const path of foldersByPath.keys()) await check(path, true);
+
+  for (const project of projectFoldersIn(filesByPath)) {
+    if (projects.has(project) || hasProjectCopy(project)) continue;
+    if (await homeRoot.hasDirectory(project.split("/"))) continue;
+    behind.set(project, { what: `"${project.split("/")[2]}"`, whole: false });
+  }
+  for (const path of filesByPath.keys()) {
+    if (!path.startsWith(REGISTRATIONS)) continue;
+    const regFile = path.slice(REGISTRATIONS.length);
+    if (!isRegistrationName(regFile) || workspacesOnDrive.has(regFile)) continue;
+    if (await homeRoot.hasFile(path.split("/"))) continue;
+    behind.set(path, { what: "a new workspace", whole: false });
+  }
+  return [...behind.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, value]) => value);
+}
+
+function newerWorkMessage(names: string[], folderName: string, canRestore: boolean): string {
+  const list =
+    names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return (
+    `Backup stopped: Google Drive holds newer work than this folder for ${list}. ` +
+    "Nothing on Google Drive was changed. " +
+    (canRestore
+      ? "Back up from the folder that has the newer work, or restore that backup from Google Drive into a new folder and continue there. "
+      : "Back up from the folder that has the newer work, so that backup can finish. ") +
+    `To start a new backup from this folder instead, move the folder "${folderName}" out of "${CADTREE_BACKUPS_FOLDER_NAME}" in Google Drive, then back up again. Nothing is deleted.`
+  );
 }
 
 /**
@@ -1416,6 +1482,29 @@ export async function backupHomeToDrive(params: {
     ),
   ].map(withEarlierCopy);
 
+  const behind = await workOnlyOnDrive({
+    homeRoot,
+    projects: new Map(
+      readyProjects.map((p) => [`${p.workspaceDirectory}/${p.containerPath}`, p.project.record.name]),
+    ),
+    filesByPath,
+    foldersByPath,
+    workspacesOnDrive,
+    hasProjectCopy,
+    signal,
+  });
+  if (behind.length > 0) {
+    // Restoring a backup that did not finish leaves the newer work out, so it is no way forward.
+    const canRestore =
+      !previous.unfinished &&
+      !previous.statusUnreadable &&
+      Object.keys(previous.earlierCopies ?? {}).length === 0 &&
+      behind.every((b) => b.whole);
+    throw new DriveConflictError(
+      newerWorkMessage(behind.map((b) => b.what), homeFolder.name, canRestore),
+    );
+  }
+
   const runId = crypto.randomUUID();
   const writeBackupStatus = async (
     entries: LeftOutEntry[],
@@ -1564,13 +1653,6 @@ export async function backupHomeToDrive(params: {
           freshProject,
           signal,
           verified.get(path),
-        );
-        checkProjectDriveDivergence(
-          freshProject.record.name,
-          proj.workspaceDirectory,
-          proj.containerPath,
-          collected.files,
-          filesByPath,
         );
         const resolved = await resolveFilesAgainstDrive(
           collected.files,
