@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { readDraft, storeDraft } from "../app/tab-session";
 import { File, RefreshCw, Save, StickyNote } from "lucide-react";
 import type {
   FileSpecificNote,
@@ -26,6 +27,7 @@ export interface ChangesCaptureViewProps {
   onEnableComponentTracking?: () => Promise<void>;
   draftCache?: Map<string, CaptureDraft>;
   draftKey?: string;
+  persistDraft?: boolean;
   vaultState: VaultState;
   activeBranchId: string;
   workingFolderName: string | null;
@@ -64,6 +66,7 @@ export interface ChangesCaptureViewProps {
   discard?: DiscardController;
 }
 export interface CaptureDraft {
+  reminders?: { name: string; text: string }[];
   identityReview?: IdentityReview;
   referenceReview?: ReferenceReview;
   summary: string;
@@ -98,11 +101,14 @@ export function ChangesCaptureView({
   resolveFolderPath,
   draftCache,
   draftKey,
+  persistDraft,
   onEnableComponentTracking,
   prefill,
   discard,
 }: ChangesCaptureViewProps) {
-  const savedDraft = draftKey ? draftCache?.get(draftKey) : undefined;
+  const [savedDraft] = useState(() => draftKey ?
+    draftCache?.get(draftKey) ?? (persistDraft ? readDraft(draftKey) : undefined) : undefined);
+  const [reminders, setReminders] = useState(savedDraft?.reminders);
   const [summary, setSummary] = useState(savedDraft?.summary ?? "");
   const [identityReview, setIdentityReview] = useState<IdentityReview | undefined>(savedDraft?.identityReview);
   const [referenceReview, setReferenceReview] = useState<ReferenceReview | undefined>(savedDraft?.referenceReview);
@@ -120,8 +126,9 @@ export function ChangesCaptureView({
     savedDraft?.notePath ?? null,
   );
   useEffect(() => {
-    if (draftKey)
-      draftCache?.set(draftKey, {
+    if (draftKey) {
+      const draft = {
+        reminders,
         summary,
         notes,
         fileNotes,
@@ -130,8 +137,11 @@ export function ChangesCaptureView({
         referenceReview,
         attachments,
         showAttachments,
-      });
-  }, [draftCache, draftKey, summary, notes, fileNotes, notePath, identityReview, referenceReview, attachments, showAttachments]);
+      };
+      draftCache?.set(draftKey, draft);
+      if (persistDraft) storeDraft(draftKey, draft);
+    }
+  }, [draftCache, draftKey, persistDraft, reminders, summary, notes, fileNotes, notePath, identityReview, referenceReview, attachments, showAttachments]);
   const prefillKey = prefill?.key;
   useEffect(() => {
     if (!prefill) return;
@@ -201,7 +211,7 @@ export function ChangesCaptureView({
   ];
   const validPaths = new Set([...(scan?.added ?? []).map(f => f.path), ...(scan?.modified ?? []).map(m => m.current.path), ...(scan?.deleted ?? []).map(f => f.path)]);
   const hasDraft =
-    referenceChanged || showAttachments ||
+    referenceChanged || showAttachments || reminders?.length ||
     Boolean(identityReview?.replacements.length) ||
     summary ||
     Object.values(notes).some((v) => v) ||
@@ -310,6 +320,7 @@ export function ChangesCaptureView({
         },
       });
       setSummary("");
+      setReminders(undefined);
       setNotes(emptyNotes);
       setFileNotes({});
       setNotePath(null);
@@ -324,6 +335,13 @@ export function ChangesCaptureView({
   };
   return (
     <div className="page changes-page">
+      {reminders?.length ? (
+        <Notice type="info">
+          Attachments and reference selections were not restored. Attach or select them again before saving.
+          {reminders.map(({ name, text }, index) => <p key={index}>{name}{text && `: ${text}`}</p>)}
+          <button type="button" className="text-button" onClick={() => setReminders(undefined)}>Dismiss</button>
+        </Notice>
+      ) : null}
       <div className="page-heading">
         <div>
           <h1>

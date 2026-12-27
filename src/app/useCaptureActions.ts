@@ -80,6 +80,7 @@ export function useCaptureActions({
     explicitContext?: {
       root: FileSystemDirectoryAdapter;
       path: string;
+      projectId: string;
     } | null,
     // Called when the open project was re-found at a new folder during this scan (the banner is already set).
     onRebound?: (notice: string) => void,
@@ -106,8 +107,7 @@ export function useCaptureActions({
           managedContext.path,
         );
         if (
-          explicitContext === undefined &&
-          current.record.projectId !== managedProject?.record.projectId
+          current.record.projectId !== (explicitContext?.projectId ?? managedProject?.record.projectId)
         )
           throw new Error("The project at the stored location changed.");
       } catch (error) {

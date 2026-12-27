@@ -296,35 +296,8 @@ for (const width of [1366, 390])
       page.getByRole("region", { name: "Project context" }),
     ).toHaveAttribute("data-branch-id", "branch-main");
     await page.reload();
-    await page
-      .getByRole("button", { name: /Return to Synthetic application preview/ })
-      .click();
-    await expect(
-      page.getByRole("button", {
-        name: /Return to Synthetic application preview/,
-      }),
-    ).toHaveCount(0);
-    // Use explicit project navigation if reconnection restores only the home overview.
-    if (
-      !(await nav
-        .getByRole("button", { name: "Settings", exact: true })
-        .isVisible())
-    ) {
-      await browse();
-      await tree
-        .getByRole("treeitem", {
-          name: "Application preview review",
-          exact: true,
-        })
-        .click();
-      await browse();
-      await tree
-        .getByRole("treeitem", {
-          name: "Actuator preview, Application preview review",
-          exact: true,
-        })
-        .click();
-    }
+    await expect(page.getByRole("region", { name: "Project context" })).toHaveAttribute("data-branch-id", "branch-main");
+    await expect(page.getByRole("button", { name: /Return to Synthetic application preview/ })).toHaveCount(0);
     await showCases();
     await unhide();
     const after = await read();

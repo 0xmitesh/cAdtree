@@ -124,6 +124,7 @@ export async function rememberWorkspace(binding: RememberedWorkspace): Promise<v
   });
 }
 export interface RememberedHome {
+  projectName?: string;
   homeId: string;
   name: string;
   rootHandle: FileSystemDirectoryHandle;
@@ -218,7 +219,7 @@ const inTurn = <T>(task: () => Promise<T>): Promise<T> =>
   withProjectWriterLock("remembered-homes", task, { leaveWarning: false });
 
 /** Makes this the last-used home and adds it to the list, or updates its entry when the folder is already listed. */
-export async function rememberHome(binding: RememberedHome): Promise<void> {
+export async function rememberHome(binding: RememberedHome): Promise<string> {
   if (!isIndexedDbAvailable())
     throw new Error(
       "Browser convenience storage is unavailable. Select the cAdtree home again after reopening.",
@@ -245,6 +246,7 @@ export async function rememberHome(binding: RememberedHome): Promise<void> {
           : [...homes, entry],
       binding,
     );
+    return key;
   });
 }
 /** Removes one home from this browser's memory. Nothing on disk is read, changed or deleted. */

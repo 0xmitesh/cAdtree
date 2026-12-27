@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { storeDraft } from "./tab-session";
 import { ApplicationStatus } from "../components/ApplicationStatus";
 import { CreateBranchDialog } from "../components/CreateBranchDialog";
 import { ChangesCaptureView, type CaptureDraft } from "../components/ChangesCaptureView";
@@ -57,6 +58,7 @@ export type ProjectViewsProps = {
   /** The open home's folder, for the offline guide notice in Settings. */
   homeRoot?: FileSystemDirectoryAdapter | null;
   draftCache: Map<string, CaptureDraft>;
+  homeKey?: string;
   scanResult: ScanResult | null;
   isScanning: boolean;
   isChecking: boolean;
@@ -122,6 +124,7 @@ export function ProjectViews({
   workspaceBudgetAddress,
   homeRoot,
   draftCache,
+  homeKey,
   scanResult,
   isScanning,
   isChecking,
@@ -196,9 +199,26 @@ export function ProjectViews({
     branchApplications(vaultState, branchId).some((op) => !isFinishedOperation(op))
       ? "Finish the earlier change to your files on this case first (see the notice at the top)."
       : undefined;
+  const draftKey = (branchId: string) =>
+    `${homeKey ?? ""}:${managedWorkspaceKey ?? ""}:${workspace?.identity.workspaceId ?? ""}:${vaultState.project.projectId}:${branchId}`;
+  const [discarded, setDiscarded] = useState<Record<string, number>>({});
   const discardController = (branchId: string): DiscardController => ({
     review: reviewDiscard,
-    discard: handleDiscard,
+    discard: async review => {
+      const result = await handleDiscard(review);
+      if (!result) return;
+      const key = draftKey(branchId);
+      const draft = draftCache.get(key);
+      // A partial discard leaves the notes for the other changes in place.
+      if (draft && !review.coversAll) {
+        const fileNotes = { ...draft.fileNotes };
+        for (const path of review.paths) delete fileNotes[path];
+        draftCache.set(key, { ...draft, fileNotes, notePath: null });
+      } else draftCache.delete(key);
+      if (homeKey) storeDraft(key, draftCache.get(key));
+      setDiscarded(previous => ({ ...previous, [branchId]: (previous[branchId] ?? 0) + 1 }));
+      return result;
+    },
     progress,
     cancel: handleCancelOperation,
     blockedReason:
@@ -268,9 +288,11 @@ export function ProjectViews({
           }
         >
           <ChangesCaptureView
+            key={discarded[branch.branchId] ?? 0}
             vaultState={vaultState}
             draftCache={draftCache}
-            draftKey={`${managedWorkspaceKey ?? ""}:${workspace?.identity.workspaceId ?? ""}:${vaultState.project.projectId}:${branch.branchId}`}
+            draftKey={draftKey(branch.branchId)}
+            persistDraft={Boolean(homeKey)}
             activeBranchId={branch.branchId}
             workingFolderName={
               branch.branchId === activeBranchId

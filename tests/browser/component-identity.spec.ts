@@ -85,9 +85,7 @@ for (const width of [1366, 390]) test(`actual App: confirmed rename and componen
   });
   expect(replacementId).not.toBe(info.componentId);
   await page.reload();
-  await page.getByRole('button', { name: /^Return to/ }).click();
-  await page.getByRole('button', { name: 'Open workspace', exact: true }).click();
-  await page.getByRole('button', { name: 'Open project', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Project context' })).toBeVisible();
   await page.getByRole('navigation').getByRole('button', { name: 'History', exact: true }).click();
   await pickComponent(page, replacementId, 'parts/cliper.SLDPRT');
   await expect(page.getByRole('heading', { name: 'Unrelated replacement' })).toBeVisible();
