@@ -207,7 +207,7 @@ for (const diskMode of [true, false]) {
     );
     assert.ok(
       plan.keptSpellings.some(
-        (s) => s.diskPath === "BRACKET.SLDPRT" && s.wantedPath === "Bracket.SLDPRT" && s.unchanged,
+        (s) => s.diskPath === "BRACKET.SLDPRT" && s.wantedPath === "Bracket.SLDPRT" && s.outcome === "matches",
       ),
     );
   });
@@ -407,7 +407,7 @@ for (const diskMode of [true, false]) {
     assert.equal(plan.ready, false);
     assert.ok(plan.blockers.some((b) => /contents already match/i.test(b)));
     assert.ok(plan.blockers.some((b) => /file manager/i.test(b)));
-    assert.ok(plan.keptSpellings.some((s) => s.diskPath === "BRACKET.SLDPRT" && s.wantedPath === "Bracket.SLDPRT" && s.unchanged));
+    assert.ok(plan.keptSpellings.some((s) => s.diskPath === "BRACKET.SLDPRT" && s.wantedPath === "Bracket.SLDPRT" && s.outcome === "matches"));
   });
 
   test(`Get this version restores contents into disk spelling and keeps identity (${diskLabel})`, async () => {
@@ -655,8 +655,6 @@ function legacyFileBody(
   v2: string,
   oldDiskPath: string,
   newSourcePath: string,
-  oldBytes = "newer bytes",
-  newBytes = "older bytes",
 ): Pick<ApplicationRecord, "review" | "plan"> {
   const v2Entry = state.revisions.find((r) => r.manifest.revisionId === v2)!.manifest.files.find((x) => x.path === oldDiskPath)!;
   const v1Entry = state.revisions.find((r) => r.manifest.revisionId === v1)!.manifest.files.find((x) => x.path === newSourcePath)!;
@@ -682,8 +680,6 @@ function legacyFileBody(
       after: v1Entry,
     },
   ].sort((a, b) => a.path.localeCompare(b.path));
-  void oldBytes;
-  void newBytes;
   const choices = Object.fromEntries(
     actions.map((a) => [a.path, { selected: true, decision: "use-source" as const }]),
   );
@@ -958,4 +954,206 @@ test("applyReviewed keeps disk spelling when called directly", async () => {
   await applyReviewed(f.vault, review, { workingFolders: f.folders });
   assert.equal(await f.main.readFileText(["parts", "arm.prt"]), "older bytes");
   assert.deepEqual((await f.main.listEntries()).map((e) => e.name), ["other.txt", "parts"]);
+});
+
+test("Copy files keptSpellings does not claim contents match when a file differs and is unticked, Keep mine, or unresolved", async () => {
+  const vault = mem("Vault", true),
+    main = mem("Main", true);
+  const folders: Record<string, FileSystemDirectoryAdapter> = { [MAIN]: main };
+  await write(main, "Bracket.SLDPRT", "base");
+  await write(main, "other.txt", "o1");
+  await initializeProjectVault(main, vault, "CopyChoices");
+  const first = await captureRevision(main, vault, {
+    branchId: MAIN,
+    summary: "Base",
+    notes,
+    workingFolders: folders,
+  });
+  const created = await createDesignBranch({
+    vaultDir: vault,
+    destinationParent: mem("Cases", true),
+    workingFolders: folders,
+    sourceRevisionId: first.revision.manifest.revisionId,
+    name: "Lighter",
+    reason: "",
+  });
+  folders[created.branch.branchId] = created.workingDir;
+  await replace(created.workingDir, "Bracket.SLDPRT", "BRACKET.SLDPRT", "case edit");
+  await write(created.workingDir, "other.txt", "o2");
+  const caseSave = await captureRevision(created.workingDir, vault, {
+    branchId: created.branch.branchId,
+    summary: "Case edit",
+    notes,
+    workingFolders: { ...folders, [created.branch.branchId]: created.workingDir },
+  });
+
+  // 1. Row unticked (source bytes differ from destination bytes).
+  const prep1 = prepareApplyPreview(
+    await openExistingVault(vault),
+    caseSave.revision.manifest.revisionId,
+    MAIN,
+  );
+  assert.equal(prep1.status, "available");
+  const untickedPlan = buildApplyPreview(prep1.context, {
+    "other.txt": { selected: true, decision: "use-source" },
+  }, "");
+  assert.equal(untickedPlan.ready, true);
+  const untickedSpell = untickedPlan.keptSpellings.find((s) => s.diskPath === "Bracket.SLDPRT")!;
+  assert.ok(untickedSpell);
+  assert.equal(untickedSpell.outcome, "not-written");
+
+  // 2. Conflict: unresolved, then Keep mine (bytes still differ from destination).
+  await write(main, "Bracket.SLDPRT", "main edit");
+  await captureRevision(main, vault, {
+    branchId: MAIN,
+    summary: "Main edit",
+    notes,
+    workingFolders: folders,
+  });
+  const prep2 = prepareApplyPreview(
+    await openExistingVault(vault),
+    caseSave.revision.manifest.revisionId,
+    MAIN,
+  );
+  assert.equal(prep2.status, "available");
+  const unresolvedPlan = buildApplyPreview(prep2.context, {
+    "Bracket.SLDPRT": { selected: true, decision: "unresolved" },
+    "other.txt": { selected: true, decision: "use-source" },
+  }, "");
+  assert.equal(
+    unresolvedPlan.keptSpellings.find((s) => s.diskPath === "Bracket.SLDPRT")?.outcome,
+    "not-written",
+  );
+  const keepMinePlan = buildApplyPreview(prep2.context, {
+    "Bracket.SLDPRT": { selected: true, decision: "keep-destination" },
+    "other.txt": { selected: true, decision: "use-source" },
+  }, "");
+  assert.equal(keepMinePlan.ready, true);
+  assert.equal(
+    keepMinePlan.keptSpellings.find((s) => s.diskPath === "Bracket.SLDPRT")?.outcome,
+    "not-written",
+  );
+
+  // 3. Only the destination changed (source stayed at base): bytes differ, nothing written.
+  const case2 = await createDesignBranch({
+    vaultDir: vault,
+    destinationParent: mem("Cases2", true),
+    workingFolders: folders,
+    sourceRevisionId: first.revision.manifest.revisionId,
+    name: "SpellingOnlyCase",
+    reason: "",
+  });
+  folders[case2.branch.branchId] = case2.workingDir;
+  await replace(case2.workingDir, "Bracket.SLDPRT", "BRACKET.SLDPRT", "base");
+  await write(case2.workingDir, "other.txt", "o3");
+  const case2Save = await captureRevision(case2.workingDir, vault, {
+    branchId: case2.branch.branchId,
+    summary: "Case spelling only",
+    notes,
+    workingFolders: { ...folders, [case2.branch.branchId]: case2.workingDir },
+  });
+  const prep3 = prepareApplyPreview(
+    await openExistingVault(vault),
+    case2Save.revision.manifest.revisionId,
+    MAIN,
+  );
+  assert.equal(prep3.status, "available");
+  const destOnlyPlan = buildApplyPreview(prep3.context, {
+    "other.txt": { selected: true, decision: "use-source" },
+  }, "");
+  assert.equal(
+    destOnlyPlan.keptSpellings.find((s) => s.diskPath === "Bracket.SLDPRT")?.outcome,
+    "not-written",
+  );
+});
+
+test("Discard keptSpellings marks an unreadable case-only file as blocked, not matching", async () => {
+  const f = await renamed("unrelated.txt", "Gone.txt", { caseInsensitive: true });
+  await f.main.removeEntry(["Gone.txt"]);
+  await f.main.writeFileText(["gone.txt"], "changed");
+  (f.main as InMemoryFileSystemAdapter).markFileUnreadable(["gone.txt"], "locked");
+  const state = await openExistingVault(f.vault);
+  const baseline = getBranchBaseline(state, MAIN)!;
+  const scan = await scanForReplace(f.main, MAIN, baseline);
+  const plan = buildReplacePlan(state, scan, baseline.revisionId, ["Gone.txt"]);
+  assert.equal(plan.ready, false);
+  const spell = plan.keptSpellings.find((s) => s.diskPath === "gone.txt")!;
+  assert.ok(spell);
+  assert.equal(spell.outcome, "blocked");
+});
+
+test("prepareComponentRecord handles manual rename/replacement alongside auto case-only pairs and whole-folder case rename", async () => {
+  const { createIdentityReview, prepareComponentRecord } = await import("./component-identity");
+  const vault = mem("Vault", true),
+    main = mem("Main", true);
+  const folders: Record<string, FileSystemDirectoryAdapter> = { [MAIN]: main };
+  await write(main, "Parts/a.prt", "a1");
+  await write(main, "Parts/b.prt", "b1");
+  await write(main, "Parts/sub/c.prt", "c1");
+  await write(main, "Old.prt", "old");
+  await write(main, "Keep.prt", "k1");
+  await initializeProjectVault(main, vault, "FolderIdentity");
+  const v1 = await captureRevision(main, vault, {
+    branchId: MAIN,
+    summary: "V1",
+    notes,
+    workingFolders: folders,
+  });
+  const s1 = await openExistingVault(vault);
+  const idOf = (revId: string, path: string) =>
+    s1.components!.revisions[revId].files.find((f) => f.path === path)!.componentId;
+  const aId = idOf(v1.revision.manifest.revisionId, "Parts/a.prt");
+  const bId = idOf(v1.revision.manifest.revisionId, "Parts/b.prt");
+  const cId = idOf(v1.revision.manifest.revisionId, "Parts/sub/c.prt");
+  const oldId = idOf(v1.revision.manifest.revisionId, "Old.prt");
+
+  // Rename whole folder Parts/ -> parts/ (mixed same and edited bytes),
+  // manually rename Old.prt -> old.prt (explicit duplicate decision) AND replace Keep.prt.
+  await main.removeEntry(["Parts"], { recursive: true });
+  await write(main, "parts/a.prt", "a1");
+  await write(main, "parts/b.prt", "b2 edited");
+  await write(main, "parts/sub/c.prt", "c1");
+  await replace(main, "Old.prt", "old.prt", "old");
+  await write(main, "Keep.prt", "k2 replaced");
+  const scan = await scanBranchChanges(main, MAIN, v1.revision.manifest);
+  const review = createIdentityReview(
+    s1,
+    scan,
+    [{ from: "Old.prt", to: "old.prt" }],
+    ["Keep.prt"],
+  );
+  const draft = prepareComponentRecord(s1, scan, review)!;
+  assert.equal(draft.files.find((f) => f.path === "parts/a.prt")!.componentId, aId);
+  assert.equal(draft.files.find((f) => f.path === "parts/b.prt")!.componentId, bId);
+  assert.equal(draft.files.find((f) => f.path === "parts/sub/c.prt")!.componentId, cId);
+  assert.equal(draft.files.find((f) => f.path === "old.prt")!.componentId, oldId);
+  // Manual replacement still gets a fresh ID, and manual rename is not duplicated.
+  assert.notEqual(
+    draft.files.find((f) => f.path === "Keep.prt")!.componentId,
+    idOf(v1.revision.manifest.revisionId, "Keep.prt"),
+  );
+  assert.equal(draft.renames.filter((r) => r.from === "Old.prt").length, 1);
+
+  // Save and reopen to verify validation accepts the whole snapshot.
+  const v2 = await captureRevision(main, vault, {
+    branchId: MAIN,
+    summary: "Folder rename + manual review",
+    notes,
+    workingFolders: folders,
+    identityReview: review,
+  });
+  const reopened = await openExistingVault(vault);
+  assert.equal(reopened.components?.status, "available");
+  assert.equal(
+    reopened.components!.revisions[v2.revision.manifest.revisionId].files.find((f) => f.path === "parts/a.prt")!.componentId,
+    aId,
+  );
+  assert.equal(
+    reopened.components!.revisions[v2.revision.manifest.revisionId].files.find((f) => f.path === "parts/b.prt")!.componentId,
+    bId,
+  );
+  assert.equal(
+    reopened.components!.revisions[v2.revision.manifest.revisionId].files.find((f) => f.path === "parts/sub/c.prt")!.componentId,
+    cId,
+  );
 });

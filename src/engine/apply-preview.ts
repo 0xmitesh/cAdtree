@@ -74,8 +74,6 @@ export interface ApplyPreviewContext {
   endpointCollisions?: string[];
   /** All spelling differences between source/base and the destination spelling kept on disk. */
   spellingDiffs?: SpellingDiff[];
-  /** Per mapped row path, the spelling differences tied to that row. */
-  rowSpellingDiffs?: Record<string, SpellingDiff[]>;
 }
 export type ApplyPreviewPreparation =
   | { status: "available"; context: ApplyPreviewContext }
@@ -136,8 +134,6 @@ function folderRows(
   baseFiles: { directories: string[] },
   sourceFiles: { directories: string[] },
   destinationFiles: { directories: string[] },
-  base: ReconstructedRevision,
-  source: ReconstructedRevision,
   destination: ReconstructedRevision,
   fileRows: PreviewFileRow[],
 ): PreviewFileRow[] {
@@ -216,8 +212,6 @@ function folderRows(
               : "available",
         ),
       );
-  void base;
-  void source;
   return rows.sort((a, b) => a.path.localeCompare(b.path));
 }
 
@@ -402,16 +396,8 @@ export function prepareApplyPreview(
     // in capitals, keep raw paths and block without guessing.
     const canFold = endpointCollisions.length === 0;
     const spellingDiffsMap = new Map<string, SpellingDiff>();
-    const rowSpellingDiffs: Record<string, SpellingDiff[]> = {};
-    const addSpellingDiff = (diff: SpellingDiff, rowPath?: string) => {
+    const addSpellingDiff = (diff: SpellingDiff) => {
       spellingDiffsMap.set(`${diff.entry}\0${diff.diskPath}\0${diff.wantedPath}`, diff);
-      if (rowPath) {
-        const list = rowSpellingDiffs[rowPath] ?? [];
-        if (!list.some((d) => d.entry === diff.entry && d.diskPath === diff.diskPath && d.wantedPath === diff.wantedPath)) {
-          list.push(diff);
-          rowSpellingDiffs[rowPath] = list;
-        }
-      }
     };
     const destPaths = [
       ...destination.manifest.files.map((f) => f.path),
@@ -439,7 +425,7 @@ export function prepareApplyPreview(
         return rawPath;
       }
       if (recordDiffs) {
-        for (const diff of res.diffs) addSpellingDiff(diff, res.path);
+        for (const diff of res.diffs) addSpellingDiff(diff);
       }
       return res.path;
     };
@@ -543,8 +529,6 @@ export function prepareApplyPreview(
         mappedBaseManifest,
         mappedSourceManifest,
         destination.manifest,
-        base,
-        source,
         {
           ...destination,
           manifest: {
@@ -571,7 +555,6 @@ export function prepareApplyPreview(
         rows,
         ...(endpointCollisions.length ? { endpointCollisions: [...new Set(endpointCollisions)] } : {}),
         ...(spellingDiffsMap.size ? { spellingDiffs: [...spellingDiffsMap.values()].sort((a, b) => a.diskPath.localeCompare(b.diskPath)) } : {}),
-        ...(Object.keys(rowSpellingDiffs).length ? { rowSpellingDiffs } : {}),
       },
     };
   } catch (error) {
@@ -758,14 +741,25 @@ export function buildApplyPreview(
   const activeActions = actions.filter((action) =>
     ["add", "replace", "delete"].includes(action.operation),
   );
-  const activePaths = new Set([
-    ...activeActions.map((a) => a.path),
-    ...folderActions.map((a) => a.path),
-  ]);
-  const keptSpellings: KeptSpelling[] = (context.spellingDiffs ?? []).map((diff) => ({
-    ...diff,
-    unchanged: !activePaths.has(diff.diskPath),
-  }));
+  const activeActionPaths = new Set(activeActions.map((a) => a.path));
+  const fileRowByPath = new Map(
+    context.rows.filter((row) => row.entry === "file").map((row) => [row.path, row]),
+  );
+  const preCheckBlocked = Boolean(
+    context.endpointCollisions?.length || collisions.length || unresolvedPaths.length,
+  );
+  const keptSpellings: KeptSpelling[] = (context.spellingDiffs ?? []).map((diff) => {
+    if (diff.entry === "folder") return { ...diff, outcome: "folder-kept" as const };
+    const row = fileRowByPath.get(diff.diskPath);
+    if (row?.identityBlock) return { ...diff, outcome: "blocked" as const };
+    if (activeActionPaths.has(diff.diskPath)) {
+      return { ...diff, outcome: preCheckBlocked ? ("blocked" as const) : ("updated" as const) };
+    }
+    if (row && sameBytes(row.source, row.destination)) {
+      return { ...diff, outcome: "matches" as const };
+    }
+    return { ...diff, outcome: "not-written" as const };
+  });
   const version = formatRevisionNumber(context.source.manifest.displayNumber);
   const from =
     context.mode === "revert" ? version : (context.sourceCaseName ?? version);
@@ -773,7 +767,10 @@ export function buildApplyPreview(
     const hasUntickedSelectable = context.rows.some(
       (row) => row.kind === "available" || row.kind === "conflict",
     );
-    if (keptSpellings.length && !hasUntickedSelectable) {
+    const allMatch =
+      keptSpellings.length > 0 &&
+      keptSpellings.every((s) => s.outcome === "matches" || s.outcome === "folder-kept");
+    if (allMatch && !hasUntickedSelectable) {
       blockers.push(
         `Contents already match ${from}; only capital letters differ. Nothing was changed and the names on disk stay. To change only the capital letters, rename them in your file manager.`,
       );
@@ -815,6 +812,11 @@ export function buildApplyPreview(
       : `Untick what is too long to copy the rest, or ${SHORTER_HOME}.`,
   );
   if (tooLong) blockers.push(tooLong);
+  const finalKeptSpellings: KeptSpelling[] = keptSpellings.map((item) =>
+    item.outcome === "updated" && blockers.length > 0
+      ? { ...item, outcome: "blocked" as const }
+      : item,
+  );
   return {
     mode: context.mode,
     projectId: context.projectId,
@@ -831,7 +833,7 @@ export function buildApplyPreview(
     resultDirectories: [...directories].sort(),
     unresolvedPaths,
     collisions: [...new Set(collisions)],
-    keptSpellings,
+    keptSpellings: finalKeptSpellings,
     blockers,
     ready: blockers.length === 0,
   };
@@ -933,6 +935,8 @@ export function buildReplacePlan(
   const removes = new Set<string>();
   let componentId: string | undefined;
   let unread = false;
+  let workingFilesRef = new Map<string, FileEntry>();
+  let mappedTargetFilesRef = new Map<string, FileEntry>();
   const keptSpellingsMap = new Map<string, SpellingDiff>();
   const spellingOnlyBlockers: string[] = [];
   const plainSameBlockers: string[] = [];
@@ -970,6 +974,7 @@ export function buildReplacePlan(
         (file) => [file.path, file],
       ),
     );
+    workingFilesRef = workingFiles;
     const workingDirs = new Set(scan.directories);
     const unreadablePaths = scan.errors
       .filter((error) => error.unreadable && error.path !== ".")
@@ -1008,6 +1013,7 @@ export function buildReplacePlan(
       targetOrigByMapped.set(res.path, file.path);
       if (res.diffs.length) targetFileDiffs.set(res.path, res.diffs);
     }
+    mappedTargetFilesRef = mappedTargetFiles;
     const mappedTargetDirs = new Set<string>();
     const targetDirDiffs = new Map<string, SpellingDiff[]>();
     for (const dir of target.directories) {
@@ -1225,12 +1231,25 @@ export function buildReplacePlan(
     ...[...creates].map((path) => ({ path, operation: "create" as const, sourceChange: "added" as const })),
     ...[...removes].map((path) => ({ path, operation: "remove" as const, sourceChange: "deleted" as const })),
   ].sort((a, b) => a.path.localeCompare(b.path));
-  const activePaths = new Set([
-    ...actions.map((a) => a.path),
-    ...folderActions.map((a) => a.path),
-  ]);
+  const activeActionPaths = new Set(actions.map((a) => a.path));
+  const hasRealBlockers = blockers.length > 0;
   const keptSpellings: KeptSpelling[] = [...keptSpellingsMap.values()]
-    .map((diff) => ({ ...diff, unchanged: !activePaths.has(diff.diskPath) }))
+    .map((diff) => {
+      if (diff.entry === "folder") return { ...diff, outcome: "folder-kept" as const };
+      if (notRead(diff.diskPath)) return { ...diff, outcome: "blocked" as const };
+      if (activeActionPaths.has(diff.diskPath)) {
+        return { ...diff, outcome: hasRealBlockers ? ("blocked" as const) : ("updated" as const) };
+      }
+      if (
+        sameBytes(
+          workingFilesRef.get(diff.diskPath) ?? null,
+          mappedTargetFilesRef.get(diff.diskPath) ?? null,
+        )
+      ) {
+        return { ...diff, outcome: "matches" as const };
+      }
+      return { ...diff, outcome: "not-written" as const };
+    })
     .sort((a, b) => a.diskPath.localeCompare(b.diskPath));
   if (!blockers.length && !actions.length && !folderActions.length)
     blockers.push("Nothing selected to discard.");

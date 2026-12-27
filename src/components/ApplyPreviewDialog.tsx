@@ -406,7 +406,8 @@ function ApplyBody({
           <p role="status" aria-label="What will change">
             <strong>
               {nothingToDo
-                ? plan.keptSpellings.length
+                ? plan.keptSpellings.length &&
+                  plan.keptSpellings.every((s) => s.outcome === "matches" || s.outcome === "folder-kept")
                   ? `Only capital letters differ; contents already match ${sourceLabel}.`
                   : `${destinationName} already matches ${sourceLabel}.`
                 : `${plural(fileActions.length, "file", "files")} will change`}
@@ -495,7 +496,8 @@ function ApplyBody({
         />
         {!fileRows.length && !folderRows.length ? (
           <Notice>
-            {plan.keptSpellings.length
+            {plan.keptSpellings.length &&
+            plan.keptSpellings.every((s) => s.outcome === "matches" || s.outcome === "folder-kept")
               ? `Only capital letters differ; ${destinationName} already has every change from ${sourceCase}.`
               : `Nothing to copy: ${destinationName} already has every change from ${sourceCase}.`}
           </Notice>

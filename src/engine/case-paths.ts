@@ -1,5 +1,12 @@
 import type { FileEntry, ScanResult } from "./types";
 
+export type KeptSpellingOutcome =
+  | "folder-kept"
+  | "updated"
+  | "matches"
+  | "not-written"
+  | "blocked";
+
 /** A file or folder whose capital letters differ from what is kept on disk. */
 export interface KeptSpelling {
   entry: "file" | "folder";
@@ -7,8 +14,8 @@ export interface KeptSpelling {
   diskPath: string;
   /** The spelling in the source/saved version (e.g. "Bracket.SLDPRT" or "Parts"). */
   wantedPath: string;
-  /** True when nothing is written for this entry (file bytes match, or folder stays as is). */
-  unchanged: boolean;
+  /** Honest outcome for this entry based on selection, blockers, and byte comparison. */
+  outcome: KeptSpellingOutcome;
 }
 
 export interface SpellingDiff {
@@ -27,13 +34,6 @@ export interface CaseCollision {
  * keyed by lowercased child name -> set of exact child names.
  */
 export type SpellingIndex = Map<string, Map<string, Set<string>>>;
-
-function prefixesOf(path: string): string[] {
-  const parts = path.split("/");
-  const out: string[] = [];
-  for (let i = 1; i <= parts.length; i++) out.push(parts.slice(0, i).join("/"));
-  return out;
-}
 
 /**
  * Finds any two distinct paths (or folder prefixes) in one set that share the
@@ -149,31 +149,6 @@ export function resolveToExistingSpelling(
     wantedParent = nextWanted;
   }
   return { path: resolved.join("/"), diffs };
-}
-
-/**
- * Returns every prefix difference between two paths that have the same segment
- * count and match case-insensitively (e.g. "Parts/Arm.prt" vs "parts/arm.prt").
- */
-export function spellingDiffsBetween(
-  diskPath: string,
-  wantedPath: string,
-  entry: "file" | "folder",
-): SpellingDiff[] {
-  const diskParts = prefixesOf(diskPath);
-  const wantedParts = prefixesOf(wantedPath);
-  if (diskParts.length !== wantedParts.length) return [];
-  const diffs: SpellingDiff[] = [];
-  for (let i = 0; i < diskParts.length; i++) {
-    if (diskParts[i] !== wantedParts[i] && diskParts[i].toLowerCase() === wantedParts[i].toLowerCase()) {
-      diffs.push({
-        entry: i === diskParts.length - 1 ? entry : "folder",
-        diskPath: diskParts[i],
-        wantedPath: wantedParts[i],
-      });
-    }
-  }
-  return diffs;
 }
 
 /**

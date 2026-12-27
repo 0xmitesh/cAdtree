@@ -150,9 +150,12 @@ export function DiscardDialog({
                   ? `${plural(count, "change", "changes")} will be discarded`
                   : unread
                     ? "Some files could not be read, so nothing can be discarded."
-                    : plan.keptSpellings.length
+                    : plan.keptSpellings.length &&
+                        plan.keptSpellings.every((s) => s.outcome === "matches" || s.outcome === "folder-kept")
                       ? "Only capital letters differ; contents already match the saved version."
-                      : "There are no unsaved changes to discard."}
+                      : plan.keptSpellings.length
+                        ? "Nothing will be discarded."
+                        : "There are no unsaved changes to discard."}
               </strong>
             </p>
             <KeptSpellingsNotice

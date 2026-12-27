@@ -1,24 +1,29 @@
 import "../../tests/dom";
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { KeptSpellingsNotice } from "./KeptSpellingsNotice";
+import { ApplyPreviewDialog } from "./ApplyPreviewDialog";
 import { ChangesCaptureView } from "./ChangesCaptureView";
-import { InMemoryFileSystemAdapter } from "../engine/fs-adapter";
+import { createDesignBranch } from "../engine/branch-service";
+import { InMemoryFileSystemAdapter, type FileSystemDirectoryAdapter } from "../engine/fs-adapter";
 import { initializeProjectVault, openExistingVault } from "../engine/vault-service";
 import { captureRevision } from "../engine/revision-service";
 import { scanBranchChanges } from "../engine/scanner";
 
 afterEach(cleanup);
 
-test("KeptSpellingsNotice shows both spellings for files and folders and says the name on disk stays", () => {
+test("KeptSpellingsNotice shows honest wording for every outcome", () => {
   render(
     <KeptSpellingsNotice
       fromLabel="V1"
       autoSaved
       spellings={[
-        { entry: "folder", diskPath: "parts", wantedPath: "Parts", unchanged: true },
-        { entry: "file", diskPath: "parts/arm.prt", wantedPath: "Parts/arm.prt", unchanged: false },
+        { entry: "folder", diskPath: "parts", wantedPath: "Parts", outcome: "folder-kept" },
+        { entry: "file", diskPath: "parts/arm.prt", wantedPath: "Parts/arm.prt", outcome: "updated" },
+        { entry: "file", diskPath: "parts/same.prt", wantedPath: "Parts/same.prt", outcome: "matches" },
+        { entry: "file", diskPath: "parts/skip.prt", wantedPath: "Parts/skip.prt", outcome: "not-written" },
+        { entry: "file", diskPath: "parts/lock.prt", wantedPath: "Parts/lock.prt", outcome: "blocked" },
       ]}
     />,
   );
@@ -29,8 +34,82 @@ test("KeptSpellingsNotice shows both spellings for files and folders and says th
   assert.match(notice.textContent ?? "", /parts\/arm\.prt/);
   assert.match(notice.textContent ?? "", /Parts\/arm\.prt/);
   assert.match(notice.textContent ?? "", /version saved afterwards records the names on disk/i);
-  assert.match(notice.textContent ?? "", /contents updated/);
   assert.match(notice.textContent ?? "", /folder name stays on disk/);
+  assert.match(notice.textContent ?? "", /contents updated/);
+  assert.match(notice.textContent ?? "", /contents already match; nothing written/);
+  assert.match(notice.textContent ?? "", /not selected, so nothing is written/);
+  assert.match(notice.textContent ?? "", /blocked, so nothing is written/);
+});
+
+test("ApplyPreviewDialog shows not selected (not already match) when a differing case-only file is unticked or Keep mine", async () => {
+  const vault = new InMemoryFileSystemAdapter("Vault", null, { caseInsensitive: true });
+  const main = new InMemoryFileSystemAdapter("Main", null, { caseInsensitive: true });
+  const folders: Record<string, FileSystemDirectoryAdapter> = { "branch-main": main };
+  await main.writeFileText(["Bracket.SLDPRT"], "base");
+  await main.writeFileText(["other.txt"], "o1");
+  await initializeProjectVault(main, vault, "CopyDialogSpelling");
+  const base = await captureRevision(main, vault, {
+    branchId: "branch-main",
+    summary: "Base",
+    notes: { problem: "", modification: "", observations: "" },
+    workingFolders: folders,
+  });
+  const branch = await createDesignBranch({
+    vaultDir: vault,
+    destinationParent: new InMemoryFileSystemAdapter("Cases", null, { caseInsensitive: true }),
+    workingFolders: folders,
+    sourceRevisionId: base.revision.manifest.revisionId,
+    name: "Lighter",
+    reason: "",
+  });
+  folders[branch.branch.branchId] = branch.workingDir;
+  await branch.workingDir.removeEntry(["Bracket.SLDPRT"]);
+  await branch.workingDir.writeFileText(["BRACKET.SLDPRT"], "case edit");
+  await branch.workingDir.writeFileText(["other.txt"], "o2");
+  const caseSave = await captureRevision(branch.workingDir, vault, {
+    branchId: branch.branch.branchId,
+    summary: "Case edit",
+    notes: { problem: "", modification: "", observations: "" },
+    workingFolders: { ...folders, [branch.branch.branchId]: branch.workingDir },
+  });
+
+  // Unticked state on Copy files.
+  const state1 = await openExistingVault(vault);
+  const { unmount } = render(
+    <ApplyPreviewDialog
+      state={state1}
+      sourceId={caseSave.revision.manifest.revisionId}
+      destinationBranchId="branch-main"
+      onClose={() => {}}
+    />,
+  );
+  fireEvent.click(screen.getByRole("checkbox", { name: "Copy Bracket.SLDPRT" }));
+  const untickedNotice = screen.getByTestId("kept-spellings").textContent ?? "";
+  assert.match(untickedNotice, /not selected, so nothing is written/);
+  assert.doesNotMatch(untickedNotice, /contents already match/);
+  unmount();
+
+  // Conflict state: Keep mine.
+  await main.writeFileText(["Bracket.SLDPRT"], "main edit");
+  await captureRevision(main, vault, {
+    branchId: "branch-main",
+    summary: "Main edit",
+    notes: { problem: "", modification: "", observations: "" },
+    workingFolders: folders,
+  });
+  const state2 = await openExistingVault(vault);
+  render(
+    <ApplyPreviewDialog
+      state={state2}
+      sourceId={caseSave.revision.manifest.revisionId}
+      destinationBranchId="branch-main"
+      onClose={() => {}}
+    />,
+  );
+  fireEvent.click(screen.getByRole("radio", { name: "Keep mine" }));
+  const keepMineNotice = screen.getByTestId("kept-spellings").textContent ?? "";
+  assert.match(keepMineNotice, /not selected, so nothing is written/);
+  assert.doesNotMatch(keepMineNotice, /contents already match/);
 });
 
 test("ChangesCaptureView shows spelling-only differences honestly without Discard all (Gap A)", async () => {

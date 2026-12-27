@@ -16,6 +16,20 @@ export function KeptSpellingsNotice({
 }) {
   if (!spellings.length) return null;
   const suffix = (item: KeptSpelling) => (item.entry === "folder" ? "/" : "");
+  const detailFor = (item: KeptSpelling) => {
+    switch (item.outcome) {
+      case "folder-kept":
+        return "folder name stays on disk";
+      case "updated":
+        return "contents updated";
+      case "matches":
+        return "contents already match; nothing written";
+      case "not-written":
+        return "not selected, so nothing is written";
+      case "blocked":
+        return "blocked, so nothing is written";
+    }
+  };
   return (
     <Notice>
       <div className="kept-spellings" data-testid="kept-spellings">
@@ -31,11 +45,7 @@ export function KeptSpellingsNotice({
           {spellings.map((item) => {
             const disk = `${item.diskPath}${suffix(item)}`;
             const wanted = `${item.wantedPath}${suffix(item)}`;
-            const detail = item.unchanged
-              ? item.entry === "folder"
-                ? "folder name stays on disk"
-                : "contents already match; nothing written"
-              : "contents updated";
+            const detail = detailFor(item);
             return (
               <li key={`${item.entry}:${item.diskPath}:${item.wantedPath}`} className="small">
                 <span className="file-path">{disk}</span>{" "}
