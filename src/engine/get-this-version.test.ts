@@ -125,6 +125,10 @@ test("interrupted Get this version restores either a saved file or an unsaved ed
     vault.setHooks({ onBeforeWrite: undefined });
     assert.equal(await f.read("A.txt"), "a1");
     const [op] = await f.ops();
+    assert.equal(op.record!.schemaVersion, 2);
+    assert.deepEqual(op.record!.beforeObjects, [original === "a2"]);
+    assert.equal(await vault.hasDirectory([...op.relativePath.split("/"), "source"]), false);
+    assert.equal(await vault.hasDirectory([...op.relativePath.split("/"), "before"]), original === "unsaved");
     await recoverApplication(vault, f.projectId, MAIN, op.operationId, { workingFolders: f.folders });
     assert.equal(await f.read("A.txt"), original);
     assert.equal((await f.ops())[0].status, "recovered");

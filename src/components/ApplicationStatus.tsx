@@ -134,7 +134,7 @@ export function ApplicationStatus({
                             </p>
                             {a.before ? (
                               <p className="small file-path">
-                                Copy of the earlier file: vault/{stagedPath(op, "before", index, a.before).join("/")} (once staged)
+                                {op.record?.beforeObjects?.[index] ? "Saved earlier file" : "Earlier copy (once staged)"}: vault/{stagedPath(op, "before", index, a.before).join("/")}
                               </p>
                             ) : null}
                           </li>

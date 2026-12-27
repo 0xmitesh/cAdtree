@@ -216,6 +216,92 @@ test("cleanup refuses a whole operation if either copy, its saved object or its 
   }
 });
 
+test("missing source completion blocks only unfinished recovery, never a finished Copy", async () => {
+  for (const finished of [true, false]) {
+    const f = await fixture();
+    const op = await f.apply();
+    const id = op.record!.plan.projectId;
+    if (finished) await abandonApplication(f.vault, id, "branch-main", op.operationId);
+    await f.vault.removeEntry(["completed", f.sourceSave.revision.manifest.revisionId + ".done.json"]);
+    const block = applicationCaptureBlock(await openExistingVault(f.vault), "branch-main");
+    if (finished) {
+      assert.equal((await f.op()).status, "abandoned");
+      assert.equal(block, undefined);
+      assert.match((await reviewCopies(f.vault, id)).kept.join(" "), /missing/);
+      await f.save(f.main, "branch-main", "Keep the edit");
+    } else {
+      assert.equal((await f.op()).status, "unavailable");
+      assert.doesNotMatch(block!, /Put files back|unfinished/);
+    }
+  }
+});
+
+test("unreadable change records block saving without suggesting an unavailable action", async () => {
+  const f = await fixture();
+  const op = await f.apply();
+  await f.vault.writeFileText(applicationPlanPath("branch-main", op.operationId), "bad");
+  assert.match(applicationCaptureBlock(await openExistingVault(f.vault), "branch-main")!, /cannot be read/);
+});
+
+test("cleanup reports progress and cancellation keeps the remaining copies", async () => {
+  const { vault, id, review } = await oldCopies();
+  const stop = new AbortController();
+  const result = await removeCopies(vault, id, review, stop.signal, (message) => {
+    if (message.includes("Removing")) stop.abort();
+  });
+  assert.equal(result.copies.length, 0);
+  assert.equal(result.kept.length, 2);
+});
+
+test("cleanup checks shared objects once in a review and never rescans unrelated operations", async () => {
+  const { vault, id, op } = await oldCopies();
+  const first = await op();
+  const operationId = first.operationId + "-2";
+  await legacyApplication(vault, { ...first, operationId, record: { ...first.record!, operationId, beforeObjects: [true] },
+    events: first.events.map(e => ({ ...e, operationId })) });
+  let objects = 0, plans = 0;
+  vault.setHooks({ onBeforeRead(path) {
+    if (path.includes("/objects/")) objects++;
+    if (path.endsWith("/plan.json")) plans++;
+  } });
+  const review = await reviewCopies(vault, id);
+  assert.equal(review.copies.length, 4);
+  assert.equal(objects, 2);
+  plans = 0;
+  assert.equal((await removeCopies(vault, id, review)).copies.length, 4);
+  assert.equal(plans, 6);
+});
+
+test("cleanup stops across operations when project identity changes even briefly", async () => {
+  const { vault, id, op } = await oldCopies();
+  const first = await op();
+  const operationId = first.operationId + "-2";
+  await legacyApplication(vault, { ...first, operationId, record: { ...first.record!, operationId, beforeObjects: [true] },
+    events: first.events.map(e => ({ ...e, operationId })) });
+  const review = await reviewCopies(vault, id);
+  const remove = vault.removeEntry.bind(vault);
+  vault.removeEntry = async path => {
+    await remove(path);
+    vault.setHooks({ onBeforeRead(p) {
+      if (p.endsWith("/project.json")) {
+        vault.setHooks({ onBeforeRead: undefined });
+        throw new Error("project changed");
+      }
+    } });
+  };
+  assert.equal((await removeCopies(vault, id, review)).copies.length, 1);
+});
+
+test("cleanup stops if another version appears between removals", async () => {
+  const { vault, id, review } = await oldCopies();
+  const remove = vault.removeEntry.bind(vault);
+  vault.removeEntry = async path => {
+    await remove(path);
+    await vault.writeFileText(["completed", "new.done.json"], "{}");
+  };
+  assert.equal((await removeCopies(vault, id, review)).copies.length, 1);
+});
+
 test("cleanup rehashes each pair even when the previous removal succeeded", async () => {
   for (const target of ["copy", "object"]) {
     const { vault, id, review } = await oldCopies();

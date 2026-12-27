@@ -215,7 +215,6 @@ function validateRecord(
   state: VaultState,
   branchId: string,
   operationId: string,
-  saved: Map<string, number>,
 ) {
   const { plan, review } = record;
   if (
@@ -264,11 +263,8 @@ function validateRecord(
     const actions = changedActions(record);
     const flags = record.beforeObjects;
     if (!Array.isArray(flags) || flags.length !== actions.length ||
-        actions.some(({ before, after }, i) =>
-          typeof flags[i] !== "boolean" ||
-          (flags[i] && (!before || saved.get(before.sha256) !== before.size)) ||
-          (after && saved.get(after.sha256) !== after.size)))
-      throw new Error("A saved file used by this change has no valid version.");
+        actions.some(({ before }, i) => typeof flags[i] !== "boolean" || (flags[i] && !before)))
+      throw new Error("Invalid saved file locations.");
   } else if (record.beforeObjects !== undefined) {
     throw new Error("Unexpected saved file locations in an older plan.");
   }
@@ -638,7 +634,7 @@ export async function readApplicationOperations(
           )
             continue;
           const record = verified<ApplicationRecord>(plan);
-          validateRecord(record, state, branch.name, item.name, saved);
+          validateRecord(record, state, branch.name, item.name);
           const operation: ApplicationOperation = {
             operationId: item.name,
             destinationBranchId: branch.name,
@@ -691,6 +687,12 @@ export async function readApplicationOperations(
             }
             classify(operation, state, afterEmpty);
           } else classify(operation, state, false);
+          // Only verified terminal events release the need for recovery bytes.
+          if (record.schemaVersion === 2 && !isFinishedOperation(operation) &&
+              changedActions(record).some(({ before, after }, i) =>
+                (record.beforeObjects![i] && saved.get(before!.sha256) !== before!.size) ||
+                (after && saved.get(after.sha256) !== after.size)))
+            throw new Error("A saved file used by this change has no valid version.");
           operations.push(operation);
         } catch (error) {
           operations.push(unavailable(branch.name, item.name, path, error));
@@ -755,6 +757,8 @@ export function applicationCaptureBlock(
   const pending = branchApplications(state, branchId).filter(
     (op) => op.status === "applied",
   );
+  if (blocked.some(op => op.status === "unavailable"))
+    return "Saving is unavailable because records of a change cannot be read. Check the details above.";
   return blocked.length || pending.length > 1
     ? "An unfinished change to your files blocks saving. Choose Put files back as they were, or look at the kept copies, first."
     : undefined;

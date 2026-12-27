@@ -4,7 +4,8 @@ import {
 } from "./application-records";
 import { throwIfCancelled } from "./copy-service";
 import type { FileSystemDirectoryAdapter } from "./fs-adapter";
-import { hashStream } from "./hash";
+import { hashStream, hashString } from "./hash";
+import type { ReconstructedRevision, VaultState } from "./types";
 import { isEventId } from "./ids";
 import { withProjectWriterLock } from "./locks";
 import { verifyStoredObject } from "./object-store";
@@ -39,7 +40,7 @@ async function checkCopy(vault: FileSystemDirectoryAdapter, path: string[], file
 // Only paths derived from a sealed plan can become candidates. A bad sibling
 // disqualifies the entire operation, even the files already checked.
 async function inspect(vault: FileSystemDirectoryAdapter, op: ApplicationOperation,
-  saved: Map<string, number>, signal?: AbortSignal): Promise<CopyReport> {
+  saved: Map<string, number>, checkedObjects: Map<string, Promise<void>>, signal?: AbortSignal): Promise<CopyReport> {
   const record = op.record!;
   const report: CopyReport = { copies: [], kept: [] };
   const staged = op.events.some(event => event.kind === "staged");
@@ -66,7 +67,11 @@ async function inspect(vault: FileSystemDirectoryAdapter, op: ApplicationOperati
       const inVersion = saved.get(file.sha256) === file.size;
       // After cleanup or a Drive restore the saved object can be the sole copy.
       // A recovery before staging may never have made a previous-file copy.
-      if (inVersion) await checkSaved(vault, file, signal);
+      if (inVersion) {
+        const key = file.sha256 + ":" + file.size;
+        if (!checkedObjects.has(key)) checkedObjects.set(key, checkSaved(vault, file, signal));
+        await checkedObjects.get(key);
+      }
       else if (side === "source" || record.beforeObjects?.[index])
         throw new Error("The saved version for a file is missing.");
       if (!present) {
@@ -95,11 +100,19 @@ async function readProject(vault: FileSystemDirectoryAdapter, projectId: string)
 }
 
 export async function reviewCopies(vault: FileSystemDirectoryAdapter, projectId: string,
-  signal?: AbortSignal): Promise<CopyReport> {
-  const state = await readProject(vault, projectId);
+  signal?: AbortSignal, progress?: (message: string) => void): Promise<CopyReport> {
+  return scanCopies(vault, await readProject(vault, projectId), signal, progress);
+}
+
+async function scanCopies(vault: FileSystemDirectoryAdapter, state: VaultState,
+  signal?: AbortSignal, progress?: (message: string) => void): Promise<CopyReport> {
   const saved = completedFiles(state);
+  const checkedObjects = new Map<string, Promise<void>>();
   const report: CopyReport = { copies: [], kept: [] };
-  for (const op of state.applicationOperations ?? []) {
+  const operations = state.applicationOperations ?? [];
+  throwIfCancelled(signal);
+  for (const [i, op] of operations.entries()) {
+    progress?.(`Checking change ${i + 1} of ${operations.length}`);
     throwIfCancelled(signal);
     if (!op.record || !isFinishedOperation(op)) {
       report.kept.push(op.relativePath + (op.error ? " - damaged records." : " - unfinished change."));
@@ -111,7 +124,7 @@ export async function reviewCopies(vault: FileSystemDirectoryAdapter, projectId:
       continue;
     }
     try {
-      const checked = await inspect(vault, op, saved, signal);
+      const checked = await inspect(vault, op, saved, checkedObjects, signal);
       report.copies.push(...checked.copies);
       report.kept.push(...checked.kept);
     } catch (error) {
@@ -122,16 +135,62 @@ export async function reviewCopies(vault: FileSystemDirectoryAdapter, projectId:
   return report;
 }
 
+// Compare with the verified records from this lock acquisition. Equality pins
+// every field, including IDs, checksums and the exact terminal event chain.
+async function unchanged(vault: FileSystemDirectoryAdapter, path: string[], expected: unknown) {
+  const text = await vault.readFileText(path);
+  if (JSON.stringify(JSON.parse(text)) !== JSON.stringify(expected))
+    throw new Error("A record changed. Review the copies again.");
+  return text;
+}
+
+async function checkVersion(vault: FileSystemDirectoryAdapter, revision: ReconstructedRevision) {
+  const id = revision.manifest.revisionId;
+  await unchanged(vault, ["completed", id + ".done.json"], revision.completion);
+  const manifest = await vault.readFileText(["revisions", id + ".manifest.json"]);
+  if (hashString(manifest) !== revision.completion.manifestSha256)
+    throw new Error("A saved version changed.");
+}
+
+async function checkOperation(vault: FileSystemDirectoryAdapter, op: ApplicationOperation) {
+  const root = op.relativePath.split("/");
+  await unchanged(vault, [...root, "plan.json"], op.record);
+  const events = await vault.getDirectory([...root, "events"]);
+  const entries = await events.listEntries();
+  if (entries.length !== op.events.length + (op.emptyEvents ?? 0))
+    throw new Error("The change records no longer match.");
+  const byNumber = new Map(op.events.map(event => [event.sequence, event]));
+  for (let i = 1; i <= entries.length; i++) {
+    const path = [String(i).padStart(6, "0") + ".json"];
+    const expected = byNumber.get(i);
+    if (expected) await unchanged(events, path, expected);
+    else if (await events.readFileText(path)) throw new Error("A change record was replaced.");
+  }
+}
+
 export function removeCopies(vault: FileSystemDirectoryAdapter, projectId: string,
-  confirmed: CopyReport, signal?: AbortSignal): Promise<CopyReport> {
+  confirmed: CopyReport, signal?: AbortSignal, progress?: (message: string) => void): Promise<CopyReport> {
   return withProjectWriterLock(projectId, async () => {
     if (await vault.queryPermission("readwrite") !== "granted")
       throw new Error("Reconnect the project to allow changes.");
-    const fresh = await reviewCopies(vault, projectId, signal);
+    const state = await readProject(vault, projectId);
+    const fresh = await scanCopies(vault, state, signal, progress).catch(error => {
+      if (!signal?.aborted) throw error;
+      return { copies: [] as Copy[], kept: ["Cancelled before any copies were removed."] };
+    });
+    const operations = new Map(state.applicationOperations?.map(op => [op.relativePath, op]));
+    const branches = new Map(state.branches.map(branch => [branch.branchId, branch]));
+    const revisions = new Map(state.revisions.map(r => [r.manifest.revisionId, r]));
+    const publications = new Set(state.revisions.map(r => r.manifest.revisionId + ".done.json"));
+    const witnesses = new Map<string, ReconstructedRevision>();
+    for (const revision of state.revisions)
+      if (revision.integrityStatus !== "corrupted")
+        for (const file of revision.manifest.files) witnesses.set(file.sha256, revision);
     const eligible = new Map(fresh.copies.map(file => [file.path, file]));
     const result: CopyReport = { copies: [], kept: fresh.kept };
     const stopped = new Set<string>();
-    for (const reviewed of confirmed.copies) {
+    for (const [i, reviewed] of confirmed.copies.entries()) {
+      if (!signal?.aborted) progress?.(`Removing copy ${i + 1} of ${confirmed.copies.length}`);
       const file = eligible.get(reviewed.path);
       if (!file || file.plan !== reviewed.plan || file.sha256 !== reviewed.sha256 ||
           file.size !== reviewed.size || stopped.has(file.plan) || signal?.aborted) {
@@ -139,11 +198,39 @@ export function removeCopies(vault: FileSystemDirectoryAdapter, projectId: strin
         continue;
       }
       try {
-        const state = await readProject(vault, projectId);
-        const op = state.applicationOperations?.find(o => o.record?.checksum === file.plan);
-        if (!op || !isFinishedOperation(op) || completedFiles(state).get(file.sha256) !== file.size)
-          throw new Error("The change or its saved version is no longer available.");
+        await unchanged(vault, ["project.json"], state.project);
+      } catch {
+        for (const c of confirmed.copies.slice(i)) result.kept.push(c.path + " - project changed or unreadable.");
+        break;
+      }
+      try {
         const path = file.path.split("/");
+        const [, branchId, operationId] = path;
+        const op = operations.get(path.slice(0, 3).join("/"));
+        const branch = branches.get(branchId);
+        const witness = witnesses.get(file.sha256);
+        if (!branch || !op || op.destinationBranchId !== branchId || op.operationId !== operationId ||
+            op.record?.checksum !== file.plan || !isFinishedOperation(op) || !witness ||
+            state.damagedBranchHeads[branchId] || state.competingHeads[branchId]?.length)
+          throw new Error("The change or its case is no longer available.");
+        const text = await unchanged(vault, ["branches", branchId + (branch.isMain ? ".json" : ".branch.json")], branch);
+        if (!branch.isMain) {
+          const marker = JSON.parse(await vault.readFileText(["branches", branchId + ".ready.json"]));
+          if (marker.branchId !== branchId || marker.projectId !== projectId || marker.recordSha256 !== hashString(text))
+            throw new Error("The case changed.");
+        }
+        // A competing head can appear without changing the previous head.
+        // Compare marker names only, without reading every version again.
+        const markers = (await (await vault.getDirectory(["completed"])).listEntries())
+          .filter(e => e.name.endsWith(".done.json"));
+        if (markers.length !== publications.size || markers.some(e => e.kind !== "file" || !publications.has(e.name)))
+          throw new Error("The list of saved versions changed. Review copies again.");
+        const head = revisions.get(state.branchHeads[branchId] ?? "");
+        if (head && head !== witness) await checkVersion(vault, head);
+        await checkOperation(vault, op);
+        const capture = revisions.get(op.capturedRevisionId ?? "");
+        if (capture && capture !== witness && capture !== head) await checkVersion(vault, capture);
+        await checkVersion(vault, witness);
         await checkSaved(vault, file, signal);
         await checkCopy(vault, path, file, signal);
         throwIfCancelled(signal);
