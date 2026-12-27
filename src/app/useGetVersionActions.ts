@@ -6,7 +6,7 @@ import {
   scanForReplace,
   type ApplicationOptions,
 } from "../engine/application-service";
-import { buildReplacePlan, replacePlanHash } from "../engine/apply-preview";
+import { buildReplacePlan, replacePlanHash, type KeptSpelling } from "../engine/apply-preview";
 import { getBranchBaseline, type WorkingFolderBindings } from "../engine/branch-state";
 import { caseLabel } from "../engine/case-lifecycle";
 import { discardedFolderBase, discardedFolderPath } from "../engine/discarded-paths";
@@ -22,6 +22,9 @@ export type GetVersionCheck = {
   branchId: string;
   revisionId: string;
   path: string;
+  /** The spelling kept on disk when it differs only in capital letters from `path`. */
+  diskPath?: string;
+  keptSpellings?: KeptSpelling[];
   /** "V3" */
   revisionLabel: string;
   /** "V3", or "V8 on <case>" when the version belongs to another case. */
@@ -108,11 +111,15 @@ export function useGetVersionActions({
         const revisionLabel = revision
           ? formatRevisionNumber(revision.manifest.displayNumber)
           : "that version";
+        const action = plan.actions[0];
+        const diskPath = action?.path ?? plan.keptSpellings.find((s) => s.entry === "file")?.diskPath ?? path;
         return {
           projectId: state.project.projectId,
           branchId: activeBranchId,
           revisionId,
           path,
+          diskPath,
+          keptSpellings: plan.keptSpellings,
           revisionLabel,
           fromLabel:
             revision && revision.manifest.branchId !== activeBranchId
@@ -126,8 +133,8 @@ export function useGetVersionActions({
           planHash: replacePlanHash(plan),
           blockers: plan.blockers,
           hasUnsavedEdits:
-            scan.added.some((f) => f.path === path) ||
-            scan.modified.some((m) => m.current.path === path),
+            scan.added.some((f) => f.path === diskPath) ||
+            scan.modified.some((m) => m.current.path === diskPath),
           keptFolder: discardedFolderPath(discardedFolderBase(new Date())).join("/"),
         };
       },
@@ -166,10 +173,13 @@ export function useGetVersionActions({
             paths: [request.path],
             expectedPlanHash: request.planHash,
           });
+          const targetFile = request.diskPath ?? request.path;
           if (context.current())
             setStatusBanner({
               type: "success",
-              message: `${request.revisionLabel} of ${request.path} is in your working folder. Save to keep it, or Discard to undo.${
+              message: `${request.revisionLabel} of ${targetFile} is in your working folder${
+                targetFile !== request.path ? ` (spelled ${request.path} in ${request.revisionLabel}; name on disk kept)` : ""
+              }. Save to keep it, or Discard to undo.${
                 result.keptAs ? ` The file it replaced is kept in ${result.keptAs}.` : ""
               }`,
             });

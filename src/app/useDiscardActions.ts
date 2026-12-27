@@ -57,9 +57,14 @@ export function discardAllPaths(scan: ScanResult, baseline: RevisionManifest): s
 export const discardedCount = (plan: Pick<ReplacePlan, "actions" | "folderActions">) =>
   plan.actions.length + plan.folderActions.length;
 
-export function discardSuccessMessage(result: Pick<ReplaceWorkingFilesResult, "plan" | "keptAs" | "keptInsideOnly">) {
+export function discardSuccessMessage(
+  result: Pick<ReplaceWorkingFilesResult, "plan" | "keptAs" | "keptInsideOnly">,
+) {
   const n = discardedCount(result.plan);
   const parts = [`Discarded ${n} ${n === 1 ? "change" : "changes"}.`];
+  if (result.plan.keptSpellings.length) {
+    parts.push("Names on disk kept their capital letters.");
+  }
   if (result.keptAs) parts.push(`A copy is in ${result.keptAs}.`);
   if (result.keptInsideOnly.length)
     parts.push(

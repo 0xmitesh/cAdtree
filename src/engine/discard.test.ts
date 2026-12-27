@@ -819,7 +819,8 @@ test("an unreadable file that differs only in capitals from one to put back stop
   lockFile(f.main, "gone.txt");
   const { plan, confirm } = await attempt(f, ["Gone.txt"]);
   assert.equal(plan.ready, false);
-  assert.match(plan.blockers.join(" "), /"gone\.txt" was saved as "Gone\.txt"/);
+  assert.match(plan.blockers.join(" "), /Can't read gone\.txt/);
+  assert.ok(plan.keptSpellings.some((s) => s.diskPath === "gone.txt" && s.wantedPath === "Gone.txt"));
   await assert.rejects(confirm);
   assert.deepEqual(await f.ops(), [], "no operation record");
 });

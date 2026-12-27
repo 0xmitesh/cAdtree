@@ -7,6 +7,7 @@ import type { ProgressUpdate } from "../engine/types";
 import type { DiscardReview, DiscardSelection } from "../app/useDiscardActions";
 import { Modal, Notice, OperationProgress } from "./ui";
 import { plural } from "../utils/format";
+import { KeptSpellingsNotice } from "./KeptSpellingsNotice";
 
 /** What the Changes view and the Bring back dialog need to discard unsaved changes. */
 export interface DiscardController {
@@ -149,9 +150,15 @@ export function DiscardDialog({
                   ? `${plural(count, "change", "changes")} will be discarded`
                   : unread
                     ? "Some files could not be read, so nothing can be discarded."
-                    : "There are no unsaved changes to discard."}
+                    : plan.keptSpellings.length
+                      ? "Only capital letters differ; contents already match the saved version."
+                      : "There are no unsaved changes to discard."}
               </strong>
             </p>
+            <KeptSpellingsNotice
+              spellings={plan.keptSpellings}
+              fromLabel="the saved version"
+            />
             {nothing ? null : (
               <p className="muted small">
                 These files go back to how they were in the last saved version. Other

@@ -44,6 +44,7 @@ function fakePlan(actions: ReplacePlan["actions"], folderActions: ReplacePlan["f
     reason: "",
     actions,
     folderActions,
+    keptSpellings: [],
     blockers,
     ready: !blockers.length,
   };

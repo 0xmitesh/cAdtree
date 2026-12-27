@@ -3,6 +3,7 @@ import { ReplacePlanChangedError } from "../engine/apply-preview";
 import type { ProgressUpdate } from "../engine/types";
 import type { GetVersionCheck, GetVersionController } from "../app/useGetVersionActions";
 import { Modal, Notice, OperationProgress } from "./ui";
+import { KeptSpellingsNotice } from "./KeptSpellingsNotice";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -92,6 +93,12 @@ export function GetVersionDialog({
               your working folder? It will show as an unsaved change.
             </p>
           )}
+          {check.keptSpellings?.length ? (
+            <KeptSpellingsNotice
+              spellings={check.keptSpellings}
+              fromLabel={check.revisionLabel}
+            />
+          ) : null}
           {blocked ? <Notice type="error">{blocked}</Notice> : null}
           {!blocked && check.hasUnsavedEdits ? (
             <Notice type="info">

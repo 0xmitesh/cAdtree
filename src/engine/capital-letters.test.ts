@@ -1,6 +1,9 @@
-// A browser cannot rename a file in place, so cAdtree cannot change only the
-// capital letters in a name. Review refuses it before any write, and an
-// operation that an older version left unfinished can still be put back.
+// Option D: when only capital letters differ between a saved version and disk,
+// Bring back, Copy files, Discard and Get this version write file contents into
+// the spelling already on disk (no renames, no temp names, no second folders),
+// surface both spellings in review, keep component identity for unambiguous
+// case-only hand renames, and still recover interrupted operations (including
+// ones recorded by the older app version). Ambiguous collisions stay blocked.
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -14,11 +17,14 @@ import {
   prepareApplyPreview,
   buildApplyPreview,
   buildReplacePlan,
+  replacePlanHash,
 } from "./apply-preview";
 import {
+  applyAndSave,
   applicationReview,
   createEventFolder,
   recoverApplication,
+  replaceWorkingFiles,
   scanForReplace,
 } from "./application-service";
 import {
@@ -33,9 +39,15 @@ import {
   type ApplicationRecord,
 } from "./application-records";
 import { getBranchBaseline } from "./branch-state";
+import { classifyScanCaseChanges } from "./case-paths";
 import { hashString } from "./hash";
 import { readVerifiedInventory, inventorySignature } from "./copy-service";
+import { scanBranchChanges } from "./scanner";
+import { createReferenceReview, importReferenceAttachment } from "./references";
+import { layoutRevisions } from "../history/layout";
+import { fileHistory } from "../history/file-history";
 import { applyReviewed } from "./fixtures";
+import { REAL_LIMITS } from "./path-limits";
 
 const notes = { problem: "", modification: "Saved", observations: "" };
 const MAIN = "branch-main";
@@ -44,6 +56,8 @@ const inventory = async (dir: FileSystemDirectoryAdapter) =>
   inventorySignature(await readVerifiedInventory(dir));
 const write = (dir: FileSystemDirectoryAdapter, path: string, text: string) =>
   dir.writeFileText(path.split("/"), text);
+const mem = (name: string, caseInsensitive: boolean) =>
+  new InMemoryFileSystemAdapter(name, null, { caseInsensitive });
 /** Renames a file or a whole top folder the way a file manager would. */
 async function replace(
   dir: FileSystemDirectoryAdapter,
@@ -55,12 +69,19 @@ async function replace(
   await write(dir, to, text);
 }
 
-/** V1 holds `older`, V2 (the latest, and on disk) holds `newer`. */
-async function renamed(older: string, newer: string) {
-  const vault = new InMemoryFileSystemAdapter("Vault"),
-    main = new InMemoryFileSystemAdapter("Main");
+/** V1 holds `older` ("older bytes"), V2 (latest, on disk) holds `newer` ("newer bytes"). */
+async function renamed(
+  older: string,
+  newer: string,
+  options: { caseInsensitive?: boolean; newerText?: string; olderText?: string } = {},
+) {
+  const ci = options.caseInsensitive ?? false;
+  const project = mem("Project", ci);
+  const vault = await project.getDirectory(["vault"], { create: true });
+  const working = await project.getDirectory(["working"], { create: true });
+  const main = await working.getDirectory(["main"], { create: true });
   const folders: Record<string, FileSystemDirectoryAdapter> = { [MAIN]: main };
-  await write(main, older, "older bytes");
+  await write(main, older, options.olderText ?? "older bytes");
   await write(main, "other.txt", "o1");
   await initializeProjectVault(main, vault, "Capitals");
   const save = async (summary: string) =>
@@ -73,7 +94,7 @@ async function renamed(older: string, newer: string) {
       })
     ).revision.manifest.revisionId;
   const v1 = await save("First");
-  await replace(main, older, newer, "newer bytes");
+  await replace(main, older, newer, options.newerText ?? "newer bytes");
   await write(main, "other.txt", "o2");
   const v2 = await save("Second");
   const bringBack = async () => {
@@ -93,185 +114,489 @@ async function renamed(older: string, newer: string) {
         ]),
     );
     const plan = buildApplyPreview(prepared.context, choices, "Bring back V1");
-    return { plan, review: applicationReview(plan, choices) };
+    return { plan, review: applicationReview(plan, choices), context: prepared.context };
   };
-  return { vault, main, folders, v1, v2, save, bringBack };
+  return { project, vault, main, folders, v1, v2, save, bringBack };
 }
 
 const cases: [string, string, string, string, string][] = [
-  // label, V1 path, V2 path, name now, name V1 wants
+  // label, V1 path, V2 path (on disk), outermost disk spelling, outermost V1 spelling
   ["a file", "Bracket.SLDPRT", "BRACKET.SLDPRT", "BRACKET.SLDPRT", "Bracket.SLDPRT"],
   ["a file, the other way", "BRACKET.SLDPRT", "bracket.sldprt", "bracket.sldprt", "BRACKET.SLDPRT"],
   ["a file in folders", "Parts/Sub/Arm.prt", "Parts/Sub/arm.prt", "Parts/Sub/arm.prt", "Parts/Sub/Arm.prt"],
-  ["a folder", "Parts/arm.prt", "parts/arm.prt", "parts", "Parts"],
-  ["a nested folder", "Parts/Sub/arm.prt", "Parts/sub/arm.prt", "Parts/sub", "Parts/Sub"],
+  ["a parent folder", "Parts/arm.prt", "parts/arm.prt", "parts", "Parts"],
+  ["a deeper folder", "Parts/Sub/arm.prt", "Parts/sub/arm.prt", "Parts/sub", "Parts/Sub"],
 ];
 
-test("Bring back refuses a change of capital letters only, with the way out, before any write", async () => {
-  for (const [label, older, newer, now, wanted] of cases) {
-    const f = await renamed(older, newer);
-    const { plan, review } = await f.bringBack();
-    assert.equal(plan.ready, false, label);
-    assert.deepEqual(
-      plan.blockers,
-      [
-        `"${now}" is spelled "${wanted}" in V1. cAdtree cannot change only the capital letters in a name, so nothing was changed. Use "Create design case from this version" to open V1 in its own folder.`,
-      ],
-      label,
-    );
-    const before = await inventory(f.main);
-    await assert.rejects(
-      applyReviewed(f.vault, review, { workingFolders: f.folders }),
-      /capital letters/,
-      label,
-    );
-    assert.equal(await inventory(f.main), before, label);
-    assert.deepEqual(
-      branchApplications(await openExistingVault(f.vault), MAIN),
-      [],
-      label,
-    );
-  }
+test("InMemoryFileSystemAdapter models case-insensitive and case-sensitive disks faithfully", async () => {
+  const insensitive = mem("NTFS", true);
+  await write(insensitive, "Parts/Bracket.SLDPRT", "one");
+  assert.equal(await insensitive.readFileText(["parts", "bracket.sldprt"]), "one");
+  assert.equal(await insensitive.hasFile(["PARTS", "BRACKET.SLDPRT"]), true);
+  assert.equal(await insensitive.hasDirectory(["parts"]), true);
+  await insensitive.writeFileText(["parts", "bracket.sldprt"], "two");
+  const rootEntries = await insensitive.listEntries();
+  assert.deepEqual(rootEntries.map((e) => e.name), ["Parts"]);
+  const partsEntries = await (await insensitive.getDirectory(["parts"])).listEntries();
+  assert.deepEqual(partsEntries.map((e) => e.name), ["Bracket.SLDPRT"]);
+  assert.equal(await insensitive.readFileText(["Parts", "Bracket.SLDPRT"]), "two");
+  await assert.rejects(
+    insensitive.writeFileText(["parts", "BRACKET.SLDPRT"], "x", { exclusive: true }),
+    /Destination conflict/,
+  );
+
+  const sensitive = mem("ext4", false);
+  await write(sensitive, "Parts/Bracket.SLDPRT", "one");
+  await write(sensitive, "parts/bracket.sldprt", "two");
+  assert.deepEqual(
+    (await sensitive.listEntries()).map((e) => e.name).sort(),
+    ["Parts", "parts"],
+  );
+  assert.equal(await sensitive.readFileText(["Parts", "Bracket.SLDPRT"]), "one");
+  assert.equal(await sensitive.readFileText(["parts", "bracket.sldprt"]), "two");
+  // Exclusive writes still enforce cross-platform case-insensitive collisions.
+  await assert.rejects(
+    sensitive.writeFileText(["Parts", "BRACKET.SLDPRT"], "x", { exclusive: true }),
+    /Destination conflict/,
+  );
 });
 
-test("the way out that the refusal names works", async () => {
-  for (const [label, older, newer] of cases) {
-    const f = await renamed(older, newer);
-    const before = await inventory(f.main);
+for (const diskMode of [true, false]) {
+  const diskLabel = diskMode ? "case-insensitive disk" : "case-sensitive disk";
+
+  test(`Bring back restores contents and keeps disk spelling (${diskLabel})`, async () => {
+    for (const [label, older, newer, diskSpell, wantedSpell] of cases) {
+      const f = await renamed(older, newer, { caseInsensitive: diskMode });
+      const { plan, review } = await f.bringBack();
+      assert.equal(plan.ready, true, `${diskLabel} / ${label}: ${plan.blockers.join(" ")}`);
+      assert.ok(
+        plan.keptSpellings.some((s) => s.diskPath === diskSpell && s.wantedPath === wantedSpell),
+        `${diskLabel} / ${label}: ${JSON.stringify(plan.keptSpellings)}`,
+      );
+      assert.deepEqual(plan.folderActions, [], `${diskLabel} / ${label}: no folder create/remove`);
+      const saved = await applyAndSave(f.vault, review, { workingFolders: f.folders });
+      assert.equal(saved.status, "saved", `${diskLabel} / ${label}`);
+      // Disk spelling is preserved, bytes are restored, no duplicate entries.
+      assert.equal(await f.main.readFileText(newer.split("/")), "older bytes", `${diskLabel} / ${label}`);
+      const inv = await readVerifiedInventory(f.main);
+      assert.ok(inv.files.some((file) => file.path === newer), `${diskLabel} / ${label}`);
+      assert.ok(!inv.files.some((file) => file.path === older), `${diskLabel} / ${label}`);
+      // Auto-saved version records what is actually on disk.
+      assert.ok(saved.revision.manifest.files.some((file) => file.path === newer));
+      assert.ok(!saved.revision.manifest.files.some((file) => file.path === older));
+      // Component identity stays intact across the bring-back save.
+      const state = await openExistingVault(f.vault);
+      assert.equal(state.components?.status, "available");
+      const v1Id = state.components!.revisions[f.v1].files.find((x) => x.path === older)!.componentId;
+      const v3Id = state.components!.revisions[saved.revision.manifest.revisionId].files.find((x) => x.path === newer)!.componentId;
+      assert.equal(v3Id, v1Id, `${diskLabel} / ${label}: componentId preserved`);
+    }
+  });
+
+  test(`Bring back with identical bytes writes nothing and lists both spellings (${diskLabel})`, async () => {
+    const f = await renamed("Bracket.SLDPRT", "BRACKET.SLDPRT", {
+      caseInsensitive: diskMode,
+      olderText: "same bytes",
+      newerText: "same bytes",
+    });
+    const { plan } = await f.bringBack();
+    assert.equal(plan.ready, true);
+    assert.deepEqual(
+      plan.actions.map((a) => a.path),
+      ["other.txt"],
+    );
+    assert.ok(
+      plan.keptSpellings.some(
+        (s) => s.diskPath === "BRACKET.SLDPRT" && s.wantedPath === "Bracket.SLDPRT" && s.unchanged,
+      ),
+    );
+  });
+
+  test(`Copy files restores contents into destination spelling (${diskLabel})`, async () => {
+    for (const [label, destPath, casePath, wantedSpell, diskSpell] of cases) {
+      const vault = mem("Vault", diskMode),
+        main = mem("Main", diskMode);
+      const folders: Record<string, FileSystemDirectoryAdapter> = { [MAIN]: main };
+      await write(main, destPath, "one");
+      await write(main, "other.txt", "o1");
+      await initializeProjectVault(main, vault, "Capitals");
+      const first = await captureRevision(main, vault, {
+        branchId: MAIN,
+        summary: "First",
+        notes,
+        workingFolders: folders,
+      });
+      const created = await createDesignBranch({
+        vaultDir: vault,
+        destinationParent: mem("Cases", diskMode),
+        workingFolders: folders,
+        sourceRevisionId: first.revision.manifest.revisionId,
+        name: "Lighter",
+        reason: "",
+      });
+      await replace(created.workingDir, destPath, casePath, "two");
+      await write(created.workingDir, "other.txt", "o2");
+      const saved = await captureRevision(created.workingDir, vault, {
+        branchId: created.branch.branchId,
+        summary: "Capitals",
+        notes,
+        workingFolders: { ...folders, [created.branch.branchId]: created.workingDir },
+      });
+      const prepared = prepareApplyPreview(
+        await openExistingVault(vault),
+        saved.revision.manifest.revisionId,
+        MAIN,
+      );
+      if (prepared.status !== "available") throw new Error(prepared.reason);
+      const choices = Object.fromEntries(
+        prepared.context.rows
+          .filter((row) => row.kind === "available")
+          .map((row) => [row.path, { selected: true, decision: "use-source" as const }]),
+      );
+      const plan = buildApplyPreview(prepared.context, choices, "");
+      assert.equal(plan.ready, true, `${diskLabel} / ${label}: ${plan.blockers.join(" ")}`);
+      assert.ok(
+        plan.keptSpellings.some((s) => s.diskPath === diskSpell && s.wantedPath === wantedSpell),
+        `${diskLabel} / ${label}: ${JSON.stringify(plan.keptSpellings)}`,
+      );
+      const applied = await applyAndSave(vault, applicationReview(plan, choices), {
+        workingFolders: { ...folders, [created.branch.branchId]: created.workingDir },
+      });
+      assert.equal(applied.status, "saved", `${diskLabel} / ${label}`);
+      assert.equal(await main.readFileText(destPath.split("/")), "two");
+      assert.equal(await main.readFileText(["other.txt"]), "o2");
+      const inv = await readVerifiedInventory(main);
+      assert.ok(inv.files.some((file) => file.path === destPath));
+      assert.ok(!inv.files.some((file) => file.path === casePath));
+    }
+  });
+
+  test(`Copy files adding a new file inside a differently-cased folder keeps disk folder and componentId (${diskLabel})`, async () => {
+    const vault = mem("Vault", diskMode),
+      main = mem("Main", diskMode);
+    const folders: Record<string, FileSystemDirectoryAdapter> = { [MAIN]: main };
+    await write(main, "Parts/arm.prt", "one");
+    await initializeProjectVault(main, vault, "Capitals");
+    const first = await captureRevision(main, vault, {
+      branchId: MAIN,
+      summary: "First",
+      notes,
+      workingFolders: folders,
+    });
     const created = await createDesignBranch({
-      vaultDir: f.vault,
-      destinationParent: new InMemoryFileSystemAdapter("Cases"),
-      workingFolders: f.folders,
-      sourceRevisionId: f.v1,
-      name: "From V1",
+      vaultDir: vault,
+      destinationParent: mem("Cases", diskMode),
+      workingFolders: folders,
+      sourceRevisionId: first.revision.manifest.revisionId,
+      name: "Lighter",
       reason: "",
     });
-    assert.equal(
-      await created.workingDir.readFileText(older.split("/")),
-      "older bytes",
-      label,
+    await replace(created.workingDir, "Parts/arm.prt", "parts/arm.prt", "one");
+    await write(created.workingDir, "parts/new.prt", "brand new");
+    const caseSave = await captureRevision(created.workingDir, vault, {
+      branchId: created.branch.branchId,
+      summary: "Add inside parts",
+      notes,
+      workingFolders: { ...folders, [created.branch.branchId]: created.workingDir },
+    });
+    const prepared = prepareApplyPreview(
+      await openExistingVault(vault),
+      caseSave.revision.manifest.revisionId,
+      MAIN,
     );
-    assert.equal(await inventory(f.main), before, label);
-  }
+    if (prepared.status !== "available") throw new Error(prepared.reason);
+    const choices = Object.fromEntries(
+      prepared.context.rows
+        .filter((row) => row.kind === "available")
+        .map((row) => [row.path, { selected: true, decision: "use-source" as const }]),
+    );
+    const plan = buildApplyPreview(prepared.context, choices, "");
+    assert.equal(plan.ready, true, plan.blockers.join(" "));
+    assert.deepEqual(plan.folderActions, []);
+    const applied = await applyAndSave(vault, applicationReview(plan, choices), {
+      workingFolders: { ...folders, [created.branch.branchId]: created.workingDir },
+    });
+    assert.equal(applied.status, "saved");
+    assert.equal(await main.readFileText(["Parts", "new.prt"]), "brand new");
+    assert.deepEqual(
+      (await main.listEntries()).map((e) => e.name),
+      ["Parts"],
+    );
+    const state = await openExistingVault(vault);
+    assert.equal(state.components?.status, "available");
+    const srcComp = state.components!.revisions[caseSave.revision.manifest.revisionId].files.find(
+      (x) => x.path === "parts/new.prt",
+    )!.componentId;
+    const dstComp = state.components!.revisions[applied.revision.manifest.revisionId].files.find(
+      (x) => x.path === "Parts/new.prt",
+    )!.componentId;
+    assert.equal(dstComp, srcComp);
+  });
+
+  test(`Discard restores contents, keeps disk spelling, and handles Gap A honestly (${diskLabel})`, async () => {
+    for (const [label, saved, onDisk, diskSpell, wantedSpell] of cases) {
+      const f = await renamed("unrelated.txt", saved, {
+        caseInsensitive: diskMode,
+        newerText: "saved bytes",
+      });
+      await replace(f.main, saved, onDisk, "edited bytes");
+      await write(f.main, "other.txt", "other edited");
+      const state = await openExistingVault(f.vault);
+      const baseline = getBranchBaseline(state, MAIN)!;
+      const scan = await scanForReplace(f.main, MAIN, baseline);
+      const paths = [
+        ...new Set([
+          ...scan.added.map((file) => file.path),
+          ...scan.modified.map((m) => m.current.path),
+          ...scan.deleted.map((file) => file.path),
+          ...scan.addedDirectories,
+          ...scan.deletedDirectories,
+        ]),
+      ];
+      const plan = buildReplacePlan(state, scan, baseline.revisionId, paths);
+      assert.equal(plan.ready, true, `${diskLabel} / ${label}: ${plan.blockers.join(" ")}`);
+      assert.ok(
+        plan.keptSpellings.some((s) => s.diskPath === diskSpell && s.wantedPath === wantedSpell),
+        `${diskLabel} / ${label}: ${JSON.stringify(plan.keptSpellings)}`,
+      );
+      assert.deepEqual(plan.folderActions, [], `${diskLabel} / ${label}: no folder create/remove`);
+      const res = await replaceWorkingFiles(f.vault, f.project, {
+        mode: "discard",
+        projectId: state.project.projectId,
+        branchId: MAIN,
+        targetRevisionId: baseline.revisionId,
+        paths,
+        expectedPlanHash: replacePlanHash(plan),
+        workingFolders: f.folders,
+      });
+      assert.equal(res.operation.status, "done");
+      assert.equal(await f.main.readFileText(onDisk.split("/")), "saved bytes", label);
+      assert.equal(await f.main.readFileText(["other.txt"]), "o2", label);
+      assert.ok(res.keptAs, label);
+      const keptDir = await f.project.getDirectory(res.keptAs!.split("/"));
+      assert.equal(await keptDir.readFileText(onDisk.split("/")), "edited bytes", label);
+
+      // Gap A: rescan afterwards classifies the spelling difference separately,
+      // with zero confusing Added/Deleted files or folders.
+      const afterScan = await scanBranchChanges(f.main, MAIN, baseline);
+      const classified = classifyScanCaseChanges(afterScan);
+      assert.deepEqual(classified.added, [], `${diskLabel} / ${label}`);
+      assert.deepEqual(classified.deleted, [], `${diskLabel} / ${label}`);
+      assert.deepEqual(classified.modifiedWithSpelling, [], `${diskLabel} / ${label}`);
+      assert.deepEqual(classified.addedDirectories, [], `${diskLabel} / ${label}`);
+      assert.deepEqual(classified.deletedDirectories, [], `${diskLabel} / ${label}`);
+      assert.equal(classified.spellingOnlyFiles.length, 1, `${diskLabel} / ${label}`);
+      assert.equal(classified.spellingOnlyFiles[0].to, onDisk);
+      assert.equal(classified.spellingOnlyFiles[0].from, saved);
+    }
+  });
+
+  test(`Discard on spelling-only difference writes nothing and explains plainly (${diskLabel})`, async () => {
+    const f = await renamed("unrelated.txt", "Bracket.SLDPRT", {
+      caseInsensitive: diskMode,
+      newerText: "saved bytes",
+    });
+    await replace(f.main, "Bracket.SLDPRT", "BRACKET.SLDPRT", "saved bytes");
+    const state = await openExistingVault(f.vault);
+    const baseline = getBranchBaseline(state, MAIN)!;
+    const scan = await scanForReplace(f.main, MAIN, baseline);
+    const plan = buildReplacePlan(state, scan, baseline.revisionId, [
+      "BRACKET.SLDPRT",
+      "Bracket.SLDPRT",
+    ]);
+    assert.equal(plan.ready, false);
+    assert.ok(plan.blockers.some((b) => /contents already match/i.test(b)));
+    assert.ok(plan.blockers.some((b) => /file manager/i.test(b)));
+    assert.ok(plan.keptSpellings.some((s) => s.diskPath === "BRACKET.SLDPRT" && s.wantedPath === "Bracket.SLDPRT" && s.unchanged));
+  });
+
+  test(`Get this version restores contents into disk spelling and keeps identity (${diskLabel})`, async () => {
+    for (const [label, older, newer, diskSpell, wantedSpell] of cases) {
+      const f = await renamed(older, newer, { caseInsensitive: diskMode });
+      const state = await openExistingVault(f.vault);
+      const scan = await scanForReplace(f.main, MAIN, getBranchBaseline(state, MAIN)!);
+      const plan = buildReplacePlan(state, scan, f.v1, [older], "restore-file");
+      assert.equal(plan.ready, true, `${diskLabel} / ${label}: ${plan.blockers.join(" ")}`);
+      assert.ok(
+        plan.keptSpellings.some((s) => s.diskPath === diskSpell && s.wantedPath === wantedSpell),
+        `${diskLabel} / ${label}: ${JSON.stringify(plan.keptSpellings)}`,
+      );
+      const res = await replaceWorkingFiles(f.vault, f.project, {
+        mode: "restore-file",
+        projectId: state.project.projectId,
+        branchId: MAIN,
+        targetRevisionId: f.v1,
+        paths: [older],
+        expectedPlanHash: replacePlanHash(plan),
+        workingFolders: f.folders,
+      });
+      assert.equal(res.operation.status, "done");
+      assert.equal(await f.main.readFileText(newer.split("/")), "older bytes", label);
+      const inv = await readVerifiedInventory(f.main);
+      assert.ok(inv.files.some((file) => file.path === newer), label);
+      assert.ok(!inv.files.some((file) => file.path === older), label);
+    }
+  });
+}
+
+test("cases that stay blocked: colliding entries on disk or in a saved version, and file/folder clash", async () => {
+  // 1. Two entries on disk differing only in capitals (case-sensitive disk).
+  const f = await renamed("Bracket.SLDPRT", "BRACKET.SLDPRT", { caseInsensitive: false });
+  await write(f.main, "Bracket.SLDPRT", "both on disk");
+  const state = await openExistingVault(f.vault);
+  const scan = await scanForReplace(f.main, MAIN, getBranchBaseline(state, MAIN)!);
+  const discardPlan = buildReplacePlan(state, scan, getBranchBaseline(state, MAIN)!.revisionId, [
+    "Bracket.SLDPRT",
+    "BRACKET.SLDPRT",
+  ]);
+  assert.equal(discardPlan.ready, false);
+  assert.match(discardPlan.blockers.join(" "), /Both "BRACKET\.SLDPRT" and "Bracket\.SLDPRT"/);
+
+  const getPlan = buildReplacePlan(state, scan, f.v1, ["Bracket.SLDPRT"], "restore-file");
+  assert.equal(getPlan.ready, false);
+  assert.match(getPlan.blockers.join(" "), /Both "BRACKET\.SLDPRT" and "Bracket\.SLDPRT"/);
+
+  // 2. Two entries in one saved version (destination AND source) differing only in capitals.
+  // captureRevision already refuses saving such a snapshot, so inject the colliding
+  // manifest into the in-memory VaultState directly (as from an older/external snapshot).
+  const state2 = await openExistingVault(f.vault);
+  const v2Entry = state2.revisions.find((r) => r.manifest.revisionId === f.v2)!;
+  const dupFile = { ...v2Entry.manifest.files.find((x) => x.path === "BRACKET.SLDPRT")!, path: "Bracket.SLDPRT" };
+  const collidingState = {
+    ...state2,
+    revisions: state2.revisions.map((r) =>
+      r.manifest.revisionId === f.v2
+        ? {
+            ...r,
+            manifest: {
+              ...r.manifest,
+              files: [...r.manifest.files, dupFile],
+            },
+          }
+        : r,
+    ),
+  };
+  const prepared = prepareApplyPreview(collidingState, f.v1, MAIN, "revert");
+  assert.equal(prepared.status, "available");
+  const choices = Object.fromEntries(
+    prepared.context.rows
+      .filter((r) => r.kind === "available")
+      .map((r) => [r.path, { selected: true, decision: "use-source" as const }]),
+  );
+  const applyPlan = buildApplyPreview(prepared.context, choices, "Bring back V1");
+  assert.equal(applyPlan.ready, false);
+  assert.match(applyPlan.blockers.join(" "), /Both "BRACKET\.SLDPRT" and "Bracket\.SLDPRT"/);
+
+  // Also when the colliding saved version is the source of Get this version.
+  await f.main.removeEntry(["Bracket.SLDPRT"]);
+  const scanAfter = await scanForReplace(f.main, MAIN, getBranchBaseline(collidingState, MAIN)!);
+  const getFromBoth = buildReplacePlan(collidingState, scanAfter, f.v2, ["Bracket.SLDPRT"], "restore-file");
+  assert.equal(getFromBoth.ready, false);
+  assert.match(getFromBoth.blockers.join(" "), /Both "BRACKET\.SLDPRT" and "Bracket\.SLDPRT"/);
+
+  // 3. File/folder clash under folded name (disk has file `parts`, V1 wants `Parts/arm.prt`).
+  const clash = await renamed("Parts/arm.prt", "parts", { caseInsensitive: false });
+  const clashPrep = await clash.bringBack();
+  assert.equal(clashPrep.plan.ready, false);
+  assert.ok(clashPrep.plan.collisions.some((c) => /parts/i.test(c)));
 });
 
-test("Copy files refuses a change of capital letters only and names the case", async () => {
-  const vault = new InMemoryFileSystemAdapter("Vault"),
-    main = new InMemoryFileSystemAdapter("Main");
-  const folders: Record<string, FileSystemDirectoryAdapter> = { [MAIN]: main };
-  await write(main, "Bracket.SLDPRT", "one");
-  await write(main, "other.txt", "o1");
-  await initializeProjectVault(main, vault, "Capitals");
+test("path-limit check uses the real on-disk path", async () => {
+  const f = await renamed("Bracket.SLDPRT", "BRACKET.SLDPRT", { caseInsensitive: true });
+  const { context } = await f.bringBack();
+  const choices = Object.fromEntries(
+    context.rows
+      .filter((r) => r.kind === "available")
+      .map((r) => [r.path, { selected: true, decision: "use-source" as const }]),
+  );
+  const tooLongRoot = "C:/" + "x".repeat(REAL_LIMITS.windows["file-write"] - 5);
+  const plan = buildApplyPreview(context, choices, "", tooLongRoot);
+  assert.equal(plan.ready, false);
+  assert.ok(plan.blockers.some((b) => b.includes("BRACKET.SLDPRT")));
+});
+
+test("Gap B: hand rename differing only in capitals keeps componentId, history, and references", async () => {
+  for (const [label, older, newer] of cases) {
+    const f = await renamed(older, newer, { caseInsensitive: true });
+    // Attach a reference to the component in V1 before checking continuity across V2.
+    const state = await openExistingVault(f.vault);
+    const v1Id = state.components!.revisions[f.v1].files.find((x) => x.path === older)!.componentId;
+    const v2Id = state.components!.revisions[f.v2].files.find((x) => x.path === newer)!.componentId;
+    assert.equal(v2Id, v1Id, `${label}: componentId preserved across hand rename`);
+    const graph = layoutRevisions(state, MAIN);
+    const fh = fileHistory(state, graph, older, MAIN, null, v1Id);
+    const v2Record = fh.records.get(f.v2);
+    assert.equal(v2Record?.status, "Renamed", `${label}: fileHistory records Renamed`);
+    assert.equal(v2Record?.previousPath, older, label);
+  }
+
+  // Reference pinned to componentId follows the case-only hand rename.
+  const project = mem("RefCapitals", true);
+  const vault = await project.getDirectory(["vault"], { create: true });
+  const main = await project.getDirectory(["working", "main"], { create: true });
+  const folders = { [MAIN]: main };
+  await write(main, "Parts/Pin.SLDPRT", "v1");
+  await initializeProjectVault(main, vault, "Refs");
   const first = await captureRevision(main, vault, {
     branchId: MAIN,
     summary: "First",
     notes,
     workingFolders: folders,
   });
-  const created = await createDesignBranch({
-    vaultDir: vault,
-    destinationParent: new InMemoryFileSystemAdapter("Cases"),
-    workingFolders: folders,
-    sourceRevisionId: first.revision.manifest.revisionId,
-    name: "Lighter",
-    reason: "",
-  });
-  await replace(created.workingDir, "Bracket.SLDPRT", "BRACKET.SLDPRT", "two");
-  await write(created.workingDir, "other.txt", "o2");
-  const saved = await captureRevision(created.workingDir, vault, {
-    branchId: created.branch.branchId,
-    summary: "Capitals",
+  const initState = await openExistingVault(vault);
+  const importedState = await importReferenceAttachment(
+    vault,
+    initState.project.projectId,
+    new File([new Uint8Array([1, 2, 3])], "spec.pdf", { type: "application/pdf" }),
+    { title: "Spec", description: "", tags: [] },
+  );
+  const importedRef = importedState.references!.library[0];
+  const importedVer = importedRef.versions[0];
+  const pinId = importedState.components!.revisions[first.revision.manifest.revisionId].files.find(
+    (x) => x.path === "Parts/Pin.SLDPRT",
+  )!.componentId;
+  const sc1 = await scanBranchChanges(main, MAIN, first.revision.manifest);
+  const second = await captureRevision(main, vault, {
+    branchId: MAIN,
+    summary: "Attach spec",
     notes,
-    workingFolders: {
-      ...folders,
-      [created.branch.branchId]: created.workingDir,
-    },
+    workingFolders: folders,
+    referenceReview: createReferenceReview(importedState, sc1, [
+      {
+        referenceId: importedRef.referenceId,
+        versionId: importedVer.versionId,
+        locator: "p.1",
+        explanation: "Tolerance",
+        component: { kind: "existing", componentId: pinId },
+      },
+    ]),
   });
-  const prepared = prepareApplyPreview(
-    await openExistingVault(vault),
-    saved.revision.manifest.revisionId,
-    MAIN,
-  );
-  if (prepared.status !== "available") throw new Error(prepared.reason);
-  const choices = Object.fromEntries(
-    prepared.context.rows
-      .filter((row) => row.kind === "available")
-      .map((row) => [
-        row.path,
-        { selected: true, decision: "use-source" as const },
-      ]),
-  );
-  const plan = buildApplyPreview(prepared.context, choices, "");
-  assert.equal(plan.ready, false);
-  assert.deepEqual(plan.blockers, [
-    `"Bracket.SLDPRT" is spelled "BRACKET.SLDPRT" in Lighter. cAdtree cannot change only the capital letters in a name, so nothing was changed. Untick every row for "Bracket.SLDPRT" and "BRACKET.SLDPRT" to copy the rest.`,
-  ]);
-  // The way out it names: leave both spellings unticked and copy the rest.
-  delete choices["Bracket.SLDPRT"];
-  delete choices["BRACKET.SLDPRT"];
-  const rest = buildApplyPreview(prepared.context, choices, "");
-  assert.ok(rest.ready, rest.blockers.join(" "));
-  await applyReviewed(vault, applicationReview(rest, choices), {
-    workingFolders: {
-      ...folders,
-      [created.branch.branchId]: created.workingDir,
-    },
+  await replace(main, "Parts/Pin.SLDPRT", "parts/pin.sldprt", "v2");
+  const third = await captureRevision(main, vault, {
+    branchId: MAIN,
+    summary: "Renamed folder and file case",
+    notes,
+    workingFolders: folders,
   });
-  assert.equal(await main.readFileText(["other.txt"]), "o2");
-  assert.equal(await main.readFileText(["Bracket.SLDPRT"]), "one");
-});
-
-test("Discard refuses to undo a change of capital letters only and says how", async () => {
-  for (const [label, saved, onDisk, now, wanted] of cases) {
-    const f = await renamed("unrelated.txt", saved);
-    await replace(f.main, saved, onDisk, "newer bytes");
-    const state = await openExistingVault(f.vault);
-    const baseline = getBranchBaseline(state, MAIN)!;
-    const scan = await scanForReplace(f.main, MAIN, baseline);
-    const paths = [
-      ...scan.added.map((file) => file.path),
-      ...scan.deleted.map((file) => file.path),
-      ...(wanted.includes(".") ? [] : [saved.split("/")[0], onDisk.split("/")[0]]),
-    ];
-    const plan = buildReplacePlan(state, scan, baseline.revisionId, paths);
-    assert.equal(plan.ready, false, label);
-    assert.ok(
-      plan.blockers.some((blocker) =>
-        /was saved as ".+"\. cAdtree cannot change only the capital letters/.test(
-          blocker,
-        ),
-      ),
-      `${label}: ${plan.blockers.join(" ")}`,
-    );
-  }
-});
-
-test("Get this version refuses a file that differs only in capital letters and says how", async () => {
-  const f = await renamed("Bracket.SLDPRT", "BRACKET.SLDPRT");
-  const state = await openExistingVault(f.vault);
-  const scan = await scanForReplace(f.main, MAIN, getBranchBaseline(state, MAIN)!);
-  const plan = buildReplacePlan(
-    state,
-    scan,
-    f.v1,
-    ["Bracket.SLDPRT"],
-    "restore-file",
+  const finalState = await openExistingVault(vault);
+  const link = finalState.references!.contexts[third.revision.manifest.revisionId].record!.links[0];
+  assert.equal(link.componentId, pinId);
+  assert.equal(link.componentPath, "parts/pin.sldprt");
+  assert.equal(
+    finalState.references!.contexts[second.revision.manifest.revisionId].record!.links[0].componentPath,
+    "Parts/Pin.SLDPRT",
   );
-  assert.equal(plan.ready, false);
-  assert.deepEqual(plan.blockers, [
-    `"BRACKET.SLDPRT" is spelled "Bracket.SLDPRT" in that version. cAdtree cannot change only the capital letters in a name, so nothing was changed. Rename "BRACKET.SLDPRT" to "Bracket.SLDPRT" in your file manager and try again, or use "Export a copy".`,
-  ]);
 });
 
 /**
- * The records an older cAdtree left behind: it reviewed the change as usual,
- * stored the plan and the previous bytes, and stopped at the first write that
- * met the other spelling (or stopped part way for any other reason).
+ * Records an operation written by the older cAdtree (before Option D), so we can
+ * verify recovery still puts those interrupted operations back cleanly.
  */
 async function unfinished(
   f: { vault: FileSystemDirectoryAdapter; main: FileSystemDirectoryAdapter },
   body: Pick<ApplicationRecord, "review" | "plan">,
   events: [ApplicationEventKind, string?][],
+  readBefore: (path: string) => Promise<string> = (p) => f.main.readFileText(p.split("/")),
 ) {
   const now = new Date();
   const operationId = await createEventFolder(
@@ -296,7 +621,7 @@ async function unfinished(
     if (action.before)
       await f.vault.writeFileText(
         applicationStagedPath(MAIN, operationId, "before", index),
-        await f.main.readFileText(action.path.split("/")),
+        await readBefore(action.path),
       );
   const [op] = branchApplications(await openExistingVault(f.vault), MAIN);
   assert.ok(op?.record, op?.error);
@@ -307,23 +632,7 @@ async function unfinished(
     });
   return operationId;
 }
-const body = (
-  plan: ReturnType<typeof buildApplyPreview>,
-  review: ReturnType<typeof applicationReview>,
-): Pick<ApplicationRecord, "review" | "plan"> => ({
-  review,
-  plan: {
-    mode: plan.mode,
-    projectId: plan.projectId,
-    sourceRevisionId: plan.sourceRevisionId,
-    destinationRevisionId: plan.destinationRevisionId,
-    baseRevisionId: plan.baseRevisionId,
-    destinationBranchId: plan.destinationBranchId,
-    reason: plan.reason,
-    actions: plan.actions,
-    folderActions: plan.folderActions,
-  },
-});
+
 async function putBack(
   f: Awaited<ReturnType<typeof renamed>>,
   operationId: string,
@@ -340,211 +649,313 @@ async function putBack(
   return { ...result, status: op.status };
 }
 
-test("a Bring back that stopped at the other spelling can be put back", async () => {
-  const f = await renamed("Bracket.SLDPRT", "BRACKET.SLDPRT");
+function legacyFileBody(
+  state: Awaited<ReturnType<typeof openExistingVault>>,
+  v1: string,
+  v2: string,
+  oldDiskPath: string,
+  newSourcePath: string,
+  oldBytes = "newer bytes",
+  newBytes = "older bytes",
+): Pick<ApplicationRecord, "review" | "plan"> {
+  const v2Entry = state.revisions.find((r) => r.manifest.revisionId === v2)!.manifest.files.find((x) => x.path === oldDiskPath)!;
+  const v1Entry = state.revisions.find((r) => r.manifest.revisionId === v1)!.manifest.files.find((x) => x.path === newSourcePath)!;
+  const actions = [
+    {
+      path: oldDiskPath,
+      sourceChange: "deleted" as const,
+      decision: "use-source" as const,
+      operation: "delete" as const,
+      base: v2Entry,
+      source: null,
+      before: v2Entry,
+      after: null,
+    },
+    {
+      path: newSourcePath,
+      sourceChange: "added" as const,
+      decision: "use-source" as const,
+      operation: "add" as const,
+      base: null,
+      source: v1Entry,
+      before: null,
+      after: v1Entry,
+    },
+  ].sort((a, b) => a.path.localeCompare(b.path));
+  void oldBytes;
+  void newBytes;
+  const choices = Object.fromEntries(
+    actions.map((a) => [a.path, { selected: true, decision: "use-source" as const }]),
+  );
+  return {
+    review: {
+      mode: "revert",
+      projectId: state.project.projectId,
+      sourceRevisionId: v1,
+      destinationBranchId: MAIN,
+      expectedPlanHash: hashString("legacy"),
+      choices,
+      reason: "Bring back V1",
+    },
+    plan: {
+      mode: "revert",
+      projectId: state.project.projectId,
+      sourceRevisionId: v1,
+      destinationRevisionId: v2,
+      baseRevisionId: v2,
+      destinationBranchId: MAIN,
+      reason: "Bring back V1",
+      actions,
+      folderActions: [],
+    },
+  };
+}
+
+for (const diskMode of [true, false]) {
+  const diskLabel = diskMode ? "case-insensitive" : "case-sensitive";
+
+  test(`older-version Bring back stopped at the other spelling can be put back (${diskLabel})`, async () => {
+    const f = await renamed("Bracket.SLDPRT", "BRACKET.SLDPRT", { caseInsensitive: diskMode });
+    const clean = await inventory(f.main);
+    const state = await openExistingVault(f.vault);
+    const id = await unfinished(
+      f,
+      legacyFileBody(state, f.v1, f.v2, "BRACKET.SLDPRT", "Bracket.SLDPRT"),
+      [["staged"], ["attempt", "Bracket.SLDPRT"]],
+    );
+    assert.deepEqual(await putBack(f, id), { manualPaths: [], status: "recovered" });
+    assert.equal(await inventory(f.main), clean);
+  });
+
+  test(`older-version Bring back stopped after removing the old spelling can be put back (${diskLabel})`, async () => {
+    for (const written of [false, true]) {
+      const f = await renamed("BRACKET.SLDPRT", "bracket.sldprt", { caseInsensitive: diskMode });
+      const clean = await inventory(f.main);
+      const state = await openExistingVault(f.vault);
+      const id = await unfinished(
+        f,
+        legacyFileBody(state, f.v1, f.v2, "bracket.sldprt", "BRACKET.SLDPRT"),
+        [
+          ["staged"],
+          ["attempt", "bracket.sldprt"],
+          ["written", "bracket.sldprt"],
+          ["attempt", "BRACKET.SLDPRT"],
+        ],
+      );
+      await f.main.removeEntry(["bracket.sldprt"]);
+      if (written) await write(f.main, "BRACKET.SLDPRT", "older bytes");
+      assert.deepEqual(
+        await putBack(f, id),
+        { manualPaths: [], status: "recovered" },
+        String(written),
+      );
+      assert.equal(await inventory(f.main), clean, String(written));
+    }
+  });
+
+  test(`older-version Discard stopped at a folder spelled with other capitals can be put back (${diskLabel})`, async () => {
+    const f = await renamed("unrelated.txt", "Parts/Arm.prt", { caseInsensitive: diskMode });
+    await replace(f.main, "Parts/Arm.prt", "parts/Arm.prt", "newer bytes");
+    const clean = await inventory(f.main);
+    const state = await openExistingVault(f.vault);
+    const baseline = getBranchBaseline(state, MAIN)!;
+    const savedFile = baseline.files.find((x) => x.path === "Parts/Arm.prt")!;
+    const workingFile = (await readVerifiedInventory(f.main)).files.find((x) => x.path === "parts/Arm.prt")!;
+    const actions = [
+      {
+        path: "Parts/Arm.prt",
+        sourceChange: "added" as const,
+        decision: "use-source" as const,
+        operation: "add" as const,
+        base: null,
+        source: savedFile,
+        before: null,
+        after: savedFile,
+      },
+      {
+        path: "parts/Arm.prt",
+        sourceChange: "deleted" as const,
+        decision: "use-source" as const,
+        operation: "delete" as const,
+        base: workingFile,
+        source: null,
+        before: workingFile,
+        after: null,
+      },
+    ];
+    const folderActions = [
+      { path: "Parts", operation: "create" as const, sourceChange: "added" as const },
+      { path: "parts", operation: "remove" as const, sourceChange: "deleted" as const },
+    ];
+    const choices = Object.fromEntries(
+      [...actions, ...folderActions].map((a) => [a.path, { selected: true, decision: "use-source" as const }]),
+    );
+    const id = await unfinished(
+      f,
+      {
+        review: {
+          mode: "discard",
+          projectId: state.project.projectId,
+          sourceRevisionId: baseline.revisionId,
+          destinationBranchId: MAIN,
+          expectedPlanHash: hashString("older"),
+          choices,
+          reason: "",
+        },
+        plan: {
+          mode: "discard",
+          projectId: state.project.projectId,
+          sourceRevisionId: baseline.revisionId,
+          destinationRevisionId: baseline.revisionId,
+          baseRevisionId: baseline.revisionId,
+          destinationBranchId: MAIN,
+          reason: "",
+          actions,
+          folderActions,
+        },
+      },
+      [["staged"], ["kept"], ["attempt", "Parts"]],
+    );
+    assert.deepEqual(await putBack(f, id), { manualPaths: [], status: "recovered" });
+    assert.equal(await inventory(f.main), clean);
+  });
+
+  test(`older-version half-finished capitals-only folder rename is put back in one go (${diskLabel})`, async () => {
+    const stops: [string, string[], (main: FileSystemDirectoryAdapter) => Promise<unknown>][] = [
+      [
+        "old file and folder removed",
+        ["parts/arm.prt", "parts"],
+        (main) => main.removeEntry(["parts"], { recursive: true }),
+      ],
+      [
+        "new folder made",
+        ["parts/arm.prt", "parts", "Parts"],
+        async (main) => {
+          await main.removeEntry(["parts"], { recursive: true });
+          await main.getDirectory(["Parts"], { create: true });
+        },
+      ],
+      [
+        "new file written",
+        ["parts/arm.prt", "parts", "Parts", "Parts/arm.prt"],
+        (main) => replace(main, "parts/arm.prt", "Parts/arm.prt", "older bytes"),
+      ],
+    ];
+    for (const [label, attempted, leave] of stops) {
+      const f = await renamed("Parts/arm.prt", "parts/arm.prt", { caseInsensitive: diskMode });
+      const clean = await inventory(f.main);
+      const state = await openExistingVault(f.vault);
+      const v1Entry = state.revisions.find((r) => r.manifest.revisionId === f.v1)!.manifest.files.find((x) => x.path === "Parts/arm.prt")!;
+      const v2Entry = state.revisions.find((r) => r.manifest.revisionId === f.v2)!.manifest.files.find((x) => x.path === "parts/arm.prt")!;
+      const actions = [
+        { path: "Parts/arm.prt", sourceChange: "added" as const, decision: "use-source" as const, operation: "add" as const, base: null, source: v1Entry, before: null, after: v1Entry },
+        { path: "parts/arm.prt", sourceChange: "deleted" as const, decision: "use-source" as const, operation: "delete" as const, base: v2Entry, source: null, before: v2Entry, after: null },
+      ];
+      const folderActions = [
+        { path: "Parts", operation: "create" as const, sourceChange: "added" as const },
+        { path: "parts", operation: "remove" as const, sourceChange: "deleted" as const },
+      ];
+      const choices = Object.fromEntries(
+        [...actions, ...folderActions].map((a) => [a.path, { selected: true, decision: "use-source" as const }]),
+      );
+      const id = await unfinished(
+        f,
+        {
+          review: {
+            mode: "revert",
+            projectId: state.project.projectId,
+            sourceRevisionId: f.v1,
+            destinationBranchId: MAIN,
+            expectedPlanHash: hashString("legacy-folder"),
+            choices,
+            reason: "Bring back V1",
+          },
+          plan: {
+            mode: "revert",
+            projectId: state.project.projectId,
+            sourceRevisionId: f.v1,
+            destinationRevisionId: f.v2,
+            baseRevisionId: f.v2,
+            destinationBranchId: MAIN,
+            reason: "Bring back V1",
+            actions,
+            folderActions,
+          },
+        },
+        [
+          ["staged"],
+          ...attempted.map((path): [ApplicationEventKind, string] => ["attempt", path]),
+        ],
+      );
+      await leave(f.main);
+      assert.deepEqual(await putBack(f, id), { manualPaths: [], status: "recovered" }, label);
+      assert.equal(await inventory(f.main), clean, label);
+    }
+  });
+}
+
+test("new Option D interrupted Bring back recovers into the kept disk spelling", async () => {
+  const f = await renamed("Bracket.SLDPRT", "BRACKET.SLDPRT", { caseInsensitive: true });
   const clean = await inventory(f.main);
   const { plan, review } = await f.bringBack();
-  // Files are written in plan order: the new spelling is attempted first.
-  assert.equal(plan.actions[0].path, "Bracket.SLDPRT");
-  const id = await unfinished(f, body(plan, review), [
-    ["staged"],
-    ["attempt", "Bracket.SLDPRT"],
-  ]);
-  assert.deepEqual(await putBack(f, id), {
-    manualPaths: [],
-    status: "recovered",
-  });
-  assert.equal(await inventory(f.main), clean);
-});
-
-test("a Bring back that stopped after removing the old spelling can be put back", async () => {
-  for (const written of [false, true]) {
-    const f = await renamed("BRACKET.SLDPRT", "bracket.sldprt");
-    const clean = await inventory(f.main);
-    const { plan, review } = await f.bringBack();
-    assert.deepEqual(
-      plan.actions.filter((a) => /bracket/i.test(a.path)).map((a) => a.path),
-      ["bracket.sldprt", "BRACKET.SLDPRT"],
-    );
-    const id = await unfinished(f, body(plan, review), [
-      ["staged"],
-      ["attempt", "bracket.sldprt"],
-      ["written", "bracket.sldprt"],
-      ["attempt", "BRACKET.SLDPRT"],
-    ]);
-    await f.main.removeEntry(["bracket.sldprt"]);
-    if (written) await write(f.main, "BRACKET.SLDPRT", "older bytes");
-    assert.deepEqual(
-      await putBack(f, id),
-      { manualPaths: [], status: "recovered" },
-      String(written),
-    );
-    assert.equal(await inventory(f.main), clean, String(written));
-  }
-});
-
-test("a Discard that stopped at a folder spelled with other capitals can be put back", async () => {
-  const f = await renamed("unrelated.txt", "Parts/Arm.prt");
-  await replace(f.main, "Parts/Arm.prt", "parts/Arm.prt", "newer bytes");
-  const clean = await inventory(f.main);
+  assert.equal(plan.ready, true);
+  assert.ok(plan.actions.some((a) => a.path === "BRACKET.SLDPRT" && a.operation === "replace"));
   const state = await openExistingVault(f.vault);
-  const baseline = getBranchBaseline(state, MAIN)!;
-  const scan = await scanForReplace(f.main, MAIN, baseline);
-  const built = buildReplacePlan(state, scan, baseline.revisionId, [
-    "Parts",
-    "parts",
-  ]);
-  const choices = Object.fromEntries(
-    [...built.actions, ...built.folderActions].map((action) => [
-      action.path,
-      { selected: true, decision: "use-source" as const },
-    ]),
-  );
   const id = await unfinished(
     f,
     {
-      review: {
-        mode: "discard",
-        projectId: built.projectId,
-        sourceRevisionId: built.sourceRevisionId,
-        destinationBranchId: MAIN,
-        expectedPlanHash: hashString("older"),
-        choices,
-        reason: built.reason,
+      review,
+      plan: {
+        mode: plan.mode,
+        projectId: state.project.projectId,
+        sourceRevisionId: plan.sourceRevisionId,
+        destinationRevisionId: plan.destinationRevisionId,
+        baseRevisionId: plan.baseRevisionId,
+        destinationBranchId: plan.destinationBranchId,
+        reason: plan.reason,
+        actions: plan.actions,
+        folderActions: plan.folderActions,
       },
-      plan: body(built as never, null as never).plan,
     },
-    [["staged"], ["kept"], ["attempt", "Parts"]],
+    [["staged"], ["attempt", "BRACKET.SLDPRT"]],
   );
-  assert.deepEqual(await putBack(f, id), {
-    manualPaths: [],
-    status: "recovered",
-  });
+  await write(f.main, "BRACKET.SLDPRT", "older bytes");
+  assert.deepEqual(await putBack(f, id), { manualPaths: [], status: "recovered" });
   assert.equal(await inventory(f.main), clean);
 });
 
-test("a half-finished capitals-only folder rename is put back in one go", async () => {
-  // How far the older version got before it stopped, and what it left on disk.
-  const stops: [string, string[], (main: InMemoryFileSystemAdapter) => Promise<unknown>][] = [
-    [
-      "old file and folder removed",
-      ["parts/arm.prt", "parts"],
-      (main) => main.removeEntry(["parts"], { recursive: true }),
-    ],
-    [
-      "new folder made",
-      ["parts/arm.prt", "parts", "Parts"],
-      async (main) => {
-        await main.removeEntry(["parts"], { recursive: true });
-        await main.getDirectory(["Parts"], { create: true });
-      },
-    ],
-    [
-      "new file written",
-      ["parts/arm.prt", "parts", "Parts", "Parts/arm.prt"],
-      (main) => replace(main, "parts/arm.prt", "Parts/arm.prt", "older bytes"),
-    ],
-  ];
-  for (const [label, attempted, leave] of stops) {
-    const f = await renamed("Parts/arm.prt", "parts/arm.prt");
-    const clean = await inventory(f.main);
-    const { plan, review } = await f.bringBack();
-    const id = await unfinished(f, body(plan, review), [
-      ["staged"],
-      ...attempted.map((path): [ApplicationEventKind, string] => ["attempt", path]),
-    ]);
-    await leave(f.main);
-    assert.deepEqual(
-      await putBack(f, id),
-      { manualPaths: [], status: "recovered" },
-      label,
-    );
-    assert.equal(await inventory(f.main), clean, label);
-  }
-});
-
-test("a capitals-only name does not hide another collision", async () => {
-  const vault = new InMemoryFileSystemAdapter("Vault"),
-    main = new InMemoryFileSystemAdapter("Main");
+test("ambiguous case-only matches are not merged by Gap B", async () => {
+  const vault = mem("Vault", false),
+    main = mem("Main", false);
   const folders: Record<string, FileSystemDirectoryAdapter> = { [MAIN]: main };
-  await write(main, "a.txt", "one");
-  await write(main, "Parts/keep.txt", "keep");
-  await initializeProjectVault(main, vault, "Capitals");
-  const first = await captureRevision(main, vault, {
+  await write(main, "Bracket.SLDPRT", "one");
+  await write(main, "other.txt", "keep");
+  await initializeProjectVault(main, vault, "Ambiguous");
+  const v1 = (await captureRevision(main, vault, {
     branchId: MAIN,
-    summary: "First",
+    summary: "V1",
     notes,
     workingFolders: folders,
-  });
-  const created = await createDesignBranch({
-    vaultDir: vault,
-    destinationParent: new InMemoryFileSystemAdapter("Cases"),
-    workingFolders: folders,
-    sourceRevisionId: first.revision.manifest.revisionId,
-    name: "Lighter",
-    reason: "",
-  });
-  const dir = created.workingDir;
-  await replace(dir, "a.txt", "A.txt", "two");
-  await write(dir, "parts/new.txt", "new");
-  await dir.removeEntry(["Parts"], { recursive: true }).catch(() => undefined);
-  await write(dir, "parts/new.txt", "new");
-  const saved = await captureRevision(dir, vault, {
-    branchId: created.branch.branchId,
-    summary: "Renames",
-    notes,
-    workingFolders: { ...folders, [created.branch.branchId]: dir },
-  });
-  const prepared = prepareApplyPreview(
-    await openExistingVault(vault),
-    saved.revision.manifest.revisionId,
+  })).revision.manifest.revisionId;
+  // Simulate a case-sensitive disk holding both spellings simultaneously.
+  await write(main, "BRACKET.SLDPRT", "two");
+  const scan = await scanBranchChanges(
+    main,
     MAIN,
+    (await openExistingVault(vault)).revisions.find((r) => r.manifest.revisionId === v1)!.manifest,
   );
-  if (prepared.status !== "available") throw new Error(prepared.reason);
-  // Take both spellings of a.txt and the new folder, but leave Parts in place.
-  const choices = Object.fromEntries(
-    prepared.context.rows
-      .filter(
-        (row) =>
-          row.kind === "available" && row.path !== "Parts" && row.path !== "Parts/keep.txt",
-      )
-      .map((row) => [
-        row.path,
-        { selected: true, decision: "use-source" as const },
-      ]),
-  );
-  const plan = buildApplyPreview(prepared.context, choices, "");
-  assert.equal(plan.ready, false);
-  assert.ok(plan.blockers.some((b) => b.includes("capital letters")));
-  assert.ok(
-    plan.collisions.some((c) => /parts/i.test(c)),
-    plan.blockers.join(" | "),
-  );
+  const classified = classifyScanCaseChanges(scan);
+  assert.equal(classified.spellingOnlyFiles.length, 0);
+  assert.equal(classified.modifiedWithSpelling.length, 0);
+  assert.ok(classified.added.some((f) => f.path === "BRACKET.SLDPRT"));
+  assert.ok(scan.errors.some((e) => e.path === "(case-collision)"));
 });
 
-test("renaming as advised lets Discard and Get this version run", async () => {
-  const discard = await renamed("unrelated.txt", "Parts/Arm.prt");
-  await replace(discard.main, "Parts/Arm.prt", "parts/arm.prt", "edited");
-  await replace(discard.main, "parts/arm.prt", "Parts/Arm.prt", "edited");
-  const state = await openExistingVault(discard.vault);
-  const latest = getBranchBaseline(state, MAIN)!;
-  const undo = buildReplacePlan(
-    state,
-    await scanForReplace(discard.main, MAIN, latest),
-    latest.revisionId,
-    ["Parts/Arm.prt"],
-  );
-  assert.ok(undo.ready, undo.blockers.join(" "));
-
-  const f = await renamed("Bracket.SLDPRT", "BRACKET.SLDPRT");
-  await replace(f.main, "BRACKET.SLDPRT", "Bracket.SLDPRT", "newer bytes");
-  const now = await openExistingVault(f.vault);
-  const get = buildReplacePlan(
-    now,
-    await scanForReplace(f.main, MAIN, getBranchBaseline(now, MAIN)!),
-    f.v1,
-    ["Bracket.SLDPRT"],
-    "restore-file",
-  );
-  assert.ok(get.ready, get.blockers.join(" "));
+test("applyReviewed keeps disk spelling when called directly", async () => {
+  const f = await renamed("Parts/arm.prt", "parts/arm.prt", { caseInsensitive: true });
+  const { plan, review } = await f.bringBack();
+  assert.equal(plan.ready, true);
+  await applyReviewed(f.vault, review, { workingFolders: f.folders });
+  assert.equal(await f.main.readFileText(["parts", "arm.prt"]), "older bytes");
+  assert.deepEqual((await f.main.listEntries()).map((e) => e.name), ["other.txt", "parts"]);
 });

@@ -19,6 +19,7 @@ import { formatRevisionNumber } from "../engine/vault-service";
 import { Modal, Notice, StatusBadge, OperationProgress } from "./ui";
 import { plural } from "../utils/format";
 import { DiscardDialog, type DiscardController } from "./DiscardDialog";
+import { KeptSpellingsNotice } from "./KeptSpellingsNotice";
 
 export interface ApplicationController {
   /** Writes the reviewed plan and saves it as a revision (engine `applyAndSave`). */
@@ -226,7 +227,8 @@ function ApplyBody({
     (b) =>
       !b.startsWith("Select at least one") &&
       !b.startsWith("Resolve every selected conflict") &&
-      !b.startsWith("Resolve file/directory path collisions"),
+      !b.startsWith("Resolve file/directory path collisions") &&
+      !b.startsWith("Contents already match "),
   );
   const ready =
     Boolean(application) &&
@@ -404,13 +406,20 @@ function ApplyBody({
           <p role="status" aria-label="What will change">
             <strong>
               {nothingToDo
-                ? `${destinationName} already matches ${sourceLabel}.`
+                ? plan.keptSpellings.length
+                  ? `Only capital letters differ; contents already match ${sourceLabel}.`
+                  : `${destinationName} already matches ${sourceLabel}.`
                 : `${plural(fileActions.length, "file", "files")} will change`}
             </strong>
             {plan.folderActions.length
               ? ` · ${plural(plan.folderActions.length, "folder", "folders")}`
               : ""}
           </p>
+          <KeptSpellingsNotice
+            spellings={plan.keptSpellings}
+            fromLabel={sourceLabel}
+            autoSaved
+          />
           <p className="muted small">
             {destinationName}'s files will match {sourceLabel}, and the result
             is saved as a new version. Nothing is lost: the current version
@@ -479,10 +488,16 @@ function ApplyBody({
             ? `Compared with ${baseLabel}, from an earlier copy.`
             : `Compared with ${baseLabel}, where these cases' histories meet.`}
         </p>
+        <KeptSpellingsNotice
+          spellings={plan.keptSpellings}
+          fromLabel={sourceCase}
+          autoSaved
+        />
         {!fileRows.length && !folderRows.length ? (
           <Notice>
-            Nothing to copy: {destinationName} already has every change from{" "}
-            {sourceCase}.
+            {plan.keptSpellings.length
+              ? `Only capital letters differ; ${destinationName} already has every change from ${sourceCase}.`
+              : `Nothing to copy: ${destinationName} already has every change from ${sourceCase}.`}
           </Notice>
         ) : null}
         {conflicts.length ? (

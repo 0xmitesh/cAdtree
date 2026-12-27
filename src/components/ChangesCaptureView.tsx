@@ -20,6 +20,7 @@ import { RevisionAttachments, type DraftReferenceAttachment } from './RevisionAt
 import { DiscardDialog, type DiscardController } from "./DiscardDialog";
 import type { DiscardSelection } from "../app/useDiscardActions";
 import { caseLabel, caseLifecycle, caseWriteBlock } from "../engine/case-lifecycle";
+import { classifyScanCaseChanges } from "../engine/case-paths";
 import { unwritablePaths } from "../engine/path-limits";
 
 export interface ChangesCaptureViewProps {
@@ -180,23 +181,52 @@ export function ChangesCaptureView({
     catch (error) { return error instanceof Error ? error.message : String(error); }
   }, [vaultState, scan, identityReview, identityConflict, effectiveReferences]);
   const renames = identityReview?.changesSignature === scan?.changesSignature ? identityReview?.renames ?? [] : [];
+  const classified = useMemo(
+    () => (scan ? classifyScanCaseChanges(scan) : null),
+    [scan],
+  );
+  const headLabel = head ? formatRevisionNumber(head.manifest.displayNumber) : "the saved version";
+  const hasSpellingOnly = Boolean(
+    classified &&
+      (classified.spellingOnlyFiles.length > 0 ||
+        classified.spellingOnlyDirectories.length > 0),
+  );
+  const hasRealChanges = Boolean(
+    classified &&
+      (classified.added.length > 0 ||
+        (scan?.modified.length ?? 0) > 0 ||
+        classified.modifiedWithSpelling.length > 0 ||
+        classified.deleted.length > 0 ||
+        classified.addedDirectories.length > 0 ||
+        classified.deletedDirectories.length > 0),
+  );
+  const addedCount = (classified?.added ?? []).filter((f) => !renames.some((r) => r.to === f.path)).length;
+  const deletedCount = (classified?.deleted ?? []).filter((f) => !renames.some((r) => r.from === f.path)).length;
+  const modifiedCount = (scan?.modified.length ?? 0) + (classified?.modifiedWithSpelling.length ?? 0);
   const changes = [
-    ...(scan?.added ?? []).filter(file => !renames.some(r => r.to === file.path)).map((file) => ({ file, status: "Added", from: '' })),
+    ...(classified?.added ?? []).filter(file => !renames.some(r => r.to === file.path)).map((file) => ({ file, status: "Added", from: '', spellingOnly: false })),
     ...(scan?.modified ?? []).map((m) => ({
       file: m.current,
       status: "Modified",
       from: '',
+      spellingOnly: false,
     })),
-    ...(scan?.deleted ?? []).filter(file => !renames.some(r => r.from === file.path)).map((file) => ({ file, status: "Deleted", from: '' })),
+    ...(classified?.modifiedWithSpelling ?? []).filter(item => !renames.some(r => r.to === item.to)).map((item) => ({
+      file: item.file,
+      status: "Modified",
+      from: item.from,
+      spellingOnly: true,
+    })),
+    ...(classified?.deleted ?? []).filter(file => !renames.some(r => r.from === file.path)).map((file) => ({ file, status: "Deleted", from: '', spellingOnly: false })),
     ...renames.flatMap(rename => {
       const file = scan?.added.find(f => f.path === rename.to);
-      return file ? [{ file, status: 'Renamed', from: rename.from }] : [];
+      return file ? [{ file, status: 'Renamed', from: rename.from, spellingOnly: false }] : [];
     }),
   ].sort((a, b) => a.file.path.localeCompare(b.file.path));
   const rows = [
     ...changes,
     ...(showUnchanged
-      ? (scan?.unchanged ?? []).map((file) => ({ file, status: "Unchanged", from: '' }))
+      ? (scan?.unchanged ?? []).map((file) => ({ file, status: "Unchanged", from: '', spellingOnly: false }))
       : []),
   ];
   const validPaths = new Set([...(scan?.added ?? []).map(f => f.path), ...(scan?.modified ?? []).map(m => m.current.path), ...(scan?.deleted ?? []).map(f => f.path)]);
@@ -471,10 +501,19 @@ export function ChangesCaptureView({
           <div className="panel-heading">
             <h2>
               {scan
-                ? `${changes.length} changed file${changes.length === 1 ? "" : "s"}`
+                ? `${changes.length} changed file${changes.length === 1 ? "" : "s"}${
+                    hasSpellingOnly
+                      ? ` · ${plural(
+                          (classified?.spellingOnlyFiles.length ?? 0) +
+                            (classified?.spellingOnlyDirectories.length ?? 0),
+                          "spelling difference",
+                          "spelling differences",
+                        )}`
+                      : ""
+                  }`
                 : "Ready when you are"}
             </h2>
-            {scan?.hasChanges && discard ? (
+            {hasRealChanges && discard ? (
               <button
                 type="button"
                 className="button secondary discard-all"
@@ -487,9 +526,9 @@ export function ChangesCaptureView({
             ) : null}
             {scan ? (
               <div className="change-counts">
-                <StatusBadge status={`Added ${scan.added.length - renames.length}`} />
-                <StatusBadge status={`Modified ${scan.modified.length}`} />
-                <StatusBadge status={`Deleted ${scan.deleted.length - renames.length}`} />
+                <StatusBadge status={`Added ${addedCount}`} />
+                <StatusBadge status={`Modified ${modifiedCount}`} />
+                <StatusBadge status={`Deleted ${deletedCount}`} />
                 {renames.length ? <StatusBadge status={`Renamed ${renames.length}`} /> : null}
               </div>
             ) : null}
@@ -504,13 +543,48 @@ export function ChangesCaptureView({
             </div>
           ) : (
             <>
+              {hasSpellingOnly && classified ? (
+                <Notice>
+                  <div className="spelling-only-changes" data-testid="spelling-only-changes">
+                    <strong>Only capital letters differ (contents match {headLabel})</strong>
+                    <p className="small">
+                      cAdtree keeps the name on disk. To match {headLabel}, rename it in your file
+                      manager. To keep this spelling, save a version.
+                    </p>
+                    <ul className="application-actions">
+                      {classified.spellingOnlyDirectories.map((dir) => (
+                        <li key={`dir:${dir.to}`} className="small">
+                          <span className="file-path">{dir.to}/</span>{" "}
+                          <span className="muted">
+                            (saved as <span className="file-path">{dir.from}/</span>)
+                          </span>
+                        </li>
+                      ))}
+                      {classified.spellingOnlyFiles.map((item) => (
+                        <li key={`file:${item.to}`} className="small">
+                          <span className="file-path">{item.to}</span>{" "}
+                          <span className="muted">
+                            (saved as <span className="file-path">{item.from}</span>)
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </Notice>
+              ) : null}
               <div className="change-table">
-                {rows.map(({ file, status, from }) => (
+                {rows.map(({ file, status, from, spellingOnly }) => (
                   <div className="change-row" key={file.path}>
                     <File size={18} />
                     <div className="change-path">
                       <strong className="file-path">{file.path}</strong>
-                      {from ? <span className="file-path">Previously {from}</span> : null}
+                      {from ? (
+                        <span className="file-path">
+                          {spellingOnly
+                            ? `Saved as ${from} (only capital letters differ)`
+                            : `Previously ${from}`}
+                        </span>
+                      ) : null}
                       <span>
                         <StatusBadge status={status} /> {formatBytes(file.size)}
                       </span>
@@ -584,21 +658,21 @@ export function ChangesCaptureView({
                   {plural(scan.unchanged.length, "unchanged file")}
                 </button>
               ) : null}
-              {scan.addedDirectories.length + scan.deletedDirectories.length >
+              {(classified?.addedDirectories.length ?? 0) + (classified?.deletedDirectories.length ?? 0) >
               0 ? (
                 <details className="disclosure">
                   <summary>
                     Folder changes (
-                    {scan.addedDirectories.length +
-                      scan.deletedDirectories.length}
+                    {(classified?.addedDirectories.length ?? 0) +
+                      (classified?.deletedDirectories.length ?? 0)}
                     )
                   </summary>
-                  {scan.addedDirectories.map((p) => (
+                  {(classified?.addedDirectories ?? []).map((p) => (
                     <p key={"a" + p}>
                       Added · {p}/{discard ? directoryDiscard(p) : null}
                     </p>
                   ))}
-                  {scan.deletedDirectories.map((p) => (
+                  {(classified?.deletedDirectories ?? []).map((p) => (
                     <p key={"d" + p}>
                       Deleted · {p}/{discard ? directoryDiscard(p) : null}
                     </p>

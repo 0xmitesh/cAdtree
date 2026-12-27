@@ -552,6 +552,13 @@ export interface MemoryFaultHooks {
   readPermission?: 'granted' | 'denied' | 'prompt';
   writePermission?: 'granted' | 'denied' | 'prompt';
   chunkSize?: number;
+  /**
+   * When true, models a case-insensitive, case-preserving filesystem (Windows
+   * NTFS / macOS APFS defaults): lookups match ignoring capital letters and
+   * writes preserve the existing entry's spelling. Default false (case-sensitive,
+   * like Linux ext4).
+   */
+  caseInsensitive?: boolean;
 }
 
 let memoryDirIdCounter = 1;
@@ -623,12 +630,23 @@ export class InMemoryFileSystemAdapter implements FileSystemDirectoryAdapter {
     Object.assign(this.hooks, hooks);
   }
 
+  private findChildKey(dir: MemoryDirNode, name: string): string | undefined {
+    if (dir.children.has(name)) return name;
+    if (!this.hooks.caseInsensitive) return undefined;
+    const lower = name.toLowerCase();
+    for (const existing of dir.children.keys()) {
+      if (existing.toLowerCase() === lower) return existing;
+    }
+    return undefined;
+  }
+
   markFileUnreadable(
     pathSegments: string[],
     reason = 'Simulated permission/lock read failure'
   ): void {
     const { dir, leafName } = this.resolveParentNode(pathSegments, false);
-    const entry = dir.children.get(leafName);
+    const key = this.findChildKey(dir, leafName) ?? leafName;
+    const entry = dir.children.get(key);
     if (!entry || entry.kind !== 'file') {
       throw new Error(`File not found at ${pathSegments.join('/')}`);
     }
@@ -709,7 +727,8 @@ export class InMemoryFileSystemAdapter implements FileSystemDirectoryAdapter {
     let curr = this.node;
     for (let i = 0; i < pathSegments.length - 1; i++) {
       const seg = pathSegments[i];
-      let next = curr.children.get(seg);
+      const existingKey = this.findChildKey(curr, seg);
+      let next = existingKey !== undefined ? curr.children.get(existingKey) : undefined;
       if (!next) {
         if (!create) {
           throw new Error(`Directory "${seg}" does not exist in "${curr.name}".`);
@@ -765,7 +784,8 @@ export class InMemoryFileSystemAdapter implements FileSystemDirectoryAdapter {
     let curr = this.node;
     for (let i = 0; i < pathSegments.length; i++) {
       const seg = pathSegments[i];
-      let next = curr.children.get(seg);
+      const existingKey = this.findChildKey(curr, seg);
+      let next = existingKey !== undefined ? curr.children.get(existingKey) : undefined;
       if (options?.exclusiveCreate && options.create && i === pathSegments.length - 1) {
         for (const existingName of curr.children.keys()) {
           if (existingName.toLowerCase() === seg.toLowerCase()) {
@@ -830,7 +850,8 @@ export class InMemoryFileSystemAdapter implements FileSystemDirectoryAdapter {
   async hasFile(pathSegments: string[]): Promise<boolean> {
     try {
       const { dir, leafName } = this.resolveParentNode(pathSegments, false);
-      const child = dir.children.get(leafName);
+      const key = this.findChildKey(dir, leafName);
+      const child = key !== undefined ? dir.children.get(key) : undefined;
       return Boolean(child && child.kind === 'file');
     } catch {
       return false;
@@ -840,7 +861,8 @@ export class InMemoryFileSystemAdapter implements FileSystemDirectoryAdapter {
   async statFile(pathSegments: string[]): Promise<FileStat> {
     this.assertReadPermission();
     const { dir, leafName } = this.resolveParentNode(pathSegments, false);
-    const child = dir.children.get(leafName);
+    const key = this.findChildKey(dir, leafName);
+    const child = key !== undefined ? dir.children.get(key) : undefined;
     if (!child || child.kind !== 'file') {
       throw new Error(`File "${pathSegments.join('/')}" not found.`);
     }
@@ -859,7 +881,8 @@ export class InMemoryFileSystemAdapter implements FileSystemDirectoryAdapter {
     await this.hooks.onBeforeRead?.(fullPath);
 
     const { dir, leafName } = this.resolveParentNode(pathSegments, false);
-    const child = dir.children.get(leafName);
+    const key = this.findChildKey(dir, leafName);
+    const child = key !== undefined ? dir.children.get(key) : undefined;
     if (!child || child.kind !== 'file') {
       throw new Error(`File "${pathSegments.join('/')}" not found.`);
     }
@@ -890,7 +913,8 @@ export class InMemoryFileSystemAdapter implements FileSystemDirectoryAdapter {
     await this.hooks.onBeforeRead?.(fullPath);
 
     const { dir, leafName } = this.resolveParentNode(pathSegments, false);
-    const child = dir.children.get(leafName);
+    const key = this.findChildKey(dir, leafName);
+    const child = key !== undefined ? dir.children.get(key) : undefined;
     if (!child || child.kind !== 'file') {
       throw new Error(`File "${pathSegments.join('/')}" not found.`);
     }
@@ -906,7 +930,8 @@ export class InMemoryFileSystemAdapter implements FileSystemDirectoryAdapter {
     await this.hooks.onBeforeRead?.(fullPath);
 
     const { dir, leafName } = this.resolveParentNode(pathSegments, false);
-    const child = dir.children.get(leafName);
+    const key = this.findChildKey(dir, leafName);
+    const child = key !== undefined ? dir.children.get(key) : undefined;
     if (!child || child.kind !== 'file') {
       throw new Error(`File "${pathSegments.join('/')}" not found.`);
     }
@@ -933,12 +958,14 @@ export class InMemoryFileSystemAdapter implements FileSystemDirectoryAdapter {
     this.maybeFail(this.pathOf(pathSegments), 'file-write');
 
     const { dir, leafName } = this.resolveParentNode(pathSegments, true);
+    const existingKey = this.findChildKey(dir, leafName);
+    const targetKey = existingKey ?? leafName;
     if (exclusive) {
       this.assertExclusiveInDir(dir, leafName, pathSegments.join('/'));
     } else {
-      const existing = dir.children.get(leafName);
+      const existing = existingKey !== undefined ? dir.children.get(existingKey) : undefined;
       if (existing && existing.kind === 'directory') {
-        throw new Error(`Cannot overwrite directory "${leafName}" with a file.`);
+        throw new Error(`Cannot overwrite directory "${existingKey}" with a file.`);
       }
     }
 
@@ -975,9 +1002,10 @@ export class InMemoryFileSystemAdapter implements FileSystemDirectoryAdapter {
       offset += c.byteLength;
     }
 
-    dir.children.set(leafName, {
+    const commitKey = this.findChildKey(dir, leafName) ?? targetKey;
+    dir.children.set(commitKey, {
       kind: 'file',
-      name: leafName,
+      name: commitKey,
       data: combined,
       lastModified: Date.now(),
     });
@@ -997,18 +1025,20 @@ export class InMemoryFileSystemAdapter implements FileSystemDirectoryAdapter {
     this.maybeFail(this.pathOf(pathSegments), 'file-write');
 
     const { dir, leafName } = this.resolveParentNode(pathSegments, true);
+    const existingKey = this.findChildKey(dir, leafName);
+    const targetKey = existingKey ?? leafName;
     if (options?.exclusive) {
       this.assertExclusiveInDir(dir, leafName, pathSegments.join('/'));
     } else {
-      const existing = dir.children.get(leafName);
+      const existing = existingKey !== undefined ? dir.children.get(existingKey) : undefined;
       if (existing && existing.kind === 'directory') {
-        throw new Error(`Cannot overwrite directory "${leafName}" with a file.`);
+        throw new Error(`Cannot overwrite directory "${existingKey}" with a file.`);
       }
     }
 
-    dir.children.set(leafName, {
+    dir.children.set(targetKey, {
       kind: 'file',
-      name: leafName,
+      name: targetKey,
       data: data.slice(),
       lastModified: Date.now(),
     });
@@ -1027,14 +1057,15 @@ export class InMemoryFileSystemAdapter implements FileSystemDirectoryAdapter {
   async removeEntry(pathSegments: string[], options?: { recursive?: boolean }): Promise<void> {
     this.assertWritePermission();
     const { dir, leafName } = this.resolveParentNode(pathSegments, false);
-    const target = dir.children.get(leafName);
-    if (!target) {
+    const key = this.findChildKey(dir, leafName);
+    const target = key !== undefined ? dir.children.get(key) : undefined;
+    if (!target || key === undefined) {
       throw new Error(`Entry "${pathSegments.join('/')}" does not exist.`);
     }
     if (target.kind === 'directory' && target.children.size > 0 && !options?.recursive) {
-      throw new Error(`Directory "${leafName}" is not empty.`);
+      throw new Error(`Directory "${key}" is not empty.`);
     }
-    dir.children.delete(leafName);
+    dir.children.delete(key);
   }
 }
 

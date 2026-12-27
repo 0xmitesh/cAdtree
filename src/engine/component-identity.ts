@@ -4,6 +4,7 @@ import { hashString } from './hash';
 import { getBranchBaseline } from './branch-state';
 import { withProjectWriterLock } from './locks';
 import { isFinishedOperation } from './application-records';
+import { findUniqueByPathOrCase, pairCaseOnlyRenames } from './case-paths';
 import type { ScanResult, VaultState } from './types';
 
 export interface ComponentFile { path: string; componentId: string }
@@ -156,7 +157,7 @@ export async function readComponentEvidence(vault: FileSystemDirectoryAdapter, s
       loaded.push(record);
     }
     for (const record of loaded) for (const transfer of record.transfers) {
-      const source = result.revisions[transfer.sourceRevisionId]?.files.find(f => f.path === transfer.path);
+      const source = findUniqueByPathOrCase(result.revisions[transfer.sourceRevisionId]?.files ?? [], transfer.path);
       const applied = state.applicationOperations?.find(op => op.operationId === transfer.operationId && op.status === 'captured' && op.capturedRevisionId === record.revisionId);
       const ok = !!source && source.componentId === transfer.componentId && (applied
         ? applied.record?.plan.sourceRevisionId === transfer.sourceRevisionId && applied.record.plan.actions.some(a => a.path === transfer.path && a.operation === 'add')
@@ -260,10 +261,29 @@ export function prepareComponentRecord(state: VaultState, scan: ScanResult, revi
   const files = [...scan.added, ...scan.modified.map(m => m.current), ...scan.unchanged].sort((a,b) => a.path.localeCompare(b.path));
   const renames = (review?.renames ?? []).map(r => ({ ...r })), replacements = [...(review?.replacements ?? [])];
   validateDecisions(renames, replacements, parent?.files ?? [], files.map(f => f.path));
+  // Automatically preserve component identity for unambiguous case-only renames
+  // (e.g. Bracket.SLDPRT -> BRACKET.SLDPRT, or Parts/ -> parts/). When either
+  // side has more than one case-insensitive match, never merge or guess.
+  if (parent) {
+    const filePaths = files.map(f => f.path);
+    const autoCase = pairCaseOnlyRenames(parent.files.map(f => f.path), filePaths);
+    const usedFrom = new Set(renames.map(r => r.from));
+    const usedTo = new Set(renames.map(r => r.to));
+    const currentSet = new Set(filePaths);
+    const beforeSet = new Set(parent.files.map(f => f.path));
+    for (const [from, to] of autoCase) {
+      if (usedFrom.has(from) || usedTo.has(to)) continue;
+      if (currentSet.has(from) || beforeSet.has(to)) continue;
+      renames.push({ from, to });
+      usedFrom.add(from);
+      usedTo.add(to);
+    }
+    validateDecisions(renames, replacements, parent.files, filePaths);
+  }
   const application = state.applicationOperations?.find(op => op.destinationBranchId === scan.branchId && op.status === 'applied');
   const transfers: ComponentRecord['transfers'] = (application?.record?.plan.actions ?? []).filter(a => a.operation === 'add' && files.some(f => f.path === a.path)).map(a => {
     const sourceRevisionId = application!.record!.plan.sourceRevisionId;
-    const component = state.components!.revisions[sourceRevisionId]?.files.find(f => f.path === a.path);
+    const component = findUniqueByPathOrCase(state.components!.revisions[sourceRevisionId]?.files ?? [], a.path);
     if (!component) throw new Error('Applied source component records are unavailable.');
     return { path: a.path, componentId: component.componentId, sourceRevisionId, operationId: application!.operationId };
   });
@@ -305,7 +325,7 @@ function restoredTransfer(state: VaultState, op: NonNullable<VaultState['applica
   const action = plan.actions.find(a => a.after);
   const file = action && files.find(f => f.path === action.path);
   if (!action?.after || !file || file.sha256 !== action.after.sha256 || file.size !== action.after.size) return undefined;
-  const evidence = state.components?.revisions[plan.sourceRevisionId]?.files.find(f => f.path === action.path);
+  const evidence = findUniqueByPathOrCase(state.components?.revisions[plan.sourceRevisionId]?.files ?? [], action.path);
   if (evidence?.componentId !== plan.componentId) return undefined;
   return { path: action.path, componentId: plan.componentId, sourceRevisionId: plan.sourceRevisionId, operationId: op.operationId };
 }

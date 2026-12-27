@@ -1785,27 +1785,28 @@ test("sealed record: altered folderActions (extra, missing, wrong operation, fil
   );
 });
 
-test("case-only folder renames are blocked at review and nothing is written", async () => {
-  const scenarios: [string, (m: FileSystemDirectoryAdapter) => Promise<void>, (m: FileSystemDirectoryAdapter) => Promise<void>][] = [
+test("case-only folder renames restore contents into the existing disk spelling without creating or removing folders", async () => {
+  const scenarios: [string, (m: FileSystemDirectoryAdapter) => Promise<void>, (m: FileSystemDirectoryAdapter) => Promise<void>, string][] = [
     [
       "empty folder docs -> Docs",
       async (m) => { await writeAt(m, "A.txt", "a1"); await mkdir(m, "docs"); },
       async (m) => { await m.removeEntry(["docs"]); await mkdir(m, "Docs"); },
+      "Docs",
     ],
     [
       "files moved A/ -> a/",
       async (m) => { await writeAt(m, "A/x.txt", "x"); },
       async (m) => { await m.removeEntry(["A"], { recursive: true }); await writeAt(m, "a/x.txt", "x"); },
+      "a",
     ],
   ];
-  for (const [name, r1, r2] of scenarios) {
+  for (const [name, r1, r2, keptFolder] of scenarios) {
     const f = await folderFixture({ r1, r2 });
-    const { plan, review } = await f.review();
+    const { plan } = await f.review();
+    // Both scenarios have identical file bytes and only folder-spelling differences.
     assert.equal(plan.ready, false, name);
-    assert.ok(plan.blockers.some((b) => /capital letters/.test(b)), name);
-    const before = await inventory(f.main);
-    await assert.rejects(applyReviewed(f.vault, review, f.options), /capital letters/, name);
-    assert.equal(await inventory(f.main), before, name);
+    assert.ok(plan.keptSpellings.some((s) => s.entry === "folder" && s.diskPath === keptFolder), name);
+    assert.deepEqual(plan.folderActions, [], name);
     assert.equal(branchApplications(await openExistingVault(f.vault), "branch-main").length, 0, name);
   }
 });

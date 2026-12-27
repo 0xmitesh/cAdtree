@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ScanResult, VaultState } from '../engine/types';
 import { createIdentityReview, possibleRenames, type IdentityReview } from '../engine/component-identity';
+import { classifyScanCaseChanges } from '../engine/case-paths';
 import { Modal, Notice } from './ui';
 
 /** True when saved identity decisions no longer match the current scan or component boundary. */
@@ -27,8 +28,17 @@ export function ComponentIdentityControls({ state, scan, value, onChange, busy }
   const stale = identityReviewStale(state, scan, value);
   const update = (renames = value?.renames ?? [], replacements = value?.replacements ?? []) => onChange(createIdentityReview(state, scan, renames, replacements));
   const hasBaseline = Boolean(evidence.revisions[scan.baselineRevisionId ?? '']);
-  const free = scan.added.filter(f => !value?.renames.some(r => r.to === f.path));
-  const missing = hasBaseline && scan.added.length ? possibleRenames(scan).filter(s => !value?.renames.some(r => r.from === s.from)) : [];
+  const classified = classifyScanCaseChanges(scan);
+  const autoCaseFrom = new Set([
+    ...classified.spellingOnlyFiles.map(c => c.from),
+    ...classified.modifiedWithSpelling.map(c => c.from),
+  ]);
+  const autoCaseTo = new Set([
+    ...classified.spellingOnlyFiles.map(c => c.to),
+    ...classified.modifiedWithSpelling.map(c => c.to),
+  ]);
+  const free = scan.added.filter(f => !autoCaseTo.has(f.path) && !value?.renames.some(r => r.to === f.path));
+  const missing = hasBaseline && scan.added.length ? possibleRenames(scan).filter(s => !autoCaseFrom.has(s.from) && !value?.renames.some(r => r.from === s.from)) : [];
   // Only pairs with identical bytes are suggested here; other renames are matched from a deleted file's menu.
   const suggested = missing.filter(s => s.candidates.length);
   if (!stale && !value?.renames.length && !value?.replacements.length && !suggested.length) return null;
