@@ -377,6 +377,8 @@ export function buildProjectMap(input: ProjectMapInput): string {
   doc.line('Discarded changes: copies of unsaved changes discarded in cAdtree are kept in Discarded/<date time>/', 4);
   doc.line(`next to this file. Each such folder has ${DISCARDED_NOTE_FILENAME}, which says what was discarded and how`, 4);
   doc.line('to put files back. cAdtree never deletes them.', 4);
+  doc.line('If a note points to a duplicate removed by cleanup, use its SHA-256 to find the saved bytes in', 4);
+  doc.line('vault/objects/<first two checksum characters>/<checksum>.bin. Verify the checksum before use.', 4);
   doc.line('An older version: open its listing (path under VERSIONS). It lists every folder and file with the', 4);
   doc.line('object file to copy and the SHA-256 to check, and explains how to rebuild it. On Windows, turn on', 4);
   doc.line('View → Show → File name extensions first; the renamed copy must not end in .bin.', 4);
@@ -717,10 +719,12 @@ export function buildHomeReadme(input: HomeReadmeInput): string {
       'changes stayed in the case\'s folder)',
     'The record with the highest sequence is current. A case without records are active.',
   ]);
-  record('applications/<branchId>/<operationId>/', 'One Bring back or Copy files operation onto a case.', [
-    'plan.json: operationId, createdAt, sourceBranchId, review (mode "merge" (Copy files) or "revert" (Bring ' +
-      'back); sourceRevisionId, destinationBranchId, reason), plan (the file actions)',
-    'events/<number>.json: what happened, in order (kind, at); before/ and source/ hold numbered backups of files',
+  record('applications/<branchId>/<operationId>/', 'Bring back, Copy files, Discard or Get this version.', [
+    'plan.json: the file actions, choices and checksums. events/<number>.json: what happened, in order.',
+    'In schema 2, find each replacement in objects/ by its SHA-256. Count changed actions from zero, skipping keep.',
+    'For an earlier file, beforeObjects at that number means true for objects/ or false for before/<number>.bin.',
+    'Older plans used before/ and source/ copies. Finished changes may omit copies already in saved versions.',
+    'Keep unexpected/ files found during recovery. They may be the only copies.',
   ]);
   record('components/ and references/enrollment/', 'Bookkeeping about file identity across renames and about the reference library.', [
     'components/revisions/<revisionId>.json: files, a list of path and componentId (a stable ID for each file)',

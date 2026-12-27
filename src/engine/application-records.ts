@@ -29,7 +29,10 @@ export interface ApplicationReview {
 /** The review a replace operation (Discard) records: every planned path, use-source. */
 export type ReplaceReview = Omit<ApplicationReview, "mode"> & { mode: ReplaceMode };
 export interface ApplicationRecord {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
+  /** In v2 every source is an object. One flag per changed action pins the
+   * previous file's location even if its bytes are saved later. */
+  beforeObjects?: boolean[];
   kind: "cadtree-file-application";
   operationId: string;
   createdAt: string;
@@ -199,15 +202,24 @@ export function applicationUnexpectedPath(
     `${sixDigits(index)}.bin`,
   ];
 }
+export function completedFiles(state: VaultState) {
+  const saved = new Map<string, number>();
+  for (const revision of state.revisions)
+    if (revision.integrityStatus !== "corrupted")
+      for (const file of revision.manifest.files) saved.set(file.sha256, file.size);
+  return saved;
+}
+
 function validateRecord(
   record: ApplicationRecord,
   state: VaultState,
   branchId: string,
   operationId: string,
+  saved: Map<string, number>,
 ) {
   const { plan, review } = record;
   if (
-    record.schemaVersion !== 1 ||
+    ![1, 2].includes(record.schemaVersion) ||
     record.kind !== "cadtree-file-application" ||
     record.operationId !== operationId ||
     !safeId(record.sourceBranchId) ||
@@ -248,6 +260,18 @@ function validateRecord(
   )
     throw new Error("Invalid application identity, review or plan.");
   const seen = new Set<string>();
+  if (record.schemaVersion === 2) {
+    const actions = changedActions(record);
+    const flags = record.beforeObjects;
+    if (!Array.isArray(flags) || flags.length !== actions.length ||
+        actions.some(({ before, after }, i) =>
+          typeof flags[i] !== "boolean" ||
+          (flags[i] && (!before || saved.get(before.sha256) !== before.size)) ||
+          (after && saved.get(after.sha256) !== after.size)))
+      throw new Error("A saved file used by this change has no valid version.");
+  } else if (record.beforeObjects !== undefined) {
+    throw new Error("Unexpected saved file locations in an older plan.");
+  }
   for (const action of plan.actions) {
     splitAndValidatePath(action.path);
     if (
@@ -559,6 +583,7 @@ export async function readApplicationOperations(
   state: VaultState,
 ): Promise<ApplicationOperation[]> {
   const operations: ApplicationOperation[] = [];
+  const saved = completedFiles(state);
   const unavailable = (
     branch: string,
     id: string,
@@ -613,7 +638,7 @@ export async function readApplicationOperations(
           )
             continue;
           const record = verified<ApplicationRecord>(plan);
-          validateRecord(record, state, branch.name, item.name);
+          validateRecord(record, state, branch.name, item.name, saved);
           const operation: ApplicationOperation = {
             operationId: item.name,
             destinationBranchId: branch.name,

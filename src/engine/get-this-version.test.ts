@@ -16,6 +16,7 @@ import {
 import {
   applicationReview,
   applyAndSave,
+  recoverApplication,
   replaceWorkingFiles,
   scanForReplace,
 } from "./application-service";
@@ -85,6 +86,9 @@ test("get this version: a modified file goes back to the older bytes and its cur
   assert.equal(await f.read("A.txt"), "a1");
   assert.equal(result.operation.status, "done");
   assert.equal(result.operation.record?.plan.mode, "restore-file");
+  assert.deepEqual(result.operation.record?.beforeObjects, [true]);
+  for (const side of ["before", "source"])
+    assert.equal(await f.vault.hasDirectory([...result.operation.relativePath.split("/"), side]), false);
   assert.deepEqual(result.plan.actions.map((a) => [a.path, a.operation]), [["A.txt", "replace"]]);
   assert.equal(result.keptAs, "Discarded/2026-11-20 09.30");
   const kept = await f.projectFolder.getDirectory(result.keptAs!.split("/"));
@@ -99,6 +103,32 @@ test("get this version: a modified file goes back to the older bytes and its cur
   // Shown as an unsaved change, not saved.
   const scan = await scanBranchChanges(f.main, MAIN, getBranchBaseline(state, MAIN));
   assert.deepEqual(scan.modified.map((m) => m.current.path), ["A.txt"]);
+  const discard = buildReplacePlan(state, scan, f.r2, ["A.txt"]);
+  const undone = await replaceWorkingFiles(f.vault, f.projectFolder, {
+    mode: "discard", projectId: f.projectId, branchId: MAIN, targetRevisionId: f.r2,
+    paths: ["A.txt"], expectedPlanHash: replacePlanHash(discard), workingFolders: f.folders,
+  });
+  assert.equal(await f.read("A.txt"), "a2");
+  assert.deepEqual(undone.operation.record?.beforeObjects, [true]);
+  assert.equal(await f.vault.hasDirectory([...undone.operation.relativePath.split("/"), "before"]), false);
+});
+
+test("interrupted Get this version restores either a saved file or an unsaved edit", async () => {
+  for (const original of ["a2", "unsaved"]) {
+    const f = await setup();
+    await f.w("A.txt", original);
+    const vault = f.vault as InMemoryFileSystemAdapter;
+    vault.setHooks({ onBeforeWrite(path) {
+      if (path.endsWith("/events/000004.json")) throw new Error("interrupted after write");
+    } });
+    await assert.rejects(f.getVersion("A.txt", f.r1), /interrupted after write/);
+    vault.setHooks({ onBeforeWrite: undefined });
+    assert.equal(await f.read("A.txt"), "a1");
+    const [op] = await f.ops();
+    await recoverApplication(vault, f.projectId, MAIN, op.operationId, { workingFolders: f.folders });
+    assert.equal(await f.read("A.txt"), original);
+    assert.equal((await f.ops())[0].status, "recovered");
+  }
 });
 
 test("get this version: a deleted file comes back (nothing to keep) and a missing parent folder is created", async () => {

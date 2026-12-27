@@ -7,8 +7,10 @@ import { Modal, Notice } from "./ui";
 import { plural } from "../utils/format";
 import type { ResolveFilePath } from "../utils/folder-path";
 import { CopyFolderPathButton } from "./FilePathShortcuts";
+import { ProjectStorage, type CheckCopies } from "./ProjectStorage";
 
 export interface DiagnosticsViewProps {
+  onCopies?: CheckCopies;
   vaultState: VaultState;
   isVerifyingAll: boolean;
   onVerifyAllObjects: () => Promise<void>;
@@ -25,6 +27,7 @@ export interface DiagnosticsViewProps {
 }
 export function DiagnosticsView({
   vaultState: state,
+  onCopies,
   isVerifyingAll,
   onVerifyAllObjects,
   onResetConnections,
@@ -129,6 +132,7 @@ export function DiagnosticsView({
           </>
         )}
       </section>
+      {onCopies && <ProjectStorage check={onCopies} />}
       {hasRecordIssues ? (
         <p className="settings-attention" role="status">
           Something needs attention —{" "}
