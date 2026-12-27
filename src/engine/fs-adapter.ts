@@ -1,5 +1,6 @@
 import { isReservedFolderName } from './folder-names';
 import { diagnosePathFailure, joinAddress } from './path-limits';
+import { isNameAliasUncertain, isPathAliasUncertain, nameFoldKey, pathFoldKey } from './case-paths';
 
 export interface DirectoryEntryInfo {
   name: string;
@@ -140,14 +141,19 @@ export function checkCaseInsensitiveCollisions(paths: string[]): string[] {
 
   for (const p of paths) {
     splitAndValidatePath(p);
-    const lower = p.toLowerCase();
-    const existing = seen.get(lower);
+    const key = pathFoldKey(p);
+    const existing = seen.get(key);
     if (existing && existing !== p) {
       collisions.push(`Case-insensitive path collision between "${existing}" and "${p}"`);
     } else if (existing === p) {
       collisions.push(`Duplicate path "${p}"`);
     } else {
-      seen.set(lower, p);
+      for (const prev of seen.values()) {
+        if (isPathAliasUncertain(prev, p)) {
+          collisions.push(`Uncertain spelling collision between "${prev}" and "${p}"`);
+        }
+      }
+      seen.set(key, p);
     }
   }
 
@@ -411,15 +417,47 @@ export class RealFileSystemAdapter implements FileSystemDirectoryAdapter {
     leafName: string,
     relPath: string
   ): Promise<void> {
-    // Check exact match or case-insensitive collision in parent directory
+    // Check exact match, folded match, or uncertain alias among listed entries.
     const iterable = dir as unknown as AsyncIterable<[string, FileSystemHandle]>;
-    const targetLower = leafName.toLowerCase();
+    const targetKey = nameFoldKey(leafName);
     for await (const [existingName] of iterable) {
-      if (existingName === leafName || existingName.toLowerCase() === targetLower) {
+      if (
+        existingName === leafName ||
+        nameFoldKey(existingName) === targetKey ||
+        isNameAliasUncertain(existingName, leafName)
+      ) {
         throw new FileConflictError(
           `Destination conflict: "${relPath}" already exists (collides with "${existingName}"). Recovery refuses to overwrite existing files.`
         );
       }
+    }
+    // Never rely on the helper alone: ask the filesystem directly with non-creating lookups.
+    try {
+      const existingFile = await dir.getFileHandle(leafName, { create: false });
+      const blocker = existingFile?.name || leafName;
+      throw new FileConflictError(
+        `Destination conflict: "${relPath}" already exists on disk (collides with "${blocker}"). Recovery refuses to overwrite existing files.`
+      );
+    } catch (err) {
+      if (err instanceof FileConflictError) throw err;
+      const name = err && typeof err === 'object' && 'name' in err ? String((err as { name: unknown }).name) : '';
+      if (name === 'TypeMismatchError') {
+        throw new FileConflictError(
+          `Destination conflict: "${relPath}" already exists on disk as a folder. Recovery refuses to overwrite existing entries.`
+        );
+      }
+      if (name !== 'NotFoundError') throw err;
+    }
+    try {
+      const existingDir = await dir.getDirectoryHandle(leafName, { create: false });
+      const blocker = existingDir?.name || leafName;
+      throw new FileConflictError(
+        `Destination conflict: "${relPath}" already exists on disk as folder "${blocker}". Recovery refuses to overwrite existing entries.`
+      );
+    } catch (err) {
+      if (err instanceof FileConflictError) throw err;
+      const name = err && typeof err === 'object' && 'name' in err ? String((err as { name: unknown }).name) : '';
+      if (name !== 'NotFoundError' && name !== 'TypeMismatchError') throw err;
     }
   }
 
@@ -633,9 +671,9 @@ export class InMemoryFileSystemAdapter implements FileSystemDirectoryAdapter {
   private findChildKey(dir: MemoryDirNode, name: string): string | undefined {
     if (dir.children.has(name)) return name;
     if (!this.hooks.caseInsensitive) return undefined;
-    const lower = name.toLowerCase();
+    const key = nameFoldKey(name);
     for (const existing of dir.children.keys()) {
-      if (existing.toLowerCase() === lower) return existing;
+      if (nameFoldKey(existing) === key) return existing;
     }
     return undefined;
   }
@@ -750,9 +788,13 @@ export class InMemoryFileSystemAdapter implements FileSystemDirectoryAdapter {
   }
 
   private assertExclusiveInDir(dir: MemoryDirNode, leafName: string, relPath: string): void {
-    const targetLower = leafName.toLowerCase();
+    const targetKey = nameFoldKey(leafName);
     for (const [existingName] of dir.children.entries()) {
-      if (existingName === leafName || existingName.toLowerCase() === targetLower) {
+      if (
+        existingName === leafName ||
+        nameFoldKey(existingName) === targetKey ||
+        isNameAliasUncertain(existingName, leafName)
+      ) {
         throw new FileConflictError(
           `Destination conflict: "${relPath}" already exists (collides with "${existingName}"). Recovery refuses to overwrite existing files.`
         );
@@ -787,8 +829,9 @@ export class InMemoryFileSystemAdapter implements FileSystemDirectoryAdapter {
       const existingKey = this.findChildKey(curr, seg);
       let next = existingKey !== undefined ? curr.children.get(existingKey) : undefined;
       if (options?.exclusiveCreate && options.create && i === pathSegments.length - 1) {
+        const segKey = nameFoldKey(seg);
         for (const existingName of curr.children.keys()) {
-          if (existingName.toLowerCase() === seg.toLowerCase()) {
+          if (nameFoldKey(existingName) === segKey || isNameAliasUncertain(existingName, seg)) {
             throw new FileConflictError(`Destination conflict: "${existingName}" already exists.`);
           }
         }
@@ -797,11 +840,11 @@ export class InMemoryFileSystemAdapter implements FileSystemDirectoryAdapter {
         if (!options?.create) {
           throw new Error(`Directory "${seg}" not found.`);
         }
-        // Check case-insensitive collision with a file when exclusiveCheck is enabled
+        // Check folded collision with a file when exclusiveCheck is enabled
         if (options?.exclusiveCheck) {
-          const segLower = seg.toLowerCase();
+          const segKey = nameFoldKey(seg);
           for (const [existingName, existingNode] of curr.children.entries()) {
-            if (existingName.toLowerCase() === segLower && existingNode.kind === 'file') {
+            if ((nameFoldKey(existingName) === segKey || isNameAliasUncertain(existingName, seg)) && existingNode.kind === 'file') {
               throw new FileConflictError(
                 `Destination conflict: a file "${existingName}" already exists at directory path "${pathSegments
                   .slice(0, i + 1)

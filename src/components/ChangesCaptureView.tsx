@@ -186,11 +186,13 @@ export function ChangesCaptureView({
     [scan],
   );
   const headLabel = head ? formatRevisionNumber(head.manifest.displayNumber) : "the saved version";
+  const matchingSpellingDirs = (classified?.spellingOnlyDirectories ?? []).filter((d) => d.contentsMatch);
+  const changedSpellingDirs = (classified?.spellingOnlyDirectories ?? []).filter((d) => !d.contentsMatch);
   const hasSpellingOnly = Boolean(
     classified &&
-      (classified.spellingOnlyFiles.length > 0 ||
-        classified.spellingOnlyDirectories.length > 0),
+      (classified.spellingOnlyFiles.length > 0 || matchingSpellingDirs.length > 0),
   );
+  const hasChangedSpellingDirs = changedSpellingDirs.length > 0;
   const hasRealChanges = Boolean(
     classified &&
       (classified.added.length > 0 ||
@@ -505,7 +507,7 @@ export function ChangesCaptureView({
                     hasSpellingOnly
                       ? ` · ${plural(
                           (classified?.spellingOnlyFiles.length ?? 0) +
-                            (classified?.spellingOnlyDirectories.length ?? 0),
+                            matchingSpellingDirs.length,
                           "spelling difference",
                           "spelling differences",
                         )}`
@@ -552,7 +554,7 @@ export function ChangesCaptureView({
                       manager. To keep this spelling, save a version.
                     </p>
                     <ul className="application-actions">
-                      {classified.spellingOnlyDirectories.map((dir) => (
+                      {matchingSpellingDirs.map((dir) => (
                         <li key={`dir:${dir.to}`} className="small">
                           <span className="file-path">{dir.to}/</span>{" "}
                           <span className="muted">
@@ -565,6 +567,26 @@ export function ChangesCaptureView({
                           <span className="file-path">{item.to}</span>{" "}
                           <span className="muted">
                             (saved as <span className="file-path">{item.from}</span>)
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </Notice>
+              ) : null}
+              {hasChangedSpellingDirs ? (
+                <Notice>
+                  <div className="spelling-only-changes" data-testid="changed-spelling-folders">
+                    <strong>Folder spelling differs</strong>
+                    <p className="small">
+                      cAdtree keeps the folder name on disk. Some files inside these folders also changed.
+                    </p>
+                    <ul className="application-actions">
+                      {changedSpellingDirs.map((dir) => (
+                        <li key={`cdir:${dir.to}`} className="small">
+                          <span className="file-path">{dir.to}/</span>{" "}
+                          <span className="muted">
+                            (saved as <span className="file-path">{dir.from}/</span> · contents changed inside)
                           </span>
                         </li>
                       ))}

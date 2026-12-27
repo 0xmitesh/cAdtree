@@ -32,11 +32,27 @@ export function nativeDirectory(
       dir.isSameEntry(other.adapter),
     resolve: (other: { adapter: FileSystemDirectoryAdapter }) =>
       dir.resolveRelativePath(other.adapter),
-    getDirectoryHandle: async (name: string, options?: { create?: boolean }) =>
-      nativeDirectory(await dir.getDirectory([name], options)),
+    getDirectoryHandle: async (name: string, options?: { create?: boolean }) => {
+      try {
+        return nativeDirectory(await dir.getDirectory([name], options));
+      } catch (err) {
+        if (!options?.create && err instanceof Error) {
+          if (/^Directory ".*" not found\.$/.test(err.message)) {
+            throw new DOMException(err.message, "NotFoundError");
+          }
+          if (/is a file, not a directory\.$/.test(err.message)) {
+            throw new DOMException(err.message, "TypeMismatchError");
+          }
+        }
+        throw err;
+      }
+    },
     getFileHandle: async (name: string, options?: { create?: boolean }) => {
       if (!(await dir.hasFile([name]))) {
-        if (!options?.create) throw new Error("File not found");
+        if (await dir.hasDirectory([name])) {
+          throw new DOMException(`"${name}" is a directory, not a file.`, "TypeMismatchError");
+        }
+        if (!options?.create) throw new DOMException("File not found", "NotFoundError");
         await dir.writeFileBytes([name], new Uint8Array());
       }
       return {

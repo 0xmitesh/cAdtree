@@ -1,6 +1,25 @@
 import type { KeptSpelling } from "../engine/case-paths";
 import { Notice } from "./ui";
 
+const detailFor = (item: KeptSpelling) => {
+  switch (item.outcome) {
+    case "folder-kept":
+      return "folder name stays on disk";
+    case "updated":
+      return "contents updated";
+    case "matches":
+      return "contents already match; nothing written";
+    case "unselected":
+      return "not selected, so nothing is written";
+    case "needs-decision":
+      return "needs a decision, so nothing is written";
+    case "changed-here-only":
+      return "changed only here, so nothing is written";
+    case "blocked":
+      return "blocked, so nothing is written";
+  }
+};
+
 /**
  * Shows both spellings for every file or folder where only capital letters
  * differ from what is kept on disk.
@@ -16,20 +35,6 @@ export function KeptSpellingsNotice({
 }) {
   if (!spellings.length) return null;
   const suffix = (item: KeptSpelling) => (item.entry === "folder" ? "/" : "");
-  const detailFor = (item: KeptSpelling) => {
-    switch (item.outcome) {
-      case "folder-kept":
-        return "folder name stays on disk";
-      case "updated":
-        return "contents updated";
-      case "matches":
-        return "contents already match; nothing written";
-      case "not-written":
-        return "not selected, so nothing is written";
-      case "blocked":
-        return "blocked, so nothing is written";
-    }
-  };
   return (
     <Notice>
       <div className="kept-spellings" data-testid="kept-spellings">
@@ -45,12 +50,11 @@ export function KeptSpellingsNotice({
           {spellings.map((item) => {
             const disk = `${item.diskPath}${suffix(item)}`;
             const wanted = `${item.wantedPath}${suffix(item)}`;
-            const detail = detailFor(item);
             return (
               <li key={`${item.entry}:${item.diskPath}:${item.wantedPath}`} className="small">
                 <span className="file-path">{disk}</span>{" "}
                 <span className="muted">
-                  (spelled <span className="file-path">{wanted}</span> in {fromLabel} · {detail})
+                  (spelled <span className="file-path">{wanted}</span> in {fromLabel} · {detailFor(item)})
                 </span>
               </li>
             );

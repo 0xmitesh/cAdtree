@@ -118,6 +118,21 @@ export function DiscardDialog({
       : folder
         ? "Discard this folder and everything inside it"
         : "Discard this change";
+  const allSpellingsMatch = Boolean(
+    plan &&
+      plan.keptSpellings.length > 0 &&
+      plan.keptSpellings.every((s) => s.outcome === "matches" || s.outcome === "folder-kept"),
+  );
+  const spellingOnlyStop = Boolean(
+    plan &&
+      nothing &&
+      !unread &&
+      allSpellingsMatch &&
+      plan.blockers.every((b) => /contents already match/i.test(b)),
+  );
+  const hasBlockingError = Boolean(
+    plan && nothing && !unread && plan.blockers.length > 0 && !spellingOnlyStop,
+  );
   return (
     <Modal title={title} onClose={onClose} busy={running}>
       <div className="apply-preview discard-dialog">
@@ -144,18 +159,28 @@ export function DiscardDialog({
         {loading ? <p role="status">Checking your files…</p> : null}
         {plan && !loading ? (
           <>
+            {(!nothing || unread || hasBlockingError) && plan.blockers.length ? (
+              <Notice type="error">
+                <ul>
+                  {plan.blockers.map((b) => (
+                    <li key={b}>{b}</li>
+                  ))}
+                </ul>
+              </Notice>
+            ) : null}
             <p role="status" aria-label="What will change">
               <strong>
                 {!nothing
                   ? `${plural(count, "change", "changes")} will be discarded`
                   : unread
                     ? "Some files could not be read, so nothing can be discarded."
-                    : plan.keptSpellings.length &&
-                        plan.keptSpellings.every((s) => s.outcome === "matches" || s.outcome === "folder-kept")
-                      ? "Only capital letters differ; contents already match the saved version."
-                      : plan.keptSpellings.length
-                        ? "Nothing will be discarded."
-                        : "There are no unsaved changes to discard."}
+                    : hasBlockingError
+                      ? "Nothing can be discarded right now."
+                      : spellingOnlyStop
+                        ? "Only capital letters differ; contents already match the saved version."
+                        : plan.keptSpellings.length
+                          ? "Nothing will be discarded."
+                          : "There are no unsaved changes to discard."}
               </strong>
             </p>
             <KeptSpellingsNotice
@@ -190,15 +215,6 @@ export function DiscardDialog({
                 </section>
               ) : null,
             )}
-            {(!nothing || unread) && plan.blockers.length ? (
-              <Notice type="error">
-                <ul>
-                  {plan.blockers.map((b) => (
-                    <li key={b}>{b}</li>
-                  ))}
-                </ul>
-              </Notice>
-            ) : null}
           </>
         ) : null}
         <OperationProgress

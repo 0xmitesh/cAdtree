@@ -87,6 +87,7 @@ import {
 } from "./discarded-paths";
 import { clashKey, withCounter } from "./folder-names";
 import { PathTooLongError } from "./path-limits";
+import { isNameAliasUncertain, nameFoldKey, pathFoldKey } from "./case-paths";
 
 export interface ApplicationOptions extends CopyOptions {
   /** Clock for new event IDs; defaults to the current time. Tests inject a fixed one. */
@@ -326,10 +327,29 @@ async function currentFile(
   const segments = splitAndValidatePath(path);
   let dir = root;
   for (const [index, name] of segments.entries()) {
-    const matches = (await dir.listEntries()).filter(
-      (e) => e.name.toLowerCase() === name.toLowerCase(),
-    );
-    if (!matches.length) return null;
+    const entries = await dir.listEntries();
+    const key = nameFoldKey(name);
+    const uncertain = entries.find((e) => isNameAliasUncertain(e.name, name));
+    if (uncertain) {
+      const spelled = [...segments.slice(0, index), uncertain.name].join("/");
+      if (otherSpellings?.has(spelled)) return null;
+      throw new Error(
+        `Uncertain spelling conflict at ${path} (collides with "${spelled}"). Manual inspection required.`,
+      );
+    }
+    const matches = entries.filter((e) => nameFoldKey(e.name) === key);
+    if (!matches.length) {
+      // Never rely on the folding helper alone: ask the disk directly with a
+      // non-creating lookup so OS-specific aliases (e.g. Unicode folding quirks)
+      // cannot be mistaken for absent files or folders.
+      if (!otherSpellings && ((await dir.hasFile([name])) || (await dir.hasDirectory([name])))) {
+        const at = segments.slice(0, index + 1).join("/");
+        throw new Error(
+          `A file or folder already opens as "${at}" on this disk (different spelling of an existing entry). Nothing was written.`,
+        );
+      }
+      return null;
+    }
     if (matches.length !== 1 || matches[0].name !== name) {
       const spelled = [...segments.slice(0, index), matches[0].name].join("/");
       if (matches.length === 1 && otherSpellings?.has(spelled)) return null;
@@ -360,7 +380,8 @@ async function currentFile(
 const same = (a: FileEntry | null, b: FileEntry | null) =>
   a && b ? a.sha256 === b.sha256 && a.size === b.size : a === b;
 /** "directory" / "missing" / "other" (a file, or a parent that is not a folder).
- * Established from exact directory entries; case aliases are a collision. */
+ * Established from exact directory entries using `nameFoldKey` plus a direct
+ * non-creating disk lookup when absent. */
 async function folderState(
   root: FileSystemDirectoryAdapter,
   path: string,
@@ -369,10 +390,26 @@ async function folderState(
   const segments = splitAndValidatePath(path);
   let dir = root;
   for (const [index, name] of segments.entries()) {
-    const matches = (await dir.listEntries()).filter(
-      (e) => e.name.toLowerCase() === name.toLowerCase(),
-    );
-    if (!matches.length) return "missing";
+    const entries = await dir.listEntries();
+    const key = nameFoldKey(name);
+    const uncertain = entries.find((e) => isNameAliasUncertain(e.name, name));
+    if (uncertain) {
+      const spelled = [...segments.slice(0, index), uncertain.name].join("/");
+      if (otherSpellings?.has(spelled)) return "missing";
+      throw new Error(
+        `Uncertain spelling conflict at ${path} (collides with "${spelled}"). Manual inspection required.`,
+      );
+    }
+    const matches = entries.filter((e) => nameFoldKey(e.name) === key);
+    if (!matches.length) {
+      if (!otherSpellings && ((await dir.hasFile([name])) || (await dir.hasDirectory([name])))) {
+        const at = segments.slice(0, index + 1).join("/");
+        throw new Error(
+          `A file or folder already opens as "${at}" on this disk (different spelling of an existing entry). Nothing was written.`,
+        );
+      }
+      return "missing";
+    }
     if (matches.length !== 1 || matches[0].name !== name) {
       const spelled = [...segments.slice(0, index), matches[0].name].join("/");
       if (matches.length === 1 && otherSpellings?.has(spelled)) return "missing";
@@ -588,6 +625,13 @@ async function stageOperation(
           splitAndValidatePath(action.path),
           action.before,
           options.signal,
+        );
+    }
+    for (const folder of foldersToCreate(record)) {
+      throwIfCancelled(options.signal);
+      if ((await folderState(working, folder.path)) !== "missing")
+        throw new Error(
+          `Destination changed before staging: folder "${folder.path}" already exists. Nothing was written.`,
         );
     }
     await appendApplicationEvent(vault, op, { kind: "staged" });
@@ -1215,7 +1259,7 @@ async function keepDiscardedCopy(
     }
   }
   const noteName = actions.some(
-    (a) => a.before && a.path.toLowerCase() === DISCARDED_NOTE_FILENAME.toLowerCase(),
+    (a) => a.before && pathFoldKey(a.path) === pathFoldKey(DISCARDED_NOTE_FILENAME),
   )
     ? DISCARDED_NOTE_FALLBACK
     : DISCARDED_NOTE_FILENAME;
@@ -1490,7 +1534,7 @@ export async function recoverApplication(
     // Nothing is put back under a path that is already left for the user.
     const blocked = (path: string) =>
       manualPaths.some((manual) =>
-        `${path}/`.toLowerCase().startsWith(`${manual}/`.toLowerCase()),
+        pathFoldKey(`${path}/`).startsWith(pathFoldKey(`${manual}/`)),
       );
     // The recovery ID is allocated lazily, when the first copy is kept.
     let recoveryId: string | undefined;

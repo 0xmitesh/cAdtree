@@ -13,6 +13,7 @@ import {
   branchApplications,
   isFinishedOperation,
 } from "../engine/application-records";
+import { classifyScanCaseChanges } from "../engine/case-paths";
 import { caseLabel, caseLifecycle, caseWriteBlock } from "../engine/case-lifecycle";
 import { componentWriteBlock } from "../engine/component-identity";
 import type { FileSystemDirectoryAdapter } from "../engine/fs-adapter";
@@ -185,12 +186,31 @@ export function ProjectViews({
       : undefined;
   const activeScan =
     scanResult?.branchId === activeBranchId ? scanResult : null;
-  const unsavedChanges = activeScan?.hasChanges
-    ? activeScan.added.length +
-      activeScan.modified.length +
-      activeScan.deleted.length +
-      activeScan.addedDirectories.length +
-      activeScan.deletedDirectories.length
+  const activeCaseChanges = activeScan?.hasChanges
+    ? classifyScanCaseChanges(activeScan)
+    : null;
+  const spellingOnlyUnsaved = Boolean(
+    activeCaseChanges &&
+      activeScan!.errors.length === 0 &&
+      activeCaseChanges.added.length === 0 &&
+      activeScan!.modified.length === 0 &&
+      activeCaseChanges.modifiedWithSpelling.length === 0 &&
+      activeCaseChanges.deleted.length === 0 &&
+      activeCaseChanges.addedDirectories.length === 0 &&
+      activeCaseChanges.deletedDirectories.length === 0 &&
+      (activeCaseChanges.spellingOnlyFiles.length > 0 ||
+        (activeCaseChanges.spellingOnlyDirectories.length > 0 &&
+          activeCaseChanges.spellingOnlyDirectories.every((d) => d.contentsMatch))),
+  );
+  const unsavedChanges = activeCaseChanges
+    ? spellingOnlyUnsaved
+      ? activeCaseChanges.spellingOnlyFiles.length +
+        activeCaseChanges.spellingOnlyDirectories.length
+      : activeScan!.added.length +
+        activeScan!.modified.length +
+        activeScan!.deleted.length +
+        activeScan!.addedDirectories.length +
+        activeScan!.deletedDirectories.length
     : 0;
   const unfinishedBlock = (branchId: string) =>
     branchApplications(vaultState, branchId).some((op) => !isFinishedOperation(op))
@@ -353,6 +373,7 @@ export function ProjectViews({
             progress,
             cancel: handleCancelOperation,
             unsavedChanges,
+            spellingOnlyUnsaved,
             workingAddress: workingDir?.address,
             onSaveFirst: () => navigate("changes"),
             discard: discardController(activeBranchId),

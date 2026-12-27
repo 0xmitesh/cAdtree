@@ -29,6 +29,8 @@ export interface ApplicationController {
   blockedReason?: string;
   /** Unsaved changes in the destination's working folder, when known from the last check. */
   unsavedChanges?: number;
+  /** True when the only unsaved differences are capital-letter spellings (Discard cannot clear them). */
+  spellingOnlyUnsaved?: boolean;
   /** Full path of the destination's working folder; unknown means path lengths are unchecked. */
   workingAddress?: string;
   /** Takes the user to Changes to save their own edits first. */
@@ -221,6 +223,7 @@ function ApplyBody({
     ["add", "replace", "delete"].includes(a.operation),
   );
   const unsaved = application?.unsavedChanges ?? 0;
+  const spellingOnlyUnsaved = Boolean(application?.spellingOnlyUnsaved);
   const nothingToDo = !fileActions.length && !plan.folderActions.length;
   // Blockers the dialog does not already explain by its own controls.
   const otherBlockers = plan.blockers.filter(
@@ -230,6 +233,14 @@ function ApplyBody({
       !b.startsWith("Resolve file/directory path collisions") &&
       !b.startsWith("Contents already match "),
   );
+  const hasBlockingError = Boolean(
+    plan.collisions.length ||
+      otherBlockers.length ||
+      application?.blockedReason,
+  );
+  const allSpellingsMatch =
+    plan.keptSpellings.length > 0 &&
+    plan.keptSpellings.every((s) => s.outcome === "matches" || s.outcome === "folder-kept");
   const ready =
     Boolean(application) &&
     plan.ready &&
@@ -281,10 +292,21 @@ function ApplyBody({
     revert ? row.identityBlock : "Renamed in one case; can't copy yet.";
   const saveFirst = unsaved ? (
     <Notice>
-      {destinationName} has {plural(unsaved, "unsaved change", "unsaved changes")}.
-      {application?.discard
-        ? " Save them first, or discard them (a copy is kept in the Discarded folder)."
-        : " Save them first, so nothing is lost."}
+      {spellingOnlyUnsaved ? (
+        <>
+          {destinationName} has {plural(unsaved, "spelling difference", "spelling differences")} (only
+          capital letters changed). Discard cannot clear spelling differences because file contents
+          already match. Save a version first, or rename {unsaved === 1 ? "it" : "them"} back in your
+          file manager.
+        </>
+      ) : (
+        <>
+          {destinationName} has {plural(unsaved, "unsaved change", "unsaved changes")}.
+          {application?.discard
+            ? " Save them first, or discard them (a copy is kept in the Discarded folder)."
+            : " Save them first, so nothing is lost."}
+        </>
+      )}
     </Notice>
   ) : null;
   const errors = (
@@ -341,7 +363,7 @@ function ApplyBody({
         <button className="button secondary" onClick={onClose} disabled={running}>
           Cancel
         </button>
-        {unsaved && application?.discard ? (
+        {unsaved && application?.discard && !spellingOnlyUnsaved ? (
           <button
             className="button secondary"
             disabled={running || Boolean(application.discard.blockedReason)}
@@ -405,14 +427,17 @@ function ApplyBody({
           {saveFirst}
           <p role="status" aria-label="What will change">
             <strong>
-              {nothingToDo
-                ? plan.keptSpellings.length &&
-                  plan.keptSpellings.every((s) => s.outcome === "matches" || s.outcome === "folder-kept")
-                  ? `Only capital letters differ; contents already match ${sourceLabel}.`
-                  : `${destinationName} already matches ${sourceLabel}.`
-                : `${plural(fileActions.length, "file", "files")} will change`}
+              {hasBlockingError
+                ? `Can't bring back ${sourceLabel} right now.`
+                : nothingToDo
+                  ? blocked.length
+                    ? `Can't bring back ${sourceLabel}: ${plural(blocked.length, "file is", "files are")} blocked.`
+                    : allSpellingsMatch
+                      ? `Only capital letters differ; contents already match ${sourceLabel}.`
+                      : `${destinationName} already matches ${sourceLabel}.`
+                  : `${plural(fileActions.length, "file", "files")} will change`}
             </strong>
-            {plan.folderActions.length
+            {!hasBlockingError && plan.folderActions.length
               ? ` · ${plural(plan.folderActions.length, "folder", "folders")}`
               : ""}
           </p>
@@ -422,9 +447,13 @@ function ApplyBody({
             autoSaved
           />
           <p className="muted small">
-            {destinationName}'s files will match {sourceLabel}, and the result
-            is saved as a new version. Nothing is lost: the current version
-            stays in history. Close these files in the app you use first.
+            {hasBlockingError
+              ? `Fix the issue above before bringing back ${sourceLabel}.`
+              : blocked.length
+                ? `Other files will match ${sourceLabel}, and the result is saved as a new version. Blocked files stay as they are.`
+                : plan.keptSpellings.length
+                  ? `${destinationName}'s file contents will match ${sourceLabel} (names on disk stay), and the result is saved as a new version. Nothing is lost: the current version stays in history. Close these files in the app you use first.`
+                  : `${destinationName}'s files will match ${sourceLabel}, and the result is saved as a new version. Nothing is lost: the current version stays in history. Close these files in the app you use first.`}
           </p>
           {blocked.length ? (
             <Notice>
@@ -494,10 +523,14 @@ function ApplyBody({
           fromLabel={sourceCase}
           autoSaved
         />
-        {!fileRows.length && !folderRows.length ? (
+        {!hasBlockingError && !fileRows.length && !folderRows.length ? (
           <Notice>
-            {plan.keptSpellings.length &&
-            plan.keptSpellings.every((s) => s.outcome === "matches" || s.outcome === "folder-kept")
+            {allSpellingsMatch &&
+            !context.rows.some(
+              (r) =>
+                r.entry === "file" &&
+                (r.source?.sha256 !== r.destination?.sha256 || r.source?.size !== r.destination?.size),
+            )
               ? `Only capital letters differ; ${destinationName} already has every change from ${sourceCase}.`
               : `Nothing to copy: ${destinationName} already has every change from ${sourceCase}.`}
           </Notice>

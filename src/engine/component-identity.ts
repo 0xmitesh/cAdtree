@@ -244,7 +244,14 @@ function validateDecisions(renames: RenameDecision[], replacements: string[], be
     if (!before.some(f => f.path === rename.from) || paths.includes(rename.from) || before.some(f => f.path === rename.to) || !paths.includes(rename.to) || from.has(rename.from) || to.has(rename.to)) throw new Error('Rename decisions must match one missing file with one new file.');
     from.add(rename.from); to.add(rename.to);
   }
-  if (new Set(replacements).size !== replacements.length || replacements.some(p => !paths.includes(p) || !before.some(f => f.path === p) || to.has(p))) throw new Error('Invalid new-file choice.');
+  // A replacement targets either an existing baseline path or the unique
+  // case-only rename target of a deleted baseline file (Finding 4).
+  const casePairs = pairCaseOnlyRenames(before.map(f => f.path), paths);
+  const caseTargets = new Set<string>();
+  for (const [oldPath, newPath] of casePairs) {
+    if (!paths.includes(oldPath) && !before.some(f => f.path === newPath)) caseTargets.add(newPath);
+  }
+  if (new Set(replacements).size !== replacements.length || replacements.some(p => !paths.includes(p) || (!before.some(f => f.path === p) && !caseTargets.has(p)) || to.has(p))) throw new Error('Invalid new-file choice.');
 }
 export function prepareComponentRecord(state: VaultState, scan: ScanResult, review?: IdentityReview): Omit<ComponentRecord, 'revisionId' | 'manifestSha256' | 'payloadSha256'> | undefined {
   const block = componentWriteBlock(state);
@@ -273,6 +280,7 @@ export function prepareComponentRecord(state: VaultState, scan: ScanResult, revi
     const beforeSet = new Set(parent.files.map(f => f.path));
     for (const [from, to] of autoCase) {
       if (usedFrom.has(from) || usedTo.has(to)) continue;
+      if (replacements.includes(to)) continue;
       if (currentSet.has(from) || beforeSet.has(to)) continue;
       renames.push({ from, to });
       usedFrom.add(from);

@@ -14,6 +14,20 @@ export function canTreatAsNew(state: VaultState, scan: ScanResult | null): boole
   return Boolean(scan && state.components?.status === 'available' && state.components.revisions[scan.baselineRevisionId ?? '']);
 }
 
+function autoCaseSets(scan: ScanResult) {
+  const classified = classifyScanCaseChanges(scan);
+  return {
+    from: new Set([
+      ...classified.spellingOnlyFiles.map(c => c.from),
+      ...classified.modifiedWithSpelling.map(c => c.from),
+    ]),
+    to: new Set([
+      ...classified.spellingOnlyFiles.map(c => c.to),
+      ...classified.modifiedWithSpelling.map(c => c.to),
+    ]),
+  };
+}
+
 /**
  * Shown only when there is something to decide: a possible rename in the scan or a
  * pending (or stale) identity decision. Otherwise it renders nothing.
@@ -28,17 +42,9 @@ export function ComponentIdentityControls({ state, scan, value, onChange, busy }
   const stale = identityReviewStale(state, scan, value);
   const update = (renames = value?.renames ?? [], replacements = value?.replacements ?? []) => onChange(createIdentityReview(state, scan, renames, replacements));
   const hasBaseline = Boolean(evidence.revisions[scan.baselineRevisionId ?? '']);
-  const classified = classifyScanCaseChanges(scan);
-  const autoCaseFrom = new Set([
-    ...classified.spellingOnlyFiles.map(c => c.from),
-    ...classified.modifiedWithSpelling.map(c => c.from),
-  ]);
-  const autoCaseTo = new Set([
-    ...classified.spellingOnlyFiles.map(c => c.to),
-    ...classified.modifiedWithSpelling.map(c => c.to),
-  ]);
-  const free = scan.added.filter(f => !autoCaseTo.has(f.path) && !value?.renames.some(r => r.to === f.path));
-  const missing = hasBaseline && scan.added.length ? possibleRenames(scan).filter(s => !autoCaseFrom.has(s.from) && !value?.renames.some(r => r.from === s.from)) : [];
+  const autoCase = autoCaseSets(scan);
+  const free = scan.added.filter(f => !autoCase.to.has(f.path) && !value?.renames.some(r => r.to === f.path));
+  const missing = hasBaseline && scan.added.length ? possibleRenames(scan).filter(s => !autoCase.from.has(s.from) && !value?.renames.some(r => r.from === s.from)) : [];
   // Only pairs with identical bytes are suggested here; other renames are matched from a deleted file's menu.
   const suggested = missing.filter(s => s.candidates.length);
   if (!stale && !value?.renames.length && !value?.replacements.length && !suggested.length) return null;
@@ -83,14 +89,17 @@ export function TreatAsNewDialog({ path, busy, onCancel, onConfirm }: { path: st
 /** A deleted file can be matched to a new file when its baseline has component records and no decision covers it yet. */
 export function canMatchRename(state: VaultState, scan: ScanResult | null, value: IdentityReview | undefined, path: string): boolean {
   if (!scan || !canTreatAsNew(state, scan) || identityReviewStale(state, scan, value)) return false;
-  return !value?.renames.some(r => r.from === path) && scan.added.some(f => !value?.renames.some(r => r.to === f.path));
+  const autoCase = autoCaseSets(scan);
+  if (autoCase.from.has(path)) return false;
+  return !value?.renames.some(r => r.from === path) && scan.added.some(f => !autoCase.to.has(f.path) && !value?.renames.some(r => r.to === f.path));
 }
 
 /** Manual rename for a deleted file: choose its new file and confirm explicitly. */
 export function MatchRenameDialog({ from, scan, value, busy, onCancel, onConfirm }: { from: string; scan: ScanResult; value?: IdentityReview; busy: boolean; onCancel: () => void; onConfirm: (to: string) => void }) {
   const [to, setTo] = useState('');
   const identical = scan.deleted.find(f => f.path === from)?.sha256;
-  const free = scan.added.filter(f => !value?.renames.some(r => r.to === f.path));
+  const autoCase = autoCaseSets(scan);
+  const free = scan.added.filter(f => !autoCase.to.has(f.path) && !value?.renames.some(r => r.to === f.path));
   return <Modal title="Match to a new file" busy={busy} onClose={onCancel}>
     <p className="file-path">Missing: {from}</p>
     <p className="small">Choose the new file only if it is the same document. This does not rename files or fix links inside your documents.</p>

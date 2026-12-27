@@ -20,6 +20,8 @@ import {
 import {
   buildSpellingIndex,
   findCaseCollisions,
+  findUncertainCollisions,
+  pathFoldKey,
   resolveToExistingSpelling,
   type KeptSpelling,
   type SpellingDiff,
@@ -372,48 +374,45 @@ export function prepareApplyPreview(
       destination = destinationEndpoint.revision;
     const collisionMessage = (label: string, first: string, second: string) =>
       `Both "${first}" and "${second}" exist in ${label}. cAdtree cannot tell which one you meant, so nothing was changed.`;
+    const uncertainMessage = (first: string, second: string) =>
+      `"${first}" and "${second}" may be treated as the same name on some computers, so cAdtree cannot tell safely whether they are one file or two. Nothing was changed.`;
     const version = formatRevisionNumber(source.manifest.displayNumber);
     const sourceLabel =
       mode === "revert" ? version : (state.branches.find((b) => b.branchId === source.manifest.branchId)?.name ?? version);
     const baseLabel = formatRevisionNumber(base.manifest.displayNumber);
     const destLabel = state.branches.find((b) => b.branchId === destinationBranchId)?.name ?? "this case";
-    const endpointCollisions = [
-      ...findCaseCollisions([
-        ...destination.manifest.files.map((f) => f.path),
-        ...destination.manifest.directories,
-      ]).map((c) => collisionMessage(destLabel, c.first, c.second)),
-      ...findCaseCollisions([
-        ...source.manifest.files.map((f) => f.path),
-        ...source.manifest.directories,
-      ]).map((c) => collisionMessage(sourceLabel, c.first, c.second)),
-      ...findCaseCollisions([
-        ...base.manifest.files.map((f) => f.path),
-        ...base.manifest.directories,
-      ]).map((c) => collisionMessage(baseLabel, c.first, c.second)),
+    const destAllPaths = [
+      ...destination.manifest.files.map((f) => f.path),
+      ...destination.manifest.directories,
     ];
-    // Map base and source paths onto destination spellings when every endpoint is
-    // internally collision-free. If any endpoint has two entries differing only
-    // in capitals, keep raw paths and block without guessing.
+    const sourceAllPaths = [
+      ...source.manifest.files.map((f) => f.path),
+      ...source.manifest.directories,
+    ];
+    const baseAllPaths = [
+      ...base.manifest.files.map((f) => f.path),
+      ...base.manifest.directories,
+    ];
+    const endpointCollisions = [
+      ...findCaseCollisions(destAllPaths).map((c) => collisionMessage(destLabel, c.first, c.second)),
+      ...findCaseCollisions(sourceAllPaths).map((c) => collisionMessage(sourceLabel, c.first, c.second)),
+      ...findCaseCollisions(baseAllPaths).map((c) => collisionMessage(baseLabel, c.first, c.second)),
+      ...findUncertainCollisions(destAllPaths).map((c) => uncertainMessage(c.first, c.second)),
+      ...findUncertainCollisions(sourceAllPaths).map((c) => uncertainMessage(c.first, c.second)),
+      ...findUncertainCollisions(baseAllPaths).map((c) => uncertainMessage(c.first, c.second)),
+    ];
+    // Map source paths onto EXISTING destination spellings only (Finding 3).
+    // A file missing at destination takes the source spelling; base is used
+    // only to align history/identity, never to resurrect a deleted spelling.
     const canFold = endpointCollisions.length === 0;
     const spellingDiffsMap = new Map<string, SpellingDiff>();
     const addSpellingDiff = (diff: SpellingDiff) => {
       spellingDiffsMap.set(`${diff.entry}\0${diff.diskPath}\0${diff.wantedPath}`, diff);
     };
-    const destPaths = [
-      ...destination.manifest.files.map((f) => f.path),
-      ...destination.manifest.directories,
-    ];
-    const spellingIndex = canFold ? buildSpellingIndex(destPaths) : null;
-    const baseExtraPaths = canFold
-      ? [
-          ...base.manifest.files.map((f) => resolveToExistingSpelling(f.path, spellingIndex!, "file").path),
-          ...base.manifest.directories.map((d) => resolveToExistingSpelling(d, spellingIndex!, "folder").path),
-        ]
-      : [];
-    const combinedIndex = canFold ? buildSpellingIndex([...destPaths, ...baseExtraPaths]) : null;
-    const mapPath = (rawPath: string, entry: "file" | "folder", recordDiffs: boolean): string => {
-      if (!combinedIndex) return rawPath;
-      const res = resolveToExistingSpelling(rawPath, combinedIndex, entry);
+    const destIndex = canFold ? buildSpellingIndex(destAllPaths) : null;
+    const mapAgainstDest = (rawPath: string, entry: "file" | "folder", recordDiffs: boolean): string => {
+      if (!destIndex) return rawPath;
+      const res = resolveToExistingSpelling(rawPath, destIndex, entry);
       if (res.ambiguous) {
         endpointCollisions.push(
           collisionMessage(
@@ -424,40 +423,62 @@ export function prepareApplyPreview(
         );
         return rawPath;
       }
+      if (res.uncertain) {
+        endpointCollisions.push(uncertainMessage(res.uncertain.disk, res.uncertain.wanted));
+        return rawPath;
+      }
       if (recordDiffs) {
         for (const diff of res.diffs) addSpellingDiff(diff);
       }
       return res.path;
     };
-    const originalByMapped = (
-      files: FileEntry[],
-      recordDiffs: boolean,
-    ) => {
-      const mapped = new Map<string, FileEntry>();
-      const original = new Map<string, string>();
-      for (const file of files) {
-        const key = mapPath(file.path, "file", recordDiffs);
-        if (mapped.has(key) && key !== file.path) {
-          endpointCollisions.push(collisionMessage(sourceLabel, mapped.get(key)!.path, file.path));
-          continue;
-        }
-        mapped.set(key, { ...file, path: key });
-        original.set(key, file.path);
+    const sourceMappedFiles = new Map<string, FileEntry>();
+    const sourceOriginal = new Map<string, string>();
+    for (const file of source.manifest.files) {
+      const key = mapAgainstDest(file.path, "file", true);
+      if (sourceMappedFiles.has(key) && key !== file.path) {
+        endpointCollisions.push(collisionMessage(sourceLabel, sourceMappedFiles.get(key)!.path, file.path));
+        continue;
       }
-      return { mapped, original };
+      sourceMappedFiles.set(key, { ...file, path: key });
+      sourceOriginal.set(key, file.path);
+    }
+    const sourceDirs = source.manifest.directories.map((d) => mapAgainstDest(d, "folder", true));
+    // Align base entries onto destination spelling first, then onto source spelling
+    // for items missing at destination (without recording base diffs as kept on disk).
+    const canonicalIndex = canFold
+      ? buildSpellingIndex([...destAllPaths, ...sourceMappedFiles.keys(), ...sourceDirs])
+      : null;
+    const mapBase = (rawPath: string, entry: "file" | "folder"): string => {
+      if (!canonicalIndex) return rawPath;
+      const res = resolveToExistingSpelling(rawPath, canonicalIndex, entry);
+      if (res.uncertain) {
+        endpointCollisions.push(uncertainMessage(res.uncertain.disk, res.uncertain.wanted));
+        return rawPath;
+      }
+      return res.ambiguous ? rawPath : res.path;
     };
-    const baseMapped = originalByMapped(base.manifest.files, false);
-    const sourceMapped = originalByMapped(source.manifest.files, true);
+    const baseFiles = new Map<string, FileEntry>();
+    const baseOriginal = new Map<string, string>();
+    for (const file of base.manifest.files) {
+      const key = mapBase(file.path, "file");
+      if (baseFiles.has(key) && key !== file.path) {
+        endpointCollisions.push(collisionMessage(baseLabel, baseFiles.get(key)!.path, file.path));
+        continue;
+      }
+      baseFiles.set(key, { ...file, path: key });
+      baseOriginal.set(key, file.path);
+    }
+    const baseDirs = base.manifest.directories.map((d) => mapBase(d, "folder"));
+    const sourceFiles = sourceMappedFiles;
     const destinationFiles = new Map(
       destination.manifest.files.map((file) => [file.path, file]),
     );
     const destinationOriginal = new Map(
       destination.manifest.files.map((file) => [file.path, file.path]),
     );
-    const baseDirs = base.manifest.directories.map((d) => mapPath(d, "folder", false));
-    const sourceDirs = source.manifest.directories.map((d) => mapPath(d, "folder", true));
-    const baseFiles = baseMapped.mapped;
-    const sourceFiles = sourceMapped.mapped;
+    const baseMapped = { mapped: baseFiles, original: baseOriginal };
+    const sourceMapped = { mapped: sourceFiles, original: sourceOriginal };
     const mappedBaseManifest = { files: [...baseFiles.values()], directories: [...new Set(baseDirs)] };
     const mappedSourceManifest = { files: [...sourceFiles.values()], directories: [...new Set(sourceDirs)] };
     const sourceDiff = compareSnapshotContents(mappedBaseManifest, mappedSourceManifest);
@@ -496,7 +517,13 @@ export function prepareApplyPreview(
             return orig ? e?.files.find((f) => f.path === orig)?.componentId : undefined;
           });
           const presentIds = ids.filter(Boolean);
-          if (new Set(presentIds).size > 1) identityBlock = 'Different files use this path in these versions. This is not supported.';
+          if (new Set(presentIds).size > 1) {
+            const origSpellings = [...new Set(endpointOrigPaths.filter((p): p is string => Boolean(p)))];
+            const caseOnlyLegacy = origSpellings.length > 1 && new Set(origSpellings.map((p) => pathFoldKey(p))).size === 1;
+            identityBlock = caseOnlyLegacy
+              ? `An older version of cAdtree recorded these spellings (${origSpellings.join(", ")}) as separate files, so cAdtree will not merge their histories automatically. Use "Export a copy" or "Create design case" from that version to get the older file.`
+              : 'Different files use this path in these versions. This is not supported.';
+          }
           for (let i = 0; i < endpoints.length; i++) {
             const componentId = ids[i];
             if (!componentId) continue;
@@ -714,19 +741,19 @@ export function buildApplyPreview(
     // A file being replaced by a folder of the same name (or vice versa, even
     // differing only in capitals) cannot run in the current write order (folders
     // are created before file deletes, and files are written before folder removals).
-    const destFileLowers = new Map(
-      context.destination.manifest.files.map((file) => [file.path.toLowerCase(), file.path]),
+    const destFileKeys = new Map(
+      context.destination.manifest.files.map((file) => [pathFoldKey(file.path), file.path]),
     );
-    const destDirLowers = new Map(
-      context.destination.manifest.directories.map((dir) => [dir.toLowerCase(), dir]),
+    const destDirKeys = new Map(
+      context.destination.manifest.directories.map((dir) => [pathFoldKey(dir), dir]),
     );
     for (const dir of caseClashInput) {
-      const fileHit = destFileLowers.get(dir.toLowerCase());
+      const fileHit = destFileKeys.get(pathFoldKey(dir));
       if (fileHit)
         collisions.push(`File/directory path collision between file "${fileHit}" and folder "${dir}".`);
     }
     for (const file of result.keys()) {
-      const dirHit = destDirLowers.get(file.toLowerCase());
+      const dirHit = destDirKeys.get(pathFoldKey(file));
       if (dirHit)
         collisions.push(`File/directory path collision between folder "${dirHit}" and file "${file}".`);
     }
@@ -742,6 +769,7 @@ export function buildApplyPreview(
     ["add", "replace", "delete"].includes(action.operation),
   );
   const activeActionPaths = new Set(activeActions.map((a) => a.path));
+  const actionByPath = new Map(actions.map((a) => [a.path, a]));
   const fileRowByPath = new Map(
     context.rows.filter((row) => row.entry === "file").map((row) => [row.path, row]),
   );
@@ -751,14 +779,21 @@ export function buildApplyPreview(
   const keptSpellings: KeptSpelling[] = (context.spellingDiffs ?? []).map((diff) => {
     if (diff.entry === "folder") return { ...diff, outcome: "folder-kept" as const };
     const row = fileRowByPath.get(diff.diskPath);
+    const action = actionByPath.get(diff.diskPath);
     if (row?.identityBlock) return { ...diff, outcome: "blocked" as const };
     if (activeActionPaths.has(diff.diskPath)) {
       return { ...diff, outcome: preCheckBlocked ? ("blocked" as const) : ("updated" as const) };
     }
+    if (action?.operation === "unresolved") {
+      return { ...diff, outcome: "needs-decision" as const };
+    }
     if (row && sameBytes(row.source, row.destination)) {
       return { ...diff, outcome: "matches" as const };
     }
-    return { ...diff, outcome: "not-written" as const };
+    if (row?.kind === "no-source-change") {
+      return { ...diff, outcome: "changed-here-only" as const };
+    }
+    return { ...diff, outcome: "unselected" as const };
   });
   const version = formatRevisionNumber(context.source.manifest.displayNumber);
   const from =
@@ -984,13 +1019,27 @@ export function buildReplacePlan(
     const targetDirs = new Set(target.directories);
     const collisionMsg = (where: string, first: string, second: string) =>
       `Both "${first}" and "${second}" exist in ${where}. cAdtree cannot tell which one you meant, so nothing was changed.`;
+    const uncertainMsg = (first: string, second: string) =>
+      `"${first}" and "${second}" may be treated as the same name on some computers, so cAdtree cannot tell safely whether they are one file or two. Nothing was changed.`;
+    const targetAllPaths = [...targetFiles.keys(), ...targetDirs];
     const workingCollisions = findCaseCollisions(allWorkingPaths);
-    const targetCollisions = findCaseCollisions([...targetFiles.keys(), ...targetDirs]);
-    if (workingCollisions.length || targetCollisions.length) {
+    const targetCollisions = findCaseCollisions(targetAllPaths);
+    const workingUncertain = findUncertainCollisions(allWorkingPaths);
+    const targetUncertain = findUncertainCollisions(targetAllPaths);
+    if (
+      workingCollisions.length ||
+      targetCollisions.length ||
+      workingUncertain.length ||
+      targetUncertain.length
+    ) {
       for (const c of workingCollisions)
         blockers.push(collisionMsg("your working folder", c.first, c.second));
       for (const c of targetCollisions)
         blockers.push(collisionMsg("that saved version", c.first, c.second));
+      for (const c of workingUncertain)
+        blockers.push(uncertainMsg(c.first, c.second));
+      for (const c of targetUncertain)
+        blockers.push(uncertainMsg(c.first, c.second));
       throw new Error(blockers[0]);
     }
     const workingIndex = buildSpellingIndex(allWorkingPaths);
@@ -1001,6 +1050,9 @@ export function buildReplacePlan(
         const first = parent ? `${parent}/${res.ambiguous.names[0]}` : res.ambiguous.names[0];
         const second = parent ? `${parent}/${res.ambiguous.names[1]}` : res.ambiguous.names[1];
         throw new Error(collisionMsg("your working folder", first, second));
+      }
+      if (res.uncertain) {
+        throw new Error(uncertainMsg(res.uncertain.disk, res.uncertain.wanted));
       }
       return res;
     };
@@ -1087,7 +1139,7 @@ export function buildReplacePlan(
               plan?.mode === "restore-file" &&
               plan.componentId === componentId &&
               plan.destinationRevisionId === baseline.revisionId &&
-              action!.path.toLowerCase() !== diskPath.toLowerCase() &&
+              pathFoldKey(action!.path) !== pathFoldKey(diskPath) &&
               (notRead(action!.path) || (current && sameBytes(current, action!.after)))
               ? [action!.path]
               : [];
@@ -1248,7 +1300,7 @@ export function buildReplacePlan(
       ) {
         return { ...diff, outcome: "matches" as const };
       }
-      return { ...diff, outcome: "not-written" as const };
+      return { ...diff, outcome: "unselected" as const };
     })
     .sort((a, b) => a.diskPath.localeCompare(b.diskPath));
   if (!blockers.length && !actions.length && !folderActions.length)
@@ -1299,9 +1351,9 @@ function restoredComponent(
     throw new Error(
       "File records are unavailable for the latest saved version of this case. Export that version to get the older file.",
     );
-  const diskLower = diskPath.toLowerCase();
+  const diskKey = pathFoldKey(diskPath);
   const movedElsewhere = current.files.some(
-    (file) => file.componentId === componentId && file.path.toLowerCase() !== diskLower,
+    (file) => file.componentId === componentId && pathFoldKey(file.path) !== diskKey,
   );
   if (movedElsewhere)
     throw new Error(
@@ -1309,11 +1361,15 @@ function restoredComponent(
     );
   const occupant =
     current.files.find((file) => file.path === diskPath)?.componentId ??
-    current.files.find((file) => file.path.toLowerCase() === diskLower)?.componentId;
-  if (occupant && occupant !== componentId)
+    current.files.find((file) => pathFoldKey(file.path) === diskKey)?.componentId;
+  if (occupant && occupant !== componentId) {
+    const occupantPath = current.files.find((file) => file.componentId === occupant)?.path ?? diskPath;
     throw new Error(
-      "A different file now uses this name. Get this version cannot swap file identities yet. Export that version, or create a design case from it, to get the older file.",
+      pathFoldKey(occupantPath) === pathFoldKey(targetPath) && occupantPath !== targetPath
+        ? `An older version of cAdtree recorded "${targetPath}" and "${occupantPath}" as separate files, so cAdtree will not merge their histories automatically. Use "Export a copy" or "Create design case" from that version to get the older file.`
+        : "A different file now uses this name. Get this version cannot swap file identities yet. Export that version, or create a design case from it, to get the older file.",
     );
+  }
   return componentId;
 }
 

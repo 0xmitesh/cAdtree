@@ -8,8 +8,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   InMemoryFileSystemAdapter,
+  RealFileSystemAdapter,
   type FileSystemDirectoryAdapter,
 } from "./fs-adapter";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { initializeProjectVault, openExistingVault } from "./vault-service";
 import { captureRevision } from "./revision-service";
 import { createDesignBranch } from "./branch-service";
@@ -509,10 +513,19 @@ test("path-limit check uses the real on-disk path", async () => {
       .filter((r) => r.kind === "available")
       .map((r) => [r.path, { selected: true, decision: "use-source" as const }]),
   );
+  // Short-root control: ready with no path-length blocker.
+  const shortPlan = buildApplyPreview(context, choices, "", "C:/short");
+  assert.equal(shortPlan.ready, true, shortPlan.blockers.join(" "));
+
   const tooLongRoot = "C:/" + "x".repeat(REAL_LIMITS.windows["file-write"] - 5);
   const plan = buildApplyPreview(context, choices, "", tooLongRoot);
   assert.equal(plan.ready, false);
-  assert.ok(plan.blockers.some((b) => b.includes("BRACKET.SLDPRT")));
+  assert.ok(
+    plan.blockers.some(
+      (b) => b.includes("BRACKET.SLDPRT") && /\d+ characters, longer than the \d+/.test(b),
+    ),
+    plan.blockers.join(" | "),
+  );
 });
 
 test("Gap B: hand rename differing only in capitals keeps componentId, history, and references", async () => {
@@ -945,6 +958,16 @@ test("ambiguous case-only matches are not merged by Gap B", async () => {
   assert.equal(classified.modifiedWithSpelling.length, 0);
   assert.ok(classified.added.some((f) => f.path === "BRACKET.SLDPRT"));
   assert.ok(scan.errors.some((e) => e.path === "(case-collision)"));
+  // Capture itself must also refuse to save or merge ambiguous siblings.
+  await assert.rejects(
+    captureRevision(main, vault, {
+      branchId: MAIN,
+      summary: "Should refuse",
+      notes,
+      workingFolders: folders,
+    }),
+    /Case-insensitive path collision/,
+  );
 });
 
 test("applyReviewed keeps disk spelling when called directly", async () => {
@@ -1000,7 +1023,7 @@ test("Copy files keptSpellings does not claim contents match when a file differs
   assert.equal(untickedPlan.ready, true);
   const untickedSpell = untickedPlan.keptSpellings.find((s) => s.diskPath === "Bracket.SLDPRT")!;
   assert.ok(untickedSpell);
-  assert.equal(untickedSpell.outcome, "not-written");
+  assert.equal(untickedSpell.outcome, "unselected");
 
   // 2. Conflict: unresolved, then Keep mine (bytes still differ from destination).
   await write(main, "Bracket.SLDPRT", "main edit");
@@ -1022,7 +1045,7 @@ test("Copy files keptSpellings does not claim contents match when a file differs
   }, "");
   assert.equal(
     unresolvedPlan.keptSpellings.find((s) => s.diskPath === "Bracket.SLDPRT")?.outcome,
-    "not-written",
+    "needs-decision",
   );
   const keepMinePlan = buildApplyPreview(prep2.context, {
     "Bracket.SLDPRT": { selected: true, decision: "keep-destination" },
@@ -1031,7 +1054,7 @@ test("Copy files keptSpellings does not claim contents match when a file differs
   assert.equal(keepMinePlan.ready, true);
   assert.equal(
     keepMinePlan.keptSpellings.find((s) => s.diskPath === "Bracket.SLDPRT")?.outcome,
-    "not-written",
+    "unselected",
   );
 
   // 3. Only the destination changed (source stayed at base): bytes differ, nothing written.
@@ -1063,7 +1086,7 @@ test("Copy files keptSpellings does not claim contents match when a file differs
   }, "");
   assert.equal(
     destOnlyPlan.keptSpellings.find((s) => s.diskPath === "Bracket.SLDPRT")?.outcome,
-    "not-written",
+    "changed-here-only",
   );
 });
 
@@ -1156,4 +1179,306 @@ test("prepareComponentRecord handles manual rename/replacement alongside auto ca
     reopened.components!.revisions[v2.revision.manifest.revisionId].files.find((f) => f.path === "parts/sub/c.prt")!.componentId,
     cId,
   );
+});
+
+// ---- Fix round 2 tests (Findings 1-4) ----
+
+function nodeDirectoryHandle(absDir: string): FileSystemDirectoryHandle {
+  const toDomError = (err: unknown) => {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === "ENOENT") return new DOMException(String(err), "NotFoundError");
+    if (code === "ENOTDIR" || code === "EISDIR") return new DOMException(String(err), "TypeMismatchError");
+    return err;
+  };
+  const makeFileHandle = (full: string): FileSystemFileHandle => ({
+    kind: "file",
+    name: path.basename(full),
+    isSameEntry: async (other: FileSystemHandle) => other.kind === "file" && path.basename(full) === other.name,
+    queryPermission: async () => "granted",
+    requestPermission: async () => "granted",
+    getFile: async () => {
+      try {
+        const buf = fs.readFileSync(full);
+        const stat = fs.statSync(full);
+        return new File([buf], path.basename(full), { lastModified: stat.mtimeMs });
+      } catch (e) {
+        throw toDomError(e);
+      }
+    },
+    createWritable: async () => {
+      const chunks: Uint8Array[] = [];
+      return {
+        write: async (data: BufferSource | string) => {
+          chunks.push(typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data as ArrayBuffer));
+        },
+        close: async () => {
+          const total = chunks.reduce((n, c) => n + c.byteLength, 0);
+          const merged = new Uint8Array(total);
+          let offset = 0;
+          for (const c of chunks) {
+            merged.set(c, offset);
+            offset += c.byteLength;
+          }
+          fs.writeFileSync(full, merged);
+        },
+        abort: async () => {},
+      } as unknown as FileSystemWritableFileStream;
+    },
+  } as unknown as FileSystemFileHandle);
+  const handle: Record<string, unknown> = {
+    kind: "directory",
+    name: path.basename(absDir),
+    queryPermission: async () => "granted",
+    requestPermission: async () => "granted",
+    isSameEntry: async (other: FileSystemHandle) =>
+      other.kind === "directory" && (other as unknown as { __abs?: string }).__abs === absDir,
+    resolve: async (descendant: FileSystemHandle) => {
+      const target = (descendant as unknown as { __abs?: string }).__abs;
+      if (!target) return null;
+      const rel = path.relative(absDir, target);
+      if (rel.startsWith("..") || path.isAbsolute(rel)) return null;
+      return rel ? rel.split(path.sep) : [];
+    },
+    __abs: absDir,
+    getDirectoryHandle: async (name: string, opts?: { create?: boolean }) => {
+      const full = path.join(absDir, name);
+      if (fs.existsSync(full)) {
+        if (!fs.statSync(full).isDirectory()) throw new DOMException("Not a directory", "TypeMismatchError");
+        return nodeDirectoryHandle(full);
+      }
+      if (!opts?.create) throw new DOMException(`Missing dir ${name}`, "NotFoundError");
+      fs.mkdirSync(full);
+      return nodeDirectoryHandle(full);
+    },
+    getFileHandle: async (name: string, opts?: { create?: boolean }) => {
+      const full = path.join(absDir, name);
+      if (fs.existsSync(full)) {
+        if (!fs.statSync(full).isFile()) throw new DOMException("Not a file", "TypeMismatchError");
+        return makeFileHandle(full);
+      }
+      if (!opts?.create) throw new DOMException(`Missing file ${name}`, "NotFoundError");
+      fs.writeFileSync(full, new Uint8Array(0));
+      return makeFileHandle(full);
+    },
+    removeEntry: async (name: string, opts?: { recursive?: boolean }) => {
+      const full = path.join(absDir, name);
+      if (!fs.existsSync(full)) throw new DOMException(`Missing ${name}`, "NotFoundError");
+      fs.rmSync(full, { recursive: Boolean(opts?.recursive) });
+    },
+    [Symbol.asyncIterator]: async function* () {
+      for (const dirent of fs.readdirSync(absDir, { withFileTypes: true })) {
+        const full = path.join(absDir, dirent.name);
+        yield [
+          dirent.name,
+          dirent.isDirectory() ? nodeDirectoryHandle(full) : makeFileHandle(full),
+        ] as [string, FileSystemHandle];
+      }
+    },
+  };
+  return handle as unknown as FileSystemDirectoryHandle;
+}
+
+test("Finding 1 & 2: real NTFS + RealFileSystemAdapter agrees with memory adapter for Greek final sigma, Kelvin, Turkish I-dot, and ASCII", { skip: process.platform !== "win32" }, async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cadtree-pr158-ntfs-"));
+  try {
+    const casesNtfs: [string, string, string, "alias" | "distinct"][] = [
+      ["ASCII", "Bracket.SLDPRT", "BRACKET.SLDPRT", "alias"],
+      ["Greek final sigma", "\u039f\u03a3", "\u03bf\u03c3", "alias"],
+      ["Kelvin", "K", "\u212a", "distinct"],
+      ["Turkish I-dot", "\u0130", "i\u0307", "distinct"],
+    ];
+    for (const [label, older, newer, kind] of casesNtfs) {
+      const projDir = path.join(tmp, label.replace(/\s+/g, "-"));
+      fs.mkdirSync(projDir);
+      const projAdapter = new RealFileSystemAdapter(nodeDirectoryHandle(projDir));
+      const vault = await projAdapter.getDirectory(["vault"], { create: true });
+      const main = await projAdapter.getDirectory(["working", "main"], { create: true });
+      const folders: Record<string, FileSystemDirectoryAdapter> = { [MAIN]: main };
+      await main.writeFileText([older], "V1 BYTES");
+      await initializeProjectVault(main, vault, label);
+      const v1 = (await captureRevision(main, vault, {
+        branchId: MAIN,
+        summary: "V1",
+        notes,
+        workingFolders: folders,
+      })).revision.manifest.revisionId;
+      await main.removeEntry([older]);
+      await main.writeFileText([newer], "V2 BYTES");
+      const v2 = (await captureRevision(main, vault, {
+        branchId: MAIN,
+        summary: "V2",
+        notes,
+        workingFolders: folders,
+      })).revision.manifest.revisionId;
+
+      const state = await openExistingVault(vault);
+      if (kind === "alias") {
+        // Real NTFS opens both names as one file: capture keeps componentId,
+        // and Get this version stages a Discarded copy instead of overwriting UNSAVED.
+        assert.equal(
+          state.components!.revisions[v2].files.find((x) => x.path === newer)!.componentId,
+          state.components!.revisions[v1].files.find((x) => x.path === older)!.componentId,
+          `${label}: componentId preserved`,
+        );
+        await main.writeFileText([newer], "UNSAVED");
+        const scan = await scanForReplace(main, MAIN, getBranchBaseline(state, MAIN)!);
+        const plan = buildReplacePlan(state, scan, v1, [older], "restore-file");
+        assert.equal(plan.ready, true, `${label}: ${plan.blockers.join(" ")}`);
+        assert.equal(plan.actions[0].operation, "replace", label);
+        assert.equal(plan.actions[0].path, newer, label);
+        const res = await replaceWorkingFiles(vault, projAdapter, {
+          mode: "restore-file",
+          projectId: state.project.projectId,
+          branchId: MAIN,
+          targetRevisionId: v1,
+          paths: [older],
+          expectedPlanHash: replacePlanHash(plan),
+          workingFolders: folders,
+        });
+        assert.equal(res.operation.status, "done", label);
+        assert.equal(await main.readFileText([newer]), "V1 BYTES", label);
+        assert.ok(res.keptAs, `${label}: UNSAVED kept in Discarded/`);
+        const kept = await projAdapter.getDirectory(res.keptAs!.split("/"));
+        assert.equal(await kept.readFileText([newer]), "UNSAVED", label);
+      } else {
+        // Distinct on real NTFS: never merged as a rename, and Get this version blocks uncertain alias.
+        assert.notEqual(
+          state.components!.revisions[v2].files.find((x) => x.path === newer)!.componentId,
+          state.components!.revisions[v1].files.find((x) => x.path === older)!.componentId,
+          `${label}: must NOT merge distinct NTFS files`,
+        );
+        const scan = await scanForReplace(main, MAIN, getBranchBaseline(state, MAIN)!);
+        const plan = buildReplacePlan(state, scan, v1, [older], "restore-file");
+        assert.equal(plan.ready, false, `${label}: uncertain alias must stay blocked`);
+      }
+
+      // Verify InMemoryFileSystemAdapter({ caseInsensitive: true }) agrees with real NTFS.
+      const memDir = mem(`mem-${label}`, true);
+      await memDir.writeFileText([older], "A");
+      assert.equal(
+        await memDir.hasFile([newer]),
+        kind === "alias",
+        `${label}: memory adapter must agree with real NTFS`,
+      );
+    }
+
+    // Direct non-creating disk lookup stops an exclusive write even if listEntries hides the alias.
+    const sneakyDir = path.join(tmp, "sneaky");
+    fs.mkdirSync(sneakyDir);
+    fs.writeFileSync(path.join(sneakyDir, "\u039f\u03a3"), "KEEP UNSAVED");
+    const rawHandle = nodeDirectoryHandle(sneakyDir);
+    const wrappedHandle = {
+      ...rawHandle,
+      [Symbol.asyncIterator]: async function* () {
+        // Pretend the directory listing did not contain any matching entry.
+        return;
+      },
+    } as unknown as FileSystemDirectoryHandle;
+    const adapter = new RealFileSystemAdapter(wrappedHandle);
+    await assert.rejects(
+      adapter.writeFileText(["\u03bf\u03c3"], "OVERWRITE", { exclusive: true }),
+      /already exists on disk/,
+    );
+    assert.equal(fs.readFileSync(path.join(sneakyDir, "\u039f\u03a3"), "utf8"), "KEEP UNSAVED");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("Finding 3: Copy files uses source spelling when base file was deleted on destination", async () => {
+  const vault = mem("Vault", true),
+    main = mem("Main", true);
+  const folders: Record<string, FileSystemDirectoryAdapter> = { [MAIN]: main };
+  await write(main, "Bracket.SLDPRT", "base");
+  await write(main, "other.txt", "o1");
+  await initializeProjectVault(main, vault, "DeletedBase");
+  const base = await captureRevision(main, vault, {
+    branchId: MAIN,
+    summary: "Base",
+    notes,
+    workingFolders: folders,
+  });
+  const branch = await createDesignBranch({
+    vaultDir: vault,
+    destinationParent: mem("Cases", true),
+    workingFolders: folders,
+    sourceRevisionId: base.revision.manifest.revisionId,
+    name: "Lighter",
+    reason: "",
+  });
+  folders[branch.branch.branchId] = branch.workingDir;
+  await replace(branch.workingDir, "Bracket.SLDPRT", "BRACKET.SLDPRT", "case edit");
+  const caseSave = await captureRevision(branch.workingDir, vault, {
+    branchId: branch.branch.branchId,
+    summary: "Case edit + caps",
+    notes,
+    workingFolders: folders,
+  });
+  // Delete Bracket.SLDPRT on Main and save.
+  await main.removeEntry(["Bracket.SLDPRT"]);
+  await captureRevision(main, vault, {
+    branchId: MAIN,
+    summary: "Delete on main",
+    notes,
+    workingFolders: folders,
+  });
+  const prepared = prepareApplyPreview(
+    await openExistingVault(vault),
+    caseSave.revision.manifest.revisionId,
+    MAIN,
+  );
+  assert.equal(prepared.status, "available");
+  const plan = buildApplyPreview(
+    prepared.context,
+    { "BRACKET.SLDPRT": { selected: true, decision: "use-source" } },
+    "",
+  );
+  assert.equal(plan.ready, true, plan.blockers.join(" "));
+  assert.equal(plan.actions[0].path, "BRACKET.SLDPRT");
+  assert.deepEqual(plan.keptSpellings, []);
+});
+
+test("Finding 4: Treat as a new file works for an edited capitals-only rename (file, parent folder, deeper folder)", async () => {
+  const { createIdentityReview, prepareComponentRecord } = await import("./component-identity");
+  for (const [label, older, newer] of [
+    ["file", "Part.SLDPRT", "PART.SLDPRT"],
+    ["parent folder", "Parts/a.prt", "parts/a.prt"],
+    ["deeper folder", "x/Sub/a.prt", "x/sub/a.prt"],
+  ] as const) {
+    const vault = mem("Vault", true),
+      main = mem("Main", true);
+    const folders: Record<string, FileSystemDirectoryAdapter> = { [MAIN]: main };
+    await write(main, older, "v1");
+    await initializeProjectVault(main, vault, `TreatNew-${label}`);
+    const v1 = await captureRevision(main, vault, {
+      branchId: MAIN,
+      summary: "V1",
+      notes,
+      workingFolders: folders,
+    });
+    await replace(main, older, newer, "v2 edited");
+    const s1 = await openExistingVault(vault);
+    const scan = await scanBranchChanges(main, MAIN, v1.revision.manifest);
+    const review = createIdentityReview(s1, scan, [], [newer]);
+    const draft = prepareComponentRecord(s1, scan, review)!;
+    assert.notEqual(
+      draft.files.find((f) => f.path === newer)!.componentId,
+      s1.components!.revisions[v1.revision.manifest.revisionId].files.find((f) => f.path === older)!.componentId,
+      `${label}: fresh componentId assigned`,
+    );
+    const v2 = await captureRevision(main, vault, {
+      branchId: MAIN,
+      summary: "V2 as new",
+      notes,
+      workingFolders: folders,
+      identityReview: review,
+    });
+    const reopened = await openExistingVault(vault);
+    assert.equal(reopened.components?.status, "available", label);
+    assert.notEqual(
+      reopened.components!.revisions[v2.revision.manifest.revisionId].files.find((f) => f.path === newer)!.componentId,
+      reopened.components!.revisions[v1.revision.manifest.revisionId].files.find((f) => f.path === older)!.componentId,
+      label,
+    );
+  }
 });
