@@ -50,6 +50,7 @@ export function HomeWorkspacesView(props: {
   /** Opens the list of remembered homes. */
   onShowHomes: () => void;
   onReconnect: () => Promise<void>;
+  onContinue?: () => Promise<void>;
   onCreate: (name: string) => Promise<void>;
   /** Resolves to false when the folder window was closed without a choice. */
   onBring: () => Promise<boolean | void>;
@@ -218,6 +219,7 @@ export function HomeWorkspacesView(props: {
           onStart={() => chooseHome("start")}
           onOpen={() => chooseHome("open")}
           onReturn={() => void run(props.onReconnect)}
+          onContinue={props.onContinue}
           onOpenHome={props.onOpenHome ? (saved) => void run(() => props.onOpenHome!(saved)) : undefined}
           onToggleStar={props.onToggleStar}
           onShowHomes={props.onShowHomes}

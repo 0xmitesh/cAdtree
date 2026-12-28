@@ -28,6 +28,7 @@ export function HomeWelcome({
   onStart,
   onOpen,
   onReturn,
+  onContinue,
   onOpenHome,
   onToggleStar,
   onShowHomes,
@@ -42,6 +43,7 @@ export function HomeWelcome({
   onStart: () => void;
   onOpen: () => void;
   onReturn: () => void;
+  onContinue?: () => void;
   onOpenHome?: (home: KnownHome) => void;
   onToggleStar?: (row: HomeRow) => void | Promise<void>;
   onShowHomes?: () => void;
@@ -51,6 +53,8 @@ export function HomeWelcome({
   onSignIn?: () => void;
 }) {
   const blocked = folderAccessBlock();
+  const project = onContinue && remembered?.workspaceId && remembered.projectId && remembered.projectName;
+  const primary = project ? `Continue with ${project}` : `Return to ${remembered?.name}`;
   const starredRows = homeRows
     .filter((row) => row.entry.starredAt !== undefined)
     .sort((a, b) => (b.entry.starredAt ?? 0) - (a.entry.starredAt ?? 0));
@@ -58,7 +62,7 @@ export function HomeWelcome({
   /** The last-used folder itself. Copies of a home share its ID and name, so only the folder identifies it. */
   const starCandidate = homeRows.find((row) => row.lastUsed && row.entry.starredAt === undefined);
   const hasHomes = homeRows.length > 0;
-  /** The browser forgets folder access between visits and asks again when the home is opened. */
+  /** Access can expire between visits. Only a click may ask for it again. */
   const returnNeedsAccess = homeRows.some((row) => row.lastUsed && row.status === "needs-access");
   const ids = useId();
   const anchorRef = useRef<HTMLButtonElement>(null);
@@ -113,15 +117,22 @@ export function HomeWelcome({
                 className="button primary welcome-action welcome-return-action"
                 aria-describedby={returnNeedsAccess ? `${ids}-permission` : undefined}
                 disabled={busy}
-                onClick={onReturn}
-                aria-label={`Return to ${remembered.name}`}
-                title={remembered.name}
+                onClick={project ? onContinue : onReturn}
+                aria-label={primary}
+                title={project || remembered.name}
               >
                 <span className="welcome-action-label">
-                  Return to {remembered.name}
+                  {primary}
                 </span>
                 <ArrowRight size={16} aria-hidden="true" />
               </button>
+              {project ? (
+                <button type="button" className="button secondary welcome-action welcome-path-foot"
+                  disabled={busy} onClick={onReturn} title={remembered.name}>
+                  <FolderTree size={15} aria-hidden="true" />
+                  <span className="welcome-action-label">Return to {remembered.name}</span>
+                </button>
+              ) : null}
               <div className="welcome-path-foot welcome-return-actions">
                 <button
                   type="button"

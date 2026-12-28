@@ -205,19 +205,9 @@ test("current App: compact headings, case context, bounded resizing and mobile E
   await resize.press("ArrowRight");
   await expect(resize).toHaveAttribute("aria-valuenow", "256");
   await page.reload();
-  await page
-    .getByRole("button", { name: /Return to cAdtree Synthetic Preview v\d+/ })
-    .click();
+  await expect(page.locator(".project-context-name")).toHaveText("Camera Mount", { timeout: 60_000 });
+  await expect(graph).toBeVisible();
   await expect(resize).toHaveAttribute("aria-valuenow", "256");
-  await tree
-    .getByRole("treeitem", { name: "Personal SolidWorks", exact: true })
-    .click();
-  await tree
-    .getByRole("treeitem", {
-      name: "Camera Mount, Personal SolidWorks",
-      exact: true,
-    })
-    .click();
   await expect(page.locator("main")).toHaveAttribute("aria-busy", "false");
   await page.screenshot({
     path: "artifacts/screenshots/compact-laptop.png",

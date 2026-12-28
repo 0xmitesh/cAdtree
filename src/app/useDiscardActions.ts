@@ -26,6 +26,7 @@ export type DiscardReview = {
   branchId: string;
   targetRevisionId: string;
   paths: string[];
+  discardAll?: boolean;
   plan: ReplacePlan;
   hash: string;
 };
@@ -148,6 +149,7 @@ export function useDiscardActions({
           branchId,
           targetRevisionId: baseline.revisionId,
           paths,
+          discardAll: selection === "all",
           plan,
           hash: replacePlanHash(plan),
         };

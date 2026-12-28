@@ -49,7 +49,7 @@ async function setUp(page: Page, width: number, clean = false) {
     await dialog.getByRole("textbox", { name: "Why (optional)" }).fill(why);
     return dialog;
   };
-  return { fixture, openProject, openCopy, nav };
+  return { fixture, openCopy, nav };
 }
 
 for (const width of [1366, 390])
@@ -59,7 +59,7 @@ for (const width of [1366, 390])
     test.setTimeout(120_000);
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    const { fixture, openProject, openCopy, nav } = await setUp(page, width);
+    const { fixture, openCopy, nav } = await setUp(page, width);
     const before = await readFixture(page, fixture);
     // The seed leaves an unsaved edit in Main: the dialog offers Save my changes first.
     await nav("Changes");
@@ -113,9 +113,8 @@ for (const width of [1366, 390])
     expect(saved.state.applicationOperations[0].status).toBe("captured");
     expect(saved.state.applicationOperations[0].capturedRevisionId).toBe(revision.manifest.revisionId);
     await page.reload();
-    await page.getByRole("button", { name: /Return to Synthetic application preview/ }).click();
+    await expect(page.locator(".project-context-name")).toHaveText("Actuator preview");
     await expect(page.locator("main")).toHaveAttribute("aria-busy", "false");
-    await openProject();
     await expect(page.getByRole("region", { name: "Unfinished change to your files" })).toHaveCount(0);
     await nav("History");
     await page.getByRole("button", { name: /V6: Copied 1 file from Part-X redesign/ }).press("Enter");
@@ -148,7 +147,7 @@ test("actual App: an interrupted Copy survives reload and Put files back as they
   page,
 }) => {
   test.setTimeout(90_000);
-  const { fixture, openProject, openCopy } = await setUp(page, 390, true);
+  const { fixture, openCopy } = await setUp(page, 390, true);
   const dialog = await openCopy();
   await fixtureStep(page, fixture, "failNextFixtureWorkingAcknowledgement");
   await dialog.getByRole("button", { name: "Copy files", exact: true }).click();
@@ -157,10 +156,8 @@ test("actual App: an interrupted Copy survives reload and Put files back as they
   const status = page.getByRole("region", { name: "Unfinished change to your files" });
   await expect(status).toContainText("A Copy was interrupted");
   await page.reload();
-  await page.getByRole("button", { name: /Return to Synthetic application preview/ }).click();
-  await expect(page.locator("main")).toHaveAttribute("aria-busy", "false");
-  if (!(await status.isVisible())) await openProject();
   await expect(status).toContainText("Saving and any other change to your files are blocked");
+  await expect(page.locator("main")).toHaveAttribute("aria-busy", "false");
   await status.getByText("Details", { exact: true }).click();
   await expect(status).toContainText("Saved earlier file: vault/objects/");
   await status.getByText("Details", { exact: true }).click();
@@ -213,6 +210,18 @@ for (const width of [1366, 375]) test(`project storage at ${width}px`, async ({ 
   expect(await modal.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.screenshot({ path: `artifacts/screenshots/cleanup-${width}.png` });
   await modal.getByRole("button", { name: "Cancel" }).click();
+  expect(await copies()).toHaveLength(2);
+  // Reload restores Settings, but a cleanup always requires a fresh review.
+  await review.click();
+  await expect(modal).toContainText("2 copies to remove");
+  const place = () => page.evaluate(() => sessionStorage.getItem("cadtree.place"));
+  const beforeReload = await place();
+  expect(JSON.parse(beforeReload!)).toMatchObject({ tab: "diagnostics", projectName: "Actuator preview" });
+  await page.reload();
+  await expect(review).toBeEnabled();
+  await expect(page.locator("main")).toHaveAttribute("aria-busy", "false");
+  await expect(modal).toHaveCount(0);
+  expect(await place()).toBe(beforeReload);
   expect(await copies()).toHaveLength(2);
   await page.evaluate(() => {
     const read = FileSystemFileHandle.prototype.getFile;

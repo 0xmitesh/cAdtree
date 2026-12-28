@@ -41,7 +41,7 @@ async function seed(page: Page, stars: number, firstName = "Alpha") {
     },
     { starCount: stars, leadName: firstName },
   );
-  await page.reload();
+  await page.goto("/");
 }
 
 const states: { label: string; stars: number | null }[] = [

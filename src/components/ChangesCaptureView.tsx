@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { readDraft, storeDraft } from "../app/tab-session";
 import { File, RefreshCw, Save, StickyNote } from "lucide-react";
 import type {
   FileSpecificNote,
@@ -26,6 +27,7 @@ export interface ChangesCaptureViewProps {
   onEnableComponentTracking?: () => Promise<void>;
   draftCache?: Map<string, CaptureDraft>;
   draftKey?: string;
+  persistDraft?: boolean;
   vaultState: VaultState;
   activeBranchId: string;
   workingFolderName: string | null;
@@ -64,6 +66,7 @@ export interface ChangesCaptureViewProps {
   discard?: DiscardController;
 }
 export interface CaptureDraft {
+  reminders?: { name: string; text: string; count?: number }[];
   identityReview?: IdentityReview;
   referenceReview?: ReferenceReview;
   summary: string;
@@ -98,11 +101,14 @@ export function ChangesCaptureView({
   resolveFolderPath,
   draftCache,
   draftKey,
+  persistDraft,
   onEnableComponentTracking,
   prefill,
   discard,
 }: ChangesCaptureViewProps) {
-  const savedDraft = draftKey ? draftCache?.get(draftKey) : undefined;
+  const [savedDraft] = useState(() => draftKey ?
+    draftCache?.get(draftKey) ?? (persistDraft ? readDraft(draftKey) : undefined) : undefined);
+  const [reminders, setReminders] = useState(savedDraft?.reminders);
   const [summary, setSummary] = useState(savedDraft?.summary ?? "");
   const [identityReview, setIdentityReview] = useState<IdentityReview | undefined>(savedDraft?.identityReview);
   const [referenceReview, setReferenceReview] = useState<ReferenceReview | undefined>(savedDraft?.referenceReview);
@@ -120,8 +126,9 @@ export function ChangesCaptureView({
     savedDraft?.notePath ?? null,
   );
   useEffect(() => {
-    if (draftKey)
-      draftCache?.set(draftKey, {
+    if (draftKey) {
+      const draft = {
+        reminders,
         summary,
         notes,
         fileNotes,
@@ -130,8 +137,19 @@ export function ChangesCaptureView({
         referenceReview,
         attachments,
         showAttachments,
-      });
-  }, [draftCache, draftKey, summary, notes, fileNotes, notePath, identityReview, referenceReview, attachments, showAttachments]);
+      };
+      draftCache?.set(draftKey, draft);
+      if (persistDraft) storeDraft(draftKey, vaultState, draft);
+    }
+  }, [draftCache, draftKey, persistDraft, vaultState, reminders, summary, notes, fileNotes, notePath, identityReview, referenceReview, attachments, showAttachments]);
+  const outstanding = (item: NonNullable<CaptureDraft["reminders"]>[number], files: DraftReferenceAttachment[]) =>
+    (item.count ?? 1) - files.filter(a =>
+      a.source.name === item.name && (!item.text || a.explanation === item.text)).length;
+  const updateAttachments = (next: DraftReferenceAttachment[]) => {
+    setAttachments(next);
+    // Retain any earlier note until the user has also recovered its text.
+    setReminders(previous => previous?.filter(r => outstanding(r, next) > 0));
+  };
   const prefillKey = prefill?.key;
   useEffect(() => {
     if (!prefill) return;
@@ -201,7 +219,7 @@ export function ChangesCaptureView({
   ];
   const validPaths = new Set([...(scan?.added ?? []).map(f => f.path), ...(scan?.modified ?? []).map(m => m.current.path), ...(scan?.deleted ?? []).map(f => f.path)]);
   const hasDraft =
-    referenceChanged || showAttachments ||
+    referenceChanged || reminders?.length ||
     Boolean(identityReview?.replacements.length) ||
     summary ||
     Object.values(notes).some((v) => v) ||
@@ -310,6 +328,7 @@ export function ChangesCaptureView({
         },
       });
       setSummary("");
+      setReminders(undefined);
       setNotes(emptyNotes);
       setFileNotes({});
       setNotePath(null);
@@ -324,6 +343,16 @@ export function ChangesCaptureView({
   };
   return (
     <div className="page changes-page">
+      {reminders?.length ? (
+        <Notice type="info">
+          Reload keeps text only. Check these files and reference selections and add them again if needed.
+          {reminders.map((item, index) => {
+            const count = outstanding(item, attachments);
+            return <p key={index}>{item.name}{item.text && `: ${item.text}`}{count > 1 && ` (${count})`}</p>;
+          })}
+          <button type="button" className="text-button" onClick={() => setReminders(undefined)}>Dismiss</button>
+        </Notice>
+      ) : null}
       <div className="page-heading">
         <div>
           <h1>
@@ -640,7 +669,7 @@ export function ChangesCaptureView({
               <button className="text-button" type="button" disabled={formDisabled} aria-expanded={showAttachments} onClick={() => { setShowAttachments(value => !value); if (!referenceReview && effectiveReferences) setReferenceReview(effectiveReferences); }}>
                 {showAttachments ? '− Hide reference files' : '+ Attach reference files'}{attachments.length ? ` (${attachments.length})` : ''}
               </button>
-              {showAttachments && scan && effectiveReferences ? <RevisionAttachments state={vaultState} scan={scan} identityReview={identityReview} review={effectiveReferences} onReview={setReferenceReview} attachments={attachments} onAttachments={setAttachments} busy={busy} needsAttention={Boolean(referenceConflict)} /> : null}
+              {showAttachments && scan && effectiveReferences ? <RevisionAttachments state={vaultState} scan={scan} identityReview={identityReview} review={effectiveReferences} onReview={setReferenceReview} attachments={attachments} onAttachments={updateAttachments} busy={busy} needsAttention={Boolean(referenceConflict)} /> : null}
               {Object.keys(fileNotes).length ? (
                 <div className="draft-file-notes">
                   <h3>File notes</h3>

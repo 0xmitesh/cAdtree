@@ -245,7 +245,7 @@ test("sidebar tutorial entry, home copy-path, and Main working folder copy-path 
   await manualDialog.getByRole("button", { name: "Close", exact: true }).click();
 
   // Reopen existing home and confirm Copy home path is offered there too.
-  await page.reload();
+  await page.goto("/");
   await page.getByRole("button", { name: /^Return to tutorial-sidebar-/ }).click();
   await expect(page.getByRole("button", { name: "Copy home path", exact: true })).toBeVisible();
 

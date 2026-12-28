@@ -209,7 +209,7 @@ for (const width of [1366, 390]) {
       pickerCalls,
     );
     await expect(setup).toHaveCount(0);
-    await page.reload();
+    await page.goto("/");
     await expect(title).toBeVisible();
     const returning = page.getByRole("button", {
       name: `Return to ${rootName}`,

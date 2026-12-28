@@ -87,10 +87,8 @@ for (const rootAddress of ['D:\\Cadtree', '\\\\server\\share\\Cadtree', '/Users/
   await page.getByRole('button', { name: /^Copy folder path/ }).click();
   await expect.poll(() => page.evaluate(() => (window as any).copiedPaths.at(-1))).toBe(folder(`${initial.workspaceDirectory}/${branch.relative}/Parts/工程`));
   await page.reload();
-  await page.getByRole('button', { name: /^Return to platform-/ }).click();
+  await expect(page.getByRole('region', { name: 'Project context' })).toHaveAttribute('data-branch-id', branchId!);
   await expect(setup).toHaveCount(0);
-  await page.getByRole('button', { name: 'Open workspace', exact: true }).click();
-  await page.getByRole('button', { name: 'Open project', exact: true }).click();
   await expect(page.locator('main')).toHaveAttribute('aria-busy', 'false');
   // Native browser IDB must retain the address bound to its real OPFS handle.
   expect(await page.evaluate(async () => {
