@@ -235,6 +235,7 @@ export default function App({
         }
         const saved = { ...reload, homeId: entry.homeId, name: entry.name, rootHandle: entry.rootHandle };
         setRememberedHome(saved);
+        setPendingResume(saved);
         await connectHome(false, saved, "reload");
       })
       .catch(() => {
@@ -367,12 +368,15 @@ export default function App({
     let next: (typeof parkedHomes.current)[number] | undefined;
     for (const parked of parkedHomes.current)
       if (await parked.root.isSameEntry(root)) next = parked;
-    parkedHomes.current = [
-      ...parkedHomes.current.filter((parked) => parked !== next),
-      { root: home.root, drafts: draftCache.current, branches: branchContexts.current },
-    ];
-    draftCache.current = next?.drafts ?? new Map();
-    branchContexts.current = next?.branches ?? new Map();
+    // Finish all lookups before the caller commits the switch with the rest of the view.
+    return () => {
+      parkedHomes.current = [
+        ...parkedHomes.current.filter((parked) => parked !== next),
+        { root: home.root, drafts: draftCache.current, branches: branchContexts.current },
+      ];
+      draftCache.current = next?.drafts ?? new Map();
+      branchContexts.current = next?.branches ?? new Map();
+    };
   };
   const installHome = async (
     next: HomeState,
@@ -383,7 +387,8 @@ export default function App({
   ) => {
     // A home was created or opened: give it its Readme and Index (skipped when it is read-only).
     refreshGuidesAfter({ homeRoot: root });
-    await switchHomeMemory(root);
+    const switchMemory = await switchHomeMemory(root);
+    switchMemory?.();
     leaveProject();
     setWorkspace(null);
     setManagedWorkspaceKey(null);
@@ -419,6 +424,11 @@ export default function App({
     await perform(
       "connect",
       async (context) => {
+        const returning = !!(resume && saved && reload && "homeKey" in saved && saved.homeKey === reload.homeKey);
+        const unavailable = (message: string) => {
+          if (returning && context.current() && !context.signal.aborted) setPendingResume(undefined);
+          return new Error(message);
+        };
         assertFolderAccess();
         // Start the picker in the user action; perform owns connection errors.
         let root: RealFileSystemAdapter;
@@ -440,10 +450,7 @@ export default function App({
         const permission = resume === "reload"
           ? await root.queryPermission("readwrite")
           : await root.requestPermission("readwrite");
-        if (resume === "reload" && permission === "prompt") {
-          if (context.current()) setPendingResume(saved);
-          return;
-        }
+        if (resume === "reload" && permission === "prompt") return;
         if (permission !== "granted")
           throw new FolderAccessError("Read/write folder access was denied. Allow local folder access in your browser site settings, then reconnect your cAdtree home.");
         if (create) {
@@ -467,17 +474,17 @@ export default function App({
           if (!saved) throw error;
           const state = await checkHomeFolder(root, saved.homeId);
           if (state === "unavailable")
-            throw new Error(
+            throw unavailable(
               `cAdtree cannot find the home "${saved.name}". Its folder may have been moved, renamed or deleted, or its drive is not connected. Nothing was changed.`,
             );
           if (state === "unreadable")
-            throw new Error(
+            throw unavailable(
               `cAdtree cannot read the home record of "${saved.name}", which may be missing or damaged. Nothing was changed.`,
             );
           throw error;
         }
         if (saved && next.identity.homeId !== saved.homeId)
-          throw new Error(
+          throw unavailable(
             `This folder now holds a different home, not "${saved.name}". To use it, add this folder as an existing home. Nothing was changed.`,
           );
         // A chosen folder that is already listed is the same home: keep its place in the list and where the user was.
@@ -513,25 +520,25 @@ export default function App({
         if (!context.current()) return;
         if (resume && saved?.workspaceId && saved.projectId) {
           const listed = await findRememberedHome(root.handle);
-          const returning = resume === "reload" || pendingResume === saved;
           if (!listed || listed.homeId !== saved.homeId || (returning && listed.key !== reload?.homeKey))
-            throw new Error("This browser no longer remembers that home. Choose its folder again.");
+            throw unavailable("This browser no longer remembers that home. Choose its folder again.");
           const chosen = next.workspaces.find(e => e.workspaceId === saved.workspaceId && e.workspace);
           if (!chosen?.workspace)
-            throw new Error(next.workspaces.find(e => e.workspaceId === saved.workspaceId)?.issues.join(" ") ||
+            throw unavailable(next.workspaces.find(e => e.workspaceId === saved.workspaceId)?.issues.join(" ") ||
               "Workspace is unavailable. No folder was recreated.");
           const current = chosen.workspace;
           const found = locateProjectById(current, saved.projectId, saved.projectPath ?? "");
-          if (found.kind === "unavailable") throw new Error(found.reason);
+          if (found.kind === "unavailable") throw unavailable(found.reason);
           const project = await resolveManagedProject(current.root, found.project.record.containerPath);
           if (project.record.projectId !== saved.projectId || project.record.workspaceId !== saved.workspaceId)
-            throw new Error(PROJECT_NEEDS_ATTENTION);
+            throw unavailable(PROJECT_NEEDS_ATTENTION);
           if (!context.current()) return;
           const message = saved.projectPath && found.renamed ? renamedNotice(project) : "";
           await activateManaged(current, project, context, message, saved.activeBranchId, undefined, {
             home: next, tab: returning ? reload?.tab : undefined, returning,
-            install: async () => {
-              await switchHomeMemory(root);
+            unavailable,
+            install: () => {
+              setPendingResume(undefined);
               if (path) cacheHomeAddress({ homeId: saved.homeId, root, path });
               setHomeKey(listed.key);
               setHome(next);
@@ -550,7 +557,6 @@ export default function App({
           });
       },
     );
-    if (resume === "continue") setPendingResume(undefined);
   };
   const completeHomeSetup = async (path: string) => {
     if (!pendingHome) return;
@@ -803,13 +809,13 @@ export default function App({
     message = "",
     requestedBranchId?: string,
     copyFolder?: StatusBanner["copyFolder"],
-    resume?: { home: HomeState; tab?: ProjectView; returning: boolean; install: () => Promise<void> },
+    resume?: { home: HomeState; tab?: ProjectView; returning: boolean; install: () => void; unavailable: (message: string) => Error },
   ) => {
     if (!context.current()) return;
     if (requestedBranchId) {
       // A hidden case opens read-only; only unreadable lifecycle records stop it.
       const openBlock = caseOpenBlock(project.vaultState, requestedBranchId);
-      if (openBlock) throw new Error(openBlock);
+      if (openBlock) throw resume ? resume.unavailable(openBlock) : new Error(openBlock);
     }
     if (
       requestedBranchId &&
@@ -817,10 +823,8 @@ export default function App({
         (branch) => branch.branchId === requestedBranchId,
       )
     )
-      throw new Error(
-        resume ? "This case is no longer available. Open the home and choose another case."
-          : "This case is no longer available. Return to the workspace and try again.",
-      );
+      throw resume ? resume.unavailable("This case is no longer available. Open the home and choose another case.")
+        : new Error("This case is no longer available. Return to the workspace and try again.");
     const preferred =
       requestedBranchId ??
       branchContexts.current.get(
@@ -844,8 +848,10 @@ export default function App({
       managedProject?.record.projectId === project.record.projectId &&
       workspace?.identity.workspaceId === current.identity.workspaceId;
     const checked = await applyKnownDamage(project.vaultDir, project.vaultState);
-    if (!context.current()) return;
-    if (resume) await resume.install();
+    const switchMemory = resume && await switchHomeMemory(resume.home.root);
+    if (!context.current() || context.signal.aborted) return;
+    switchMemory?.();
+    resume?.install();
     installProject(
       checked,
       project.vaultDir,

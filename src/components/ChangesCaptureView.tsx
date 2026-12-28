@@ -66,7 +66,7 @@ export interface ChangesCaptureViewProps {
   discard?: DiscardController;
 }
 export interface CaptureDraft {
-  reminders?: { name: string; text: string }[];
+  reminders?: { name: string; text: string; count?: number }[];
   identityReview?: IdentityReview;
   referenceReview?: ReferenceReview;
   summary: string;
@@ -142,11 +142,13 @@ export function ChangesCaptureView({
       if (persistDraft) storeDraft(draftKey, vaultState, draft);
     }
   }, [draftCache, draftKey, persistDraft, vaultState, reminders, summary, notes, fileNotes, notePath, identityReview, referenceReview, attachments, showAttachments]);
+  const outstanding = (item: NonNullable<CaptureDraft["reminders"]>[number], files: DraftReferenceAttachment[]) =>
+    (item.count ?? 1) - files.filter(a =>
+      a.source.name === item.name && (!item.text || a.explanation === item.text)).length;
   const updateAttachments = (next: DraftReferenceAttachment[]) => {
     setAttachments(next);
     // Retain any earlier note until the user has also recovered its text.
-    setReminders(previous => previous?.filter(r => !next.some(a =>
-      a.source.name === r.name && (!r.text || a.explanation === r.text))));
+    setReminders(previous => previous?.filter(r => outstanding(r, next) > 0));
   };
   const prefillKey = prefill?.key;
   useEffect(() => {
@@ -344,7 +346,10 @@ export function ChangesCaptureView({
       {reminders?.length ? (
         <Notice type="info">
           Reload keeps text only. Check these files and reference selections and add them again if needed.
-          {reminders.map(({ name, text }, index) => <p key={index}>{name}{text && `: ${text}`}</p>)}
+          {reminders.map((item, index) => {
+            const count = outstanding(item, attachments);
+            return <p key={index}>{item.name}{item.text && `: ${item.text}`}{count > 1 && ` (${count})`}</p>;
+          })}
           <button type="button" className="text-button" onClick={() => setReminders(undefined)}>Dismiss</button>
         </Notice>
       ) : null}

@@ -43,6 +43,10 @@ export const rememberPlace = (place: Place | null) => store(PLACE, place);
 const draftKey = (key: string) => "cadtree.draft." + key;
 function lostSelections(state: VaultState, review?: ReferenceReview) {
   if (!review) return [];
+  if (review.baselineRevisionId) {
+    const context = state.references?.contexts[review.baselineRevisionId];
+    if (context?.status !== "available" || !context.record) return [];
+  }
   const baseline = baselineReferenceInputs(state, review.baselineRevisionId);
   type Link = ReferenceReview["explicit"][number];
   const filename = (link: Link) => state.references?.library.find(r => r.referenceId === link.referenceId)
@@ -70,11 +74,20 @@ export function storeDraft(key: string, state: VaultState, draft?: CaptureDraft)
   const { summary, notes, fileNotes, notePath } = draft;
   // Keep typed explanations for manual reuse. Never infer an association or restore a File.
   const pending = [
-    ...(draft.reminders ?? []),
     ...(draft.attachments ?? []).map(a => ({ name: a.source.name, text: a.explanation })),
     ...lostSelections(state, draft.referenceReview),
   ];
-  const reminders = [...new Map(pending.map(r => [JSON.stringify([r.name, r.text]), r])).values()];
+  const counts = new Map<string, { name: string; text: string; count: number }>();
+  for (const item of pending) {
+    const id = JSON.stringify([item.name, item.text]);
+    counts.set(id, { ...item, count: (counts.get(id)?.count ?? 0) + 1 });
+  }
+  // Reloading the same losses must not add another copy of each reminder.
+  for (const item of draft.reminders ?? []) {
+    const id = JSON.stringify([item.name, item.text]);
+    counts.set(id, { ...item, count: Math.max(counts.get(id)?.count ?? 0, item.count ?? 1) });
+  }
+  const reminders = [...counts.values()];
   const hasText = summary || Object.values(notes).some(Boolean) || Object.keys(fileNotes).length || reminders.length;
   store(draftKey(key), hasText ? { summary, notes, fileNotes, notePath, reminders } : null);
 }
@@ -86,8 +99,9 @@ export function readDraft(key: string): CaptureDraft | undefined {
       [n.problem, n.modification, n.observations].every(v => typeof v === "string");
     if (!draft || typeof draft.summary !== "string" || !validNotes(draft.notes) ||
       !draft.fileNotes || Object.getPrototypeOf(draft.fileNotes) !== Object.prototype ||
-      !Array.isArray(draft.reminders) || !draft.reminders.every((r: { name: string; text: string }) =>
-        typeof r.name === "string" && typeof r.text === "string") ||
+      !Array.isArray(draft.reminders) || !draft.reminders.every((r: { name: string; text: string; count?: number }) =>
+        typeof r.name === "string" && typeof r.text === "string" &&
+        (r.count === undefined || (Number.isSafeInteger(r.count) && r.count > 0))) ||
       !Object.keys(draft.fileNotes).every(path =>
         draft.fileNotes[path].path === path && validNotes(draft.fileNotes[path]))) return;
     const { summary, notes, fileNotes, notePath, reminders } = draft;

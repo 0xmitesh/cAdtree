@@ -92,6 +92,43 @@ test("reload keeps draft text, warns about attachments and clears the saved draf
   expect(errors).toEqual([]);
 });
 
+async function promptOnce(page: Page, refusal: string) {
+  await page.addInitScript(result => {
+    Object.assign(FileSystemHandle.prototype, {
+      queryPermission: async () => sessionStorage.getItem("permission") ?? "granted",
+      requestPermission: async () => {
+        if (sessionStorage.getItem("refuse")) {
+          sessionStorage.removeItem("refuse");
+          return result;
+        }
+        sessionStorage.removeItem("permission");
+        return "granted";
+      },
+    });
+  }, refusal);
+  await page.evaluate(() => {
+    sessionStorage.setItem("permission", "prompt");
+    sessionStorage.setItem("refuse", "yes");
+  });
+  await page.reload();
+  await resume(page).click();
+  await expect(page.getByText(/folder access was denied/)).toBeVisible();
+  await expect(resume(page)).toBeEnabled();
+}
+
+for (const refusal of ["denied", "prompt"]) test(`retry after ${refusal} keeps the page`, async ({ page }) => {
+  await openFixture(page);
+  const references = page.getByRole("navigation").getByRole("button", { name: "References" });
+  await references.click();
+  const place = () => page.evaluate(() => sessionStorage.getItem("cadtree.place"));
+  const before = await place();
+  await promptOnce(page, refusal);
+  await shots(page, "retry");
+  expect.soft(await place()).toEqual(before);
+  await resume(page).click();
+  await expect(references).toHaveAttribute("aria-current", "page");
+});
+
 test("each tab keeps its own project, case and page, including when signed out", async ({ page, context }) => {
   const fixture = await openFixture(page);
   const summary = page.getByRole("textbox", { name: /What changed/ });
@@ -100,6 +137,7 @@ test("each tab keeps its own project, case and page, including when signed out",
   await tree.getByRole("treeitem", { name: /^Part-X redesign,/ }).click();
   await idle(page);
   await expect(summary).toHaveValue("");
+  await promptOnce(page, "prompt");
   const other = await context.newPage();
   await other.goto("/");
   await resume(other).click();
@@ -116,13 +154,6 @@ test("each tab keeps its own project, case and page, including when signed out",
   await other.reload();
   await expect(other.locator(".project-context-name")).toHaveText("Second");
   await expect(other.getByRole("button", { name: "Account" })).toContainText("Optional");
-  await page.addInitScript(() => {
-    Object.assign(FileSystemHandle.prototype, {
-      queryPermission: async () => sessionStorage.getItem("permission") ?? "granted",
-      requestPermission: async () => { sessionStorage.removeItem("permission"); return "granted"; },
-    });
-  });
-  await page.evaluate(() => sessionStorage.setItem("permission", "prompt"));
   for (let i = 0; i < 2; i++) {
     await page.reload();
     await expect(resume(page)).toHaveAccessibleDescription(/Your browser may ask/);
@@ -193,7 +224,9 @@ test("reload never asks for folder access or writes guides, and denied access en
   expect(await calls()).toEqual({ requests: 0, writes: 0 });
   await page.reload();
   await expect(resume(page)).toBeEnabled();
-  await expect(page.getByText(/folder access was denied/)).toHaveCount(0);
+  await expect(page.getByText(/folder access was denied/)).toBeVisible();
+  await resume(page).click();
+  await expect(page.locator(".project-context-name")).toHaveText("Actuator preview");
 });
 
 test("a duplicate blocks reload, a move follows identity, and a missing project stays missing", async ({ page }) => {
@@ -307,13 +340,29 @@ test("reload shows installation failures on Welcome", async ({ page }) => {
   await expect(resume(page)).toBeVisible();
 });
 
+test("cancel during home memory lookup stops the entire install", async ({ page }) => {
+  await openFixture(page);
+  await page.route("**/app/useOperation.ts*", async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace("const abort = new AbortController()", "$&; window.cancelOpen = () => abort.abort()");
+    await route.fulfill({ response, body });
+  });
+  await page.route("**/App.tsx*", async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace(/const switchHomeMemory = async [^{]+\{/, "$& await Promise.resolve(); window.cancelOpen(); window.cancelled = true;");
+    await route.fulfill({ response, body });
+  });
+  await page.reload();
+  await page.waitForFunction(() => (window as any).cancelled, null, { timeout: 8000 });
+  await idle(page);
+  await expect(page.locator(".project-context-name")).toHaveCount(0);
+  await expect(resume(page)).toBeEnabled();
+  expect(await page.evaluate(() => sessionStorage.getItem("cadtree.place"))).toBeTruthy();
+});
+
 test("a home removed and re-added while waiting for permission has a different key", async ({ page }) => {
   await openFixture(page);
-  await page.addInitScript(() => Object.assign(FileSystemHandle.prototype, {
-    queryPermission: async () => "prompt", requestPermission: async () => "granted",
-  }));
-  await page.reload();
-  await expect(resume(page)).toBeEnabled();
+  await promptOnce(page, "prompt");
   await page.evaluate(async () => {
     const url = "/src/engine/idb-store.ts";
     const prefs = await import(/* @vite-ignore */ url);
@@ -336,11 +385,17 @@ test("rapid reload retains the project and focuses the main region", async ({ pa
   await page.evaluate(() => sessionStorage.setItem("delay", "yes"));
   await page.reload();
   await expect(page.getByText("Opening project...")).toBeVisible();
+  await page.keyboard.press("Tab");
   await page.reload();
   await expect(page.locator(".project-context-name")).toHaveText("Actuator preview");
   await idle(page);
   await expect(page.locator("main")).toBeFocused();
+  await expect.soft(page.locator("main")).toHaveCSS("outline-style", "none");
+  await page.locator("main").click({ position: { x: 2, y: 2 } });
+  await expect.soft(page.locator("main")).toHaveCSS("outline-style", "none");
   await shots(page, "reopened");
+  await page.keyboard.press("Tab");
+  await expect(page.locator("button:focus-visible, a:focus-visible, [tabindex]:focus-visible").first()).toHaveCSS("outline-style", "solid");
   await page.addInitScript(() => {
     Object.assign(FileSystemHandle.prototype, {
       queryPermission: async () => {
@@ -409,6 +464,38 @@ const attach = async (page: Page, note: string) => {
   });
   if (note) await page.getByLabel("Reference note for report.txt").fill(note);
 };
+
+test("two lost attachments with identical labels keep their count across reloads", async ({ page }) => {
+  await openFixture(page);
+  await page.getByRole("button", { name: /Attach reference files/ }).click();
+  await page.locator('.revision-attachments input[type=file]:visible').setInputFiles(
+    ["one", "two"].map(data => ({ name: "report.txt", mimeType: "text/plain", buffer: Buffer.from(data) })));
+  for (let i = 0; i < 3; i++) {
+    await page.reload();
+    await expect(page.getByText("report.txt (2)", { exact: true })).toBeVisible();
+    if (i === 1) {
+      await shots(page, "count");
+      await attach(page, "");
+      await expect(page.locator(".notice p", { hasText: /^report.txt$/ })).toBeVisible();
+    }
+  }
+});
+
+test("missing and damaged baselines cannot prove reference edits", async ({ page }) => {
+  await page.goto("/");
+  const stored = await page.evaluate(async () => {
+    const url = "/src/app/tab-session.ts";
+    const { storeDraft, readDraft } = await import(/* @vite-ignore */ url);
+    const notes = { problem: "", modification: "", observations: "" };
+    const explicit = [{ referenceId: "r", versionId: "v", explanation: "Keep", locator: "" }];
+    return [undefined, { status: "unavailable" }, { status: "available", record: { links: [] } }].map(context => {
+      storeDraft("test", { references: { contexts: { base: context }, library: [] } },
+        { summary: "", notes, fileNotes: {}, referenceReview: { baselineRevisionId: "base", explicit } });
+      return readDraft("test")?.reminders.length ?? 0;
+    });
+  });
+  expect(stored).toEqual([0, 0, 1]);
+});
 
 test("reattaching resolves a reminder and another reload shows it once", async ({ page }) => {
   await openFixture(page);
