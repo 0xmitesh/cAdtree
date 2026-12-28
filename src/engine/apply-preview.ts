@@ -674,8 +674,8 @@ export function buildApplyPreview(
       sourceChange: row.sourceChange!,
       decision: choice.decision,
       operation,
-      base: copyFile(row.base),
-      source: copyFile(row.source),
+      base: row.base ? { ...row.base, path } : null,
+      source: row.source ? { ...row.source, path } : null,
       before: copyFile(row.destination),
       after: copyFile(after),
     });
