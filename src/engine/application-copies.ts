@@ -113,7 +113,11 @@ async function scanCopies(vault: FileSystemDirectoryAdapter, state: VaultState,
   throwIfCancelled(signal);
   const damaged = state.corruptedRecords.filter(r => r.recordPath.startsWith("completed/"));
   if (damaged.length) {
-    report.kept = damaged.map(r => "A saved version has a damaged or unreadable completion record: " + r.recordPath);
+    // A valid completion with no manifest is also reported against its marker.
+    const verified = new Set(state.revisions.map(r => "completed/" + r.completion.revisionId + ".done.json"));
+    report.kept = damaged.map(r => verified.has(r.recordPath)
+      ? "A saved version is missing its file list: revisions/" + r.revisionId + ".manifest.json"
+      : "A saved version has a damaged or unreadable completion record: " + r.recordPath);
     return report;
   }
   for (const [i, op] of operations.entries()) {

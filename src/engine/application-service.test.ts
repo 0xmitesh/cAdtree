@@ -202,11 +202,16 @@ async function oldCopies() {
 }
 
 test("cleanup explains a damaged completion record at review", async () => {
-  const { vault, id } = await oldCopies();
+  const { vault, id, sourceSave } = await oldCopies();
   await vault.writeFileText(["completed", "broken.done.json"], "{");
   const report = await reviewCopies(vault, id);
   assert.equal(report.copies.length, 0);
   assert.match(report.kept.join(" "), /damaged.*broken.done.json/);
+  await vault.removeEntry(["completed", "broken.done.json"]);
+  await vault.removeEntry(["revisions", sourceSave.revision.manifest.revisionId + ".manifest.json"]);
+  const missing = await reviewCopies(vault, id);
+  assert.equal(missing.copies.length, 0);
+  assert.match(missing.kept.join(" "), /missing.*file list/);
 });
 
 test("cleanup keeps copies in a case with an older publication format", async () => {
