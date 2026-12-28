@@ -340,7 +340,7 @@ test("reload shows installation failures on Welcome", async ({ page }) => {
   await expect(resume(page)).toBeVisible();
 });
 
-test("cancel during home memory lookup stops the entire install", async ({ page }) => {
+for (const target of ["project", "home"]) test(`cancel during home memory lookup stops the entire ${target} install`, async ({ page }) => {
   await openFixture(page);
   await page.route("**/app/useOperation.ts*", async route => {
     const response = await route.fetch();
@@ -352,12 +352,33 @@ test("cancel during home memory lookup stops the entire install", async ({ page 
     const body = (await response.text()).replace(/const switchHomeMemory = async [^{]+\{/, "$& await Promise.resolve(); window.cancelOpen(); window.cancelled = true;");
     await route.fulfill({ response, body });
   });
-  await page.reload();
+  if (target === "home") {
+    await page.goto("/");
+    await page.getByRole("button", { name: /Return to Synthetic/ }).click();
+  } else await page.reload();
   await page.waitForFunction(() => (window as any).cancelled, null, { timeout: 8000 });
   await idle(page);
   await expect(page.locator(".project-context-name")).toHaveCount(0);
   await expect(resume(page)).toBeEnabled();
-  expect(await page.evaluate(() => sessionStorage.getItem("cadtree.place"))).toBeTruthy();
+  if (target === "project") expect(await page.evaluate(() => sessionStorage.getItem("cadtree.place"))).toBeTruthy();
+});
+
+test("a failed Explorer open leaves My workspaces and its error visible", async ({ page }) => {
+  await openFixture(page);
+  await page.route("**/engine/content-check.ts*", async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace(/async function applyKnownDamage\([^)]*\)\s*\{/, '$& throw new Error("Test damage check failed");');
+    await route.fulfill({ response, body });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: /Return to Synthetic/ }).click();
+  await page.getByRole("button", { name: "Expand Application preview review" }).click();
+  await expect(page.getByRole("heading", { name: "My workspaces." })).toBeVisible();
+  await page.getByRole("treeitem", { name: "Actuator preview, Application preview review", exact: true }).click();
+  await idle(page);
+  await shots(page, "failed-tree");
+  await expect(page.getByText(/Test damage check failed/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "My workspaces." })).toBeVisible();
 });
 
 test("a home removed and re-added while waiting for permission has a different key", async ({ page }) => {
@@ -419,9 +440,11 @@ test("missing case stays on Welcome and clears the failed place", async ({ page 
   const fixture = await openFixture(page);
   await page.getByRole("treeitem", { name: /^Part-X redesign,/ }).click();
   await idle(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Settings" }).click();
   await page.evaluate(async f => {
     let root = await (await navigator.storage.getDirectory()).getDirectoryHandle(f.rootName);
     for (const part of [...f.vaultPath, "branches"]) root = await root.getDirectoryHandle(part);
+    sessionStorage.setItem("caseRecord", await (await (await root.getFileHandle(f.safeCaseId + ".branch.json")).getFile()).text());
     await root.removeEntry(f.safeCaseId + ".branch.json");
   }, fixture);
   await page.reload();
@@ -429,6 +452,18 @@ test("missing case stays on Welcome and clears the failed place", async ({ page 
   await expect(resume(page)).toBeVisible();
   await shots(page, "missing-case");
   expect(await page.evaluate(() => sessionStorage.getItem("cadtree.place"))).toBeNull();
+  await page.evaluate(async f => {
+    let root = await (await navigator.storage.getDirectory()).getDirectoryHandle(f.rootName);
+    for (const part of [...f.vaultPath, "branches"]) root = await root.getDirectoryHandle(part);
+    const writer = await (await root.getFileHandle(f.safeCaseId + ".branch.json", { create: true })).createWritable();
+    await writer.write(sessionStorage.getItem("caseRecord")!);
+    await writer.close();
+  }, fixture);
+  await resume(page).click();
+  await idle(page);
+  await shots(page, "retry-cleared");
+  await expect(page.locator(".project-context-name")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "History." })).toBeVisible();
 });
 
 test("reject malformed file notes and do not infer a rename without a stored path", async ({ page }) => {
@@ -481,20 +516,41 @@ test("two lost attachments with identical labels keep their count across reloads
   }
 });
 
+test("a noted attachment resolves only its exact reminder", async ({ page }) => {
+  await openFixture(page);
+  await attach(page, "Alpha");
+  await page.locator('.revision-attachments input[type=file]:visible').setInputFiles({
+    name: "report.txt", mimeType: "text/plain", buffer: Buffer.from("other"),
+  });
+  await page.reload();
+  await expect(page.getByText("report.txt: Alpha")).toBeVisible();
+  await attach(page, "Alpha");
+  await shots(page, "mixed");
+  await expect(page.getByText("report.txt: Alpha")).toHaveCount(0);
+  await expect(page.locator(".notice p", { hasText: /^report.txt$/ })).toBeVisible();
+});
+
 test("missing and damaged baselines cannot prove reference edits", async ({ page }) => {
-  await page.goto("/");
+  await openFixture(page);
+  await page.getByRole("textbox", { name: /What changed/ }).fill("Draft");
   const stored = await page.evaluate(async () => {
     const url = "/src/app/tab-session.ts";
     const { storeDraft, readDraft } = await import(/* @vite-ignore */ url);
     const notes = { problem: "", modification: "", observations: "" };
     const explicit = [{ referenceId: "r", versionId: "v", explanation: "Keep", locator: "" }];
-    return [undefined, { status: "unavailable" }, { status: "available", record: { links: [] } }].map(context => {
-      storeDraft("test", { references: { contexts: { base: context }, library: [] } },
+    const key = Object.keys(sessionStorage).find(k => k.startsWith("cadtree.draft."))!.slice("cadtree.draft.".length);
+    return [{ status: "available", record: { links: [] } }, undefined, { status: "unavailable" }].map(context => {
+      storeDraft(key, { references: { contexts: { base: context }, library: [] } },
         { summary: "", notes, fileNotes: {}, referenceReview: { baselineRevisionId: "base", explicit } });
-      return readDraft("test")?.reminders.length ?? 0;
+      return readDraft(key)?.reminders;
     });
   });
-  expect(stored).toEqual([0, 0, 1]);
+  const uncertain = [{ name: "Reference selection could not be compared for Saved reference", text: "Keep", count: 1 }];
+  await page.reload();
+  await expect(page.locator(".project-context-name")).toBeVisible();
+  await shots(page, "uncertain");
+  expect(stored).toEqual([[{ name: "Changed reference selection for Saved reference", text: "Keep", count: 1 }], uncertain, uncertain]);
+  await expect(page.getByText(uncertain[0].name + ": Keep")).toBeVisible();
 });
 
 test("reattaching resolves a reminder and another reload shows it once", async ({ page }) => {

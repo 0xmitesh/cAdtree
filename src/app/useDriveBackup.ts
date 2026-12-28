@@ -49,6 +49,7 @@ export interface UseDriveBackupArgs {
     root: RealFileSystemAdapter,
     address: string,
     message: string,
+    signal: AbortSignal,
   ) => Promise<void>;
 }
 
@@ -471,8 +472,7 @@ export function useDriveBackup({
         signal: controller.signal,
         onProgress: reportProgress,
       });
-      // Release abort controller before installHome updates `home` cleanly.
-      if (abortRef.current === controller) abortRef.current = null;
+      if (controller.signal.aborted) return;
 
       const whole = !result.unfinished && !result.statusUnreadable && result.leftOut.length === 0;
       const notes: string[] = [
@@ -516,13 +516,14 @@ export function useDriveBackup({
         );
       }
 
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || controller.signal.aborted) return;
       setRestoreResult(result);
       await onHomeRestored(
         result.homeState,
         restoreFolder,
         normalizedAddress,
         notes.join(" "),
+        controller.signal,
       );
       if (mountedRef.current) {
         setModalOpen(false);

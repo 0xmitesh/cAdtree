@@ -382,23 +382,12 @@ export default function App({
     next: HomeState,
     root: RealFileSystemAdapter,
     path: string,
+    context: Pick<Context, "current" | "signal">,
     saved?: RememberedHome,
     warning = "",
   ) => {
-    // A home was created or opened: give it its Readme and Index (skipped when it is read-only).
-    refreshGuidesAfter({ homeRoot: root });
     const switchMemory = await switchHomeMemory(root);
-    switchMemory?.();
-    leaveProject();
-    setWorkspace(null);
-    setManagedWorkspaceKey(null);
-    cacheHomeAddress({ homeId: next.identity.homeId, root, path });
-    setHome(next);
-    setHomeView(true);
-    setIntroView(false);
-    setPendingHome(null);
-    setPendingResume(undefined);
-    setHomeKey(undefined);
+    if (!context.current() || context.signal.aborted) return;
     const binding = {
       homeId: next.identity.homeId,
       name: next.identity.name,
@@ -409,13 +398,26 @@ export default function App({
       projectName: saved?.projectName,
       activeBranchId: saved?.activeBranchId,
     };
+    let key: string | undefined;
     try {
-      setHomeKey(await rememberHome(binding));
+      key = await rememberHome(binding);
     } catch {
       warning +=
         " Home access could not be remembered. Select the folder again after reopening.";
     }
-    // After the list is saved, so the list of homes reloads with this one in it.
+    if (!context.current() || context.signal.aborted) return;
+    refreshGuidesAfter({ homeRoot: root });
+    switchMemory?.();
+    leaveProject();
+    setWorkspace(null);
+    setManagedWorkspaceKey(null);
+    cacheHomeAddress({ homeId: next.identity.homeId, root, path });
+    setHome(next);
+    setHomeView(true);
+    setIntroView(false);
+    setPendingHome(null);
+    setPendingResume(undefined);
+    setHomeKey(key);
     setRememberedHome(binding);
     setBannerScope("workspace");
     setStatusBanner(warning ? { type: "info", message: warning } : null);
@@ -424,7 +426,8 @@ export default function App({
     await perform(
       "connect",
       async (context) => {
-        const returning = !!(resume && saved && reload && "homeKey" in saved && saved.homeKey === reload.homeKey);
+        const fromReload = !!(resume && saved && reload && "homeKey" in saved && saved.homeKey === reload.homeKey);
+        const returning = fromReload && (resume === "reload" || pendingResume === saved);
         const unavailable = (message: string) => {
           if (returning && context.current() && !context.signal.aborted) setPendingResume(undefined);
           return new Error(message);
@@ -520,7 +523,7 @@ export default function App({
         if (!context.current()) return;
         if (resume && saved?.workspaceId && saved.projectId) {
           const listed = await findRememberedHome(root.handle);
-          if (!listed || listed.homeId !== saved.homeId || (returning && listed.key !== reload?.homeKey))
+          if (!listed || listed.homeId !== saved.homeId || (fromReload && listed.key !== reload?.homeKey))
             throw unavailable("This browser no longer remembers that home. Choose its folder again.");
           const chosen = next.workspaces.find(e => e.workspaceId === saved.workspaceId && e.workspace);
           if (!chosen?.workspace)
@@ -546,7 +549,7 @@ export default function App({
               setManagedWorkspaceKey(chosen.key);
             },
           });
-        } else if (path) await installHome(next, root, path, known, notice);
+        } else if (path) await installHome(next, root, path, context, known, notice);
         else
           setPendingHome({
             root,
@@ -584,7 +587,7 @@ export default function App({
           selected.root.handle,
         );
         if (context.current())
-          await installHome(next, selected.root, path, selected.saved, warning);
+          await installHome(next, selected.root, path, context, selected.saved, warning);
       },
       true,
     );
@@ -810,6 +813,7 @@ export default function App({
     requestedBranchId?: string,
     copyFolder?: StatusBanner["copyFolder"],
     resume?: { home: HomeState; tab?: ProjectView; returning: boolean; install: () => void; unavailable: (message: string) => Error },
+    tree?: { home: HomeState; workspaceKey: string },
   ) => {
     if (!context.current()) return;
     if (requestedBranchId) {
@@ -852,6 +856,12 @@ export default function App({
     if (!context.current() || context.signal.aborted) return;
     switchMemory?.();
     resume?.install();
+    if (tree) {
+      setHome(tree.home);
+      setWorkspace(current);
+      setManagedWorkspaceKey(tree.workspaceKey);
+      setHomeView(false);
+    }
     installProject(
       checked,
       project.vaultDir,
@@ -950,7 +960,6 @@ export default function App({
             "This workspace is unavailable. Return to the home page to see its connections.",
           );
         const current = chosen.workspace;
-        if (context.current()) setHome(discovered);
         const fresh = current.projects.find(
           (project) => project.containerPath === entry.containerPath,
         );
@@ -973,11 +982,8 @@ export default function App({
           throw new Error(
             "This case is no longer available. Return to the workspace and try again.",
           );
-        if (!context.current()) return;
-        setWorkspace(current);
-        setManagedWorkspaceKey(homeWorkspace.key);
-        setHomeView(false);
-        await activateManaged(current, project, context, "", branchId);
+        await activateManaged(current, project, context, "", branchId, undefined, undefined,
+          { home: discovered, workspaceKey: homeWorkspace.key });
       },
       true,
     );
@@ -1138,8 +1144,8 @@ export default function App({
     home,
     driveAuth,
     driveAdapter,
-    onHomeRestored: async (restoredHome, root, address, message) => {
-      await installHome(restoredHome, root, address, undefined, message);
+    onHomeRestored: async (restoredHome, root, address, message, signal) => {
+      await installHome(restoredHome, root, address, { signal, current: () => !operationRef.current }, undefined, message);
     },
   });
   // Quiet refresh of the page on screen: on focus, and after Apply or Bring back (see useAutoRefresh).

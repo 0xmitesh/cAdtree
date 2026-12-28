@@ -43,14 +43,17 @@ export const rememberPlace = (place: Place | null) => store(PLACE, place);
 const draftKey = (key: string) => "cadtree.draft." + key;
 function lostSelections(state: VaultState, review?: ReferenceReview) {
   if (!review) return [];
-  if (review.baselineRevisionId) {
-    const context = state.references?.contexts[review.baselineRevisionId];
-    if (context?.status !== "available" || !context.record) return [];
-  }
-  const baseline = baselineReferenceInputs(state, review.baselineRevisionId);
   type Link = ReferenceReview["explicit"][number];
   const filename = (link: Link) => state.references?.library.find(r => r.referenceId === link.referenceId)
     ?.versions.find(v => v.versionId === link.versionId)?.originalFilename ?? "Saved reference";
+  if (review.baselineRevisionId) {
+    const context = state.references?.contexts[review.baselineRevisionId];
+    if (context?.status !== "available" || !context.record)
+      return review.explicit.map(link => ({
+        name: "Reference selection could not be compared for " + filename(link), text: link.explanation,
+      }));
+  }
+  const baseline = baselineReferenceInputs(state, review.baselineRevisionId);
   const signature = (link: Link) =>
     JSON.stringify([link.referenceId, link.versionId, link.component, link.locator, link.explanation]);
   const remaining = new Set(baseline.map(signature));

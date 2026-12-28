@@ -113,6 +113,24 @@ export function ChangesCaptureView({
   const [identityReview, setIdentityReview] = useState<IdentityReview | undefined>(savedDraft?.identityReview);
   const [referenceReview, setReferenceReview] = useState<ReferenceReview | undefined>(savedDraft?.referenceReview);
   const [attachments, setAttachments] = useState<DraftReferenceAttachment[]>(savedDraft?.attachments ?? []);
+  // Notes are typed after picking files. Recompute matches so a file can move
+  // from a blank reminder to an exact match without clearing both.
+  const outstanding = useMemo(() => {
+    const available = [...attachments];
+    const remaining = (reminders ?? []).map(item => ({ ...item, count: item.count ?? 1 }));
+    for (const noted of [true, false]) {
+      for (const item of remaining) {
+        if (Boolean(item.text) !== noted) continue;
+        while (item.count) {
+          const index = available.findIndex(a => a.source.name === item.name && (!noted || a.explanation === item.text));
+          if (index < 0) break;
+          available.splice(index, 1);
+          item.count--;
+        }
+      }
+    }
+    return remaining.filter(item => item.count);
+  }, [reminders, attachments]);
   const [showAttachments, setShowAttachments] = useState(savedDraft?.showAttachments ?? Boolean(savedDraft?.referenceReview?.explicit.length));
   const effectiveReferences = scan ? referenceReview ?? createReferenceReview(vaultState, scan) : undefined;
   const referenceChanged = Boolean(attachments.length || (scan && referenceSelectionChanged(vaultState, scan, effectiveReferences)));
@@ -142,14 +160,6 @@ export function ChangesCaptureView({
       if (persistDraft) storeDraft(draftKey, vaultState, draft);
     }
   }, [draftCache, draftKey, persistDraft, vaultState, reminders, summary, notes, fileNotes, notePath, identityReview, referenceReview, attachments, showAttachments]);
-  const outstanding = (item: NonNullable<CaptureDraft["reminders"]>[number], files: DraftReferenceAttachment[]) =>
-    (item.count ?? 1) - files.filter(a =>
-      a.source.name === item.name && (!item.text || a.explanation === item.text)).length;
-  const updateAttachments = (next: DraftReferenceAttachment[]) => {
-    setAttachments(next);
-    // Retain any earlier note until the user has also recovered its text.
-    setReminders(previous => previous?.filter(r => outstanding(r, next) > 0));
-  };
   const prefillKey = prefill?.key;
   useEffect(() => {
     if (!prefill) return;
@@ -219,7 +229,7 @@ export function ChangesCaptureView({
   ];
   const validPaths = new Set([...(scan?.added ?? []).map(f => f.path), ...(scan?.modified ?? []).map(m => m.current.path), ...(scan?.deleted ?? []).map(f => f.path)]);
   const hasDraft =
-    referenceChanged || reminders?.length ||
+    referenceChanged || outstanding.length ||
     Boolean(identityReview?.replacements.length) ||
     summary ||
     Object.values(notes).some((v) => v) ||
@@ -343,11 +353,11 @@ export function ChangesCaptureView({
   };
   return (
     <div className="page changes-page">
-      {reminders?.length ? (
+      {outstanding.length ? (
         <Notice type="info">
           Reload keeps text only. Check these files and reference selections and add them again if needed.
-          {reminders.map((item, index) => {
-            const count = outstanding(item, attachments);
+          {outstanding.map((item, index) => {
+            const count = item.count;
             return <p key={index}>{item.name}{item.text && `: ${item.text}`}{count > 1 && ` (${count})`}</p>;
           })}
           <button type="button" className="text-button" onClick={() => setReminders(undefined)}>Dismiss</button>
@@ -669,7 +679,7 @@ export function ChangesCaptureView({
               <button className="text-button" type="button" disabled={formDisabled} aria-expanded={showAttachments} onClick={() => { setShowAttachments(value => !value); if (!referenceReview && effectiveReferences) setReferenceReview(effectiveReferences); }}>
                 {showAttachments ? '− Hide reference files' : '+ Attach reference files'}{attachments.length ? ` (${attachments.length})` : ''}
               </button>
-              {showAttachments && scan && effectiveReferences ? <RevisionAttachments state={vaultState} scan={scan} identityReview={identityReview} review={effectiveReferences} onReview={setReferenceReview} attachments={attachments} onAttachments={updateAttachments} busy={busy} needsAttention={Boolean(referenceConflict)} /> : null}
+              {showAttachments && scan && effectiveReferences ? <RevisionAttachments state={vaultState} scan={scan} identityReview={identityReview} review={effectiveReferences} onReview={setReferenceReview} attachments={attachments} onAttachments={setAttachments} busy={busy} needsAttention={Boolean(referenceConflict)} /> : null}
               {Object.keys(fileNotes).length ? (
                 <div className="draft-file-notes">
                   <h3>File notes</h3>
