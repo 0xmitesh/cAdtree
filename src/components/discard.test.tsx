@@ -46,6 +46,7 @@ function fakePlan(actions: ReplacePlan["actions"], folderActions: ReplacePlan["f
     folderActions,
     keptSpellings: [],
     blockers,
+    blockerItems: blockers.map((message) => ({ code: "other" as const, message })),
     ready: !blockers.length,
   };
 }

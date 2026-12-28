@@ -1,6 +1,6 @@
 import { isReservedFolderName } from './folder-names';
 import { diagnosePathFailure, joinAddress } from './path-limits';
-import { isNameAliasUncertain, isPathAliasUncertain, nameFoldKey, pathFoldKey } from './case-paths';
+import { nameFoldKey, pathFoldKey } from './case-paths';
 
 export interface DirectoryEntryInfo {
   name: string;
@@ -148,11 +148,6 @@ export function checkCaseInsensitiveCollisions(paths: string[]): string[] {
     } else if (existing === p) {
       collisions.push(`Duplicate path "${p}"`);
     } else {
-      for (const prev of seen.values()) {
-        if (isPathAliasUncertain(prev, p)) {
-          collisions.push(`Uncertain spelling collision between "${prev}" and "${p}"`);
-        }
-      }
       seen.set(key, p);
     }
   }
@@ -421,11 +416,7 @@ export class RealFileSystemAdapter implements FileSystemDirectoryAdapter {
     const iterable = dir as unknown as AsyncIterable<[string, FileSystemHandle]>;
     const targetKey = nameFoldKey(leafName);
     for await (const [existingName] of iterable) {
-      if (
-        existingName === leafName ||
-        nameFoldKey(existingName) === targetKey ||
-        isNameAliasUncertain(existingName, leafName)
-      ) {
+      if (existingName === leafName || nameFoldKey(existingName) === targetKey) {
         throw new FileConflictError(
           `Destination conflict: "${relPath}" already exists (collides with "${existingName}"). Recovery refuses to overwrite existing files.`
         );
@@ -790,11 +781,7 @@ export class InMemoryFileSystemAdapter implements FileSystemDirectoryAdapter {
   private assertExclusiveInDir(dir: MemoryDirNode, leafName: string, relPath: string): void {
     const targetKey = nameFoldKey(leafName);
     for (const [existingName] of dir.children.entries()) {
-      if (
-        existingName === leafName ||
-        nameFoldKey(existingName) === targetKey ||
-        isNameAliasUncertain(existingName, leafName)
-      ) {
+      if (existingName === leafName || nameFoldKey(existingName) === targetKey) {
         throw new FileConflictError(
           `Destination conflict: "${relPath}" already exists (collides with "${existingName}"). Recovery refuses to overwrite existing files.`
         );
@@ -831,7 +818,7 @@ export class InMemoryFileSystemAdapter implements FileSystemDirectoryAdapter {
       if (options?.exclusiveCreate && options.create && i === pathSegments.length - 1) {
         const segKey = nameFoldKey(seg);
         for (const existingName of curr.children.keys()) {
-          if (nameFoldKey(existingName) === segKey || isNameAliasUncertain(existingName, seg)) {
+          if (nameFoldKey(existingName) === segKey) {
             throw new FileConflictError(`Destination conflict: "${existingName}" already exists.`);
           }
         }
@@ -844,7 +831,7 @@ export class InMemoryFileSystemAdapter implements FileSystemDirectoryAdapter {
         if (options?.exclusiveCheck) {
           const segKey = nameFoldKey(seg);
           for (const [existingName, existingNode] of curr.children.entries()) {
-            if ((nameFoldKey(existingName) === segKey || isNameAliasUncertain(existingName, seg)) && existingNode.kind === 'file') {
+            if (nameFoldKey(existingName) === segKey && existingNode.kind === 'file') {
               throw new FileConflictError(
                 `Destination conflict: a file "${existingName}" already exists at directory path "${pathSegments
                   .slice(0, i + 1)

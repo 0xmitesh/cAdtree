@@ -87,7 +87,7 @@ import {
 } from "./discarded-paths";
 import { clashKey, withCounter } from "./folder-names";
 import { PathTooLongError } from "./path-limits";
-import { isNameAliasUncertain, nameFoldKey, pathFoldKey } from "./case-paths";
+import { nameFoldKey, pathFoldKey } from "./case-paths";
 
 export interface ApplicationOptions extends CopyOptions {
   /** Clock for new event IDs; defaults to the current time. Tests inject a fixed one. */
@@ -329,18 +329,10 @@ async function currentFile(
   for (const [index, name] of segments.entries()) {
     const entries = await dir.listEntries();
     const key = nameFoldKey(name);
-    const uncertain = entries.find((e) => isNameAliasUncertain(e.name, name));
-    if (uncertain) {
-      const spelled = [...segments.slice(0, index), uncertain.name].join("/");
-      if (otherSpellings?.has(spelled)) return null;
-      throw new Error(
-        `Uncertain spelling conflict at ${path} (collides with "${spelled}"). Manual inspection required.`,
-      );
-    }
     const matches = entries.filter((e) => nameFoldKey(e.name) === key);
     if (!matches.length) {
       // Never rely on the folding helper alone: ask the disk directly with a
-      // non-creating lookup so OS-specific aliases (e.g. Unicode folding quirks)
+      // non-creating lookup so OS-specific aliases (e.g. Greek Sigma/sigma)
       // cannot be mistaken for absent files or folders.
       if (!otherSpellings && ((await dir.hasFile([name])) || (await dir.hasDirectory([name])))) {
         const at = segments.slice(0, index + 1).join("/");
@@ -392,14 +384,6 @@ async function folderState(
   for (const [index, name] of segments.entries()) {
     const entries = await dir.listEntries();
     const key = nameFoldKey(name);
-    const uncertain = entries.find((e) => isNameAliasUncertain(e.name, name));
-    if (uncertain) {
-      const spelled = [...segments.slice(0, index), uncertain.name].join("/");
-      if (otherSpellings?.has(spelled)) return "missing";
-      throw new Error(
-        `Uncertain spelling conflict at ${path} (collides with "${spelled}"). Manual inspection required.`,
-      );
-    }
     const matches = entries.filter((e) => nameFoldKey(e.name) === key);
     if (!matches.length) {
       if (!otherSpellings && ((await dir.hasFile([name])) || (await dir.hasDirectory([name])))) {

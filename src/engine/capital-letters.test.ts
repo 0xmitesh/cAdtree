@@ -958,6 +958,9 @@ test("ambiguous case-only matches are not merged by Gap B", async () => {
   assert.equal(classified.modifiedWithSpelling.length, 0);
   assert.ok(classified.added.some((f) => f.path === "BRACKET.SLDPRT"));
   assert.ok(scan.errors.some((e) => e.path === "(case-collision)"));
+  // Direct pairing check fails on main (no pairCaseOnlyRenames) and refuses ambiguous siblings here.
+  const { pairCaseOnlyRenames } = await import("./case-paths");
+  assert.equal(pairCaseOnlyRenames(["Bracket.SLDPRT"], ["Bracket.SLDPRT", "BRACKET.SLDPRT"]).size, 0);
   // Capture itself must also refuse to save or merge ambiguous siblings.
   await assert.rejects(
     captureRevision(main, vault, {
@@ -1278,16 +1281,16 @@ function nodeDirectoryHandle(absDir: string): FileSystemDirectoryHandle {
   return handle as unknown as FileSystemDirectoryHandle;
 }
 
-test("Finding 1 & 2: real NTFS + RealFileSystemAdapter agrees with memory adapter for Greek final sigma, Kelvin, Turkish I-dot, and ASCII", { skip: process.platform !== "win32" }, async () => {
+test("Finding 1 & 2: real NTFS + RealFileSystemAdapter agrees with memory adapter for certain pairs and blocks hidden aliases", { skip: process.platform !== "win32" }, async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cadtree-pr158-ntfs-"));
   try {
-    const casesNtfs: [string, string, string, "alias" | "distinct"][] = [
-      ["ASCII", "Bracket.SLDPRT", "BRACKET.SLDPRT", "alias"],
-      ["Greek final sigma", "\u039f\u03a3", "\u03bf\u03c3", "alias"],
-      ["Kelvin", "K", "\u212a", "distinct"],
-      ["Turkish I-dot", "\u0130", "i\u0307", "distinct"],
+    const certainCases: [string, string, string][] = [
+      ["ASCII", "Bracket.SLDPRT", "BRACKET.SLDPRT"],
+      ["Latin-1", "Caf\u00c9.prt", "caf\u00e9.prt"],
+      ["Greek-1to1", "\u0391\u0392.prt", "\u03b1\u03b2.prt"],
+      ["Cyrillic-1to1", "\u0410\u0411.prt", "\u0430\u0431.prt"],
     ];
-    for (const [label, older, newer, kind] of casesNtfs) {
+    for (const [label, older, newer] of certainCases) {
       const projDir = path.join(tmp, label.replace(/\s+/g, "-"));
       fs.mkdirSync(projDir);
       const projAdapter = new RealFileSystemAdapter(nodeDirectoryHandle(projDir));
@@ -1312,21 +1315,96 @@ test("Finding 1 & 2: real NTFS + RealFileSystemAdapter agrees with memory adapte
       })).revision.manifest.revisionId;
 
       const state = await openExistingVault(vault);
-      if (kind === "alias") {
-        // Real NTFS opens both names as one file: capture keeps componentId,
-        // and Get this version stages a Discarded copy instead of overwriting UNSAVED.
-        assert.equal(
-          state.components!.revisions[v2].files.find((x) => x.path === newer)!.componentId,
-          state.components!.revisions[v1].files.find((x) => x.path === older)!.componentId,
-          `${label}: componentId preserved`,
+      assert.equal(
+        state.components!.revisions[v2].files.find((x) => x.path === newer)!.componentId,
+        state.components!.revisions[v1].files.find((x) => x.path === older)!.componentId,
+        `${label}: componentId preserved`,
+      );
+      await main.writeFileText([newer], "UNSAVED");
+      const scan = await scanForReplace(main, MAIN, getBranchBaseline(state, MAIN)!);
+      const plan = buildReplacePlan(state, scan, v1, [older], "restore-file");
+      assert.equal(plan.ready, true, `${label}: ${plan.blockers.join(" ")}`);
+      assert.equal(plan.actions[0].operation, "replace", label);
+      assert.equal(plan.actions[0].path, newer, label);
+      const res = await replaceWorkingFiles(vault, projAdapter, {
+        mode: "restore-file",
+        projectId: state.project.projectId,
+        branchId: MAIN,
+        targetRevisionId: v1,
+        paths: [older],
+        expectedPlanHash: replacePlanHash(plan),
+        workingFolders: folders,
+      });
+      assert.equal(res.operation.status, "done", label);
+      assert.equal(await main.readFileText([newer]), "V1 BYTES", label);
+      assert.ok(res.keptAs, `${label}: UNSAVED kept in Discarded/`);
+      const kept = await projAdapter.getDirectory(res.keptAs!.split("/"));
+      assert.equal(await kept.readFileText([newer]), "UNSAVED", label);
+
+      const memDir = mem(`mem-${label}`, true);
+      await memDir.writeFileText([older], "A");
+      assert.equal(await memDir.hasFile([newer]), true, `${label}: memory adapter agrees with real NTFS`);
+    }
+
+    // Excluded pairs (Sigma, Kelvin, Turkish I-dot) stay distinct in planning & identity.
+    // On real NTFS, writing Greek \u039f\u03a3 while \u03bf\u03c3 holds UNSAVED is stopped
+    // by the direct non-creating disk lookup before staging or writing any byte.
+    const excludedCases: [string, string, string, boolean][] = [
+      ["Greek final sigma", "\u039f\u03a3", "\u03bf\u03c3", true],
+      ["Kelvin", "K", "\u212a", false],
+      ["Turkish I-dot", "\u0130", "i\u0307", false],
+    ];
+    for (const [label, older, newer, ntfsAliases] of excludedCases) {
+      const projDir = path.join(tmp, `excl-${label.replace(/\s+/g, "-")}`);
+      fs.mkdirSync(projDir);
+      const projAdapter = new RealFileSystemAdapter(nodeDirectoryHandle(projDir));
+      const vault = await projAdapter.getDirectory(["vault"], { create: true });
+      const main = await projAdapter.getDirectory(["working", "main"], { create: true });
+      const folders: Record<string, FileSystemDirectoryAdapter> = { [MAIN]: main };
+      await main.writeFileText([older], "V1 BYTES");
+      await initializeProjectVault(main, vault, label);
+      const v1 = (await captureRevision(main, vault, {
+        branchId: MAIN,
+        summary: "V1",
+        notes,
+        workingFolders: folders,
+      })).revision.manifest.revisionId;
+      await main.removeEntry([older]);
+      await main.writeFileText([newer], "V2 BYTES");
+      const v2 = (await captureRevision(main, vault, {
+        branchId: MAIN,
+        summary: "V2",
+        notes,
+        workingFolders: folders,
+      })).revision.manifest.revisionId;
+
+      const state = await openExistingVault(vault);
+      assert.notEqual(
+        state.components!.revisions[v2].files.find((x) => x.path === newer)!.componentId,
+        state.components!.revisions[v1].files.find((x) => x.path === older)!.componentId,
+        `${label}: excluded pair must keep separate componentIds`,
+      );
+      await main.writeFileText([newer], "UNSAVED");
+      const scan = await scanForReplace(main, MAIN, getBranchBaseline(state, MAIN)!);
+      const plan = buildReplacePlan(state, scan, v1, [older], "restore-file");
+      assert.equal(plan.ready, true, `${label}: distinct name plans as add`);
+      assert.equal(plan.actions[0].operation, "add", label);
+      if (ntfsAliases) {
+        await assert.rejects(
+          replaceWorkingFiles(vault, projAdapter, {
+            mode: "restore-file",
+            projectId: state.project.projectId,
+            branchId: MAIN,
+            targetRevisionId: v1,
+            paths: [older],
+            expectedPlanHash: replacePlanHash(plan),
+            workingFolders: folders,
+          }),
+          /already opens as|already exists on disk/,
         );
-        await main.writeFileText([newer], "UNSAVED");
-        const scan = await scanForReplace(main, MAIN, getBranchBaseline(state, MAIN)!);
-        const plan = buildReplacePlan(state, scan, v1, [older], "restore-file");
-        assert.equal(plan.ready, true, `${label}: ${plan.blockers.join(" ")}`);
-        assert.equal(plan.actions[0].operation, "replace", label);
-        assert.equal(plan.actions[0].path, newer, label);
-        const res = await replaceWorkingFiles(vault, projAdapter, {
+        assert.equal(await main.readFileText([newer]), "UNSAVED", `${label}: UNSAVED must be preserved`);
+      } else {
+        await replaceWorkingFiles(vault, projAdapter, {
           mode: "restore-file",
           projectId: state.project.projectId,
           branchId: MAIN,
@@ -1335,31 +1413,13 @@ test("Finding 1 & 2: real NTFS + RealFileSystemAdapter agrees with memory adapte
           expectedPlanHash: replacePlanHash(plan),
           workingFolders: folders,
         });
-        assert.equal(res.operation.status, "done", label);
-        assert.equal(await main.readFileText([newer]), "V1 BYTES", label);
-        assert.ok(res.keptAs, `${label}: UNSAVED kept in Discarded/`);
-        const kept = await projAdapter.getDirectory(res.keptAs!.split("/"));
-        assert.equal(await kept.readFileText([newer]), "UNSAVED", label);
-      } else {
-        // Distinct on real NTFS: never merged as a rename, and Get this version blocks uncertain alias.
-        assert.notEqual(
-          state.components!.revisions[v2].files.find((x) => x.path === newer)!.componentId,
-          state.components!.revisions[v1].files.find((x) => x.path === older)!.componentId,
-          `${label}: must NOT merge distinct NTFS files`,
-        );
-        const scan = await scanForReplace(main, MAIN, getBranchBaseline(state, MAIN)!);
-        const plan = buildReplacePlan(state, scan, v1, [older], "restore-file");
-        assert.equal(plan.ready, false, `${label}: uncertain alias must stay blocked`);
+        assert.equal(await main.readFileText([newer]), "UNSAVED", `${label}: newer file untouched`);
+        assert.equal(await main.readFileText([older]), "V1 BYTES", `${label}: older file restored`);
       }
 
-      // Verify InMemoryFileSystemAdapter({ caseInsensitive: true }) agrees with real NTFS.
-      const memDir = mem(`mem-${label}`, true);
+      const memDir = mem(`mem-excl-${label}`, true);
       await memDir.writeFileText([older], "A");
-      assert.equal(
-        await memDir.hasFile([newer]),
-        kind === "alias",
-        `${label}: memory adapter must agree with real NTFS`,
-      );
+      assert.equal(await memDir.hasFile([newer]), false, `${label}: memory adapter treats excluded pair as distinct`);
     }
 
     // Direct non-creating disk lookup stops an exclusive write even if listEntries hides the alias.
@@ -1481,4 +1541,333 @@ test("Finding 4: Treat as a new file works for an edited capitals-only rename (f
       label,
     );
   }
+});
+
+test("Fix3 Finding 1: file vs folder clash (empty folder, root/1/2 deep, both directions, exact & case-diff) blocks all four actions", async () => {
+  const depths = [
+    ["root", "Parts", "parts"],
+    ["one level", "x/Parts", "x/parts"],
+    ["two levels", "x/y/Parts", "x/y/parts"],
+  ] as const;
+  for (const diskCI of [true, false]) {
+    const diskLabel = diskCI ? "insensitive" : "sensitive";
+    for (const [depthLabel, folderPath, fileDiffPath] of depths) {
+      for (const fileSamePath of [folderPath, fileDiffPath]) {
+        const tag = `${diskLabel} ${depthLabel} folder=${folderPath} file=${fileSamePath}`;
+        // Direction A: empty folder saved in V1, replaced by file in V2; Bring back V1 & Discard/Get.
+        {
+          const vault = mem("Vault", diskCI);
+          const main = mem("Main", diskCI);
+          const folders: Record<string, FileSystemDirectoryAdapter> = { [MAIN]: main };
+          await main.getDirectory(folderPath.split("/"), { create: true });
+          await write(main, "keep.txt", "ok");
+          await initializeProjectVault(main, vault, `F1A-${tag}`);
+          const v1 = (await captureRevision(main, vault, {
+            branchId: MAIN,
+            summary: "V1 empty folder",
+            notes,
+            workingFolders: folders,
+          })).revision.manifest.revisionId;
+          await main.removeEntry(folderPath.split("/"), { recursive: true });
+          await write(main, fileSamePath, "now a file");
+          await captureRevision(main, vault, {
+            branchId: MAIN,
+            summary: "V2 file",
+            notes,
+            workingFolders: folders,
+          });
+          const state = await openExistingVault(vault);
+          const prepared = prepareApplyPreview(state, v1, MAIN, "revert");
+          assert.equal(prepared.status, "available", tag);
+          const plan = buildApplyPreview(
+            prepared.context,
+            { [fileSamePath]: { selected: true, decision: "use-source" } },
+            "",
+          );
+          assert.equal(plan.ready, false, `${tag} (Bring back V1 must block)`);
+          assert.ok(plan.blockerItems?.some((b) => b.code === "file-folder-clash"), `${tag}: expected file-folder-clash blocker`);
+          assert.ok(!plan.keptSpellings.some((s) => s.diskPath === fileSamePath && s.outcome === "folder-kept"), `${tag}: must not claim folder-kept`);
+
+          // Discard: unsaved replacement of folder with file.
+          await main.removeEntry(fileSamePath.split("/"));
+          await main.getDirectory(folderPath.split("/"), { create: true });
+          const scanD = await scanForReplace(main, MAIN, getBranchBaseline(state, MAIN)!);
+          const dPlan = buildReplacePlan(state, scanD, getBranchBaseline(state, MAIN)!.revisionId, [folderPath], "discard");
+          assert.equal(dPlan.ready, false, `${tag} (Discard folder over file must block)`);
+          assert.ok(dPlan.blockerItems?.some((b) => b.code === "file-folder-clash"), `${tag}: Discard expected file-folder-clash`);
+        }
+
+        // Direction B: file saved in V1, replaced by empty folder in V2; Bring back V1 & Get V1.
+        {
+          const vault = mem("Vault", diskCI);
+          const main = mem("Main", diskCI);
+          const folders: Record<string, FileSystemDirectoryAdapter> = { [MAIN]: main };
+          await write(main, fileSamePath, "was a file");
+          await write(main, "keep.txt", "ok");
+          await initializeProjectVault(main, vault, `F1B-${tag}`);
+          const v1 = (await captureRevision(main, vault, {
+            branchId: MAIN,
+            summary: "V1 file",
+            notes,
+            workingFolders: folders,
+          })).revision.manifest.revisionId;
+          await main.removeEntry(fileSamePath.split("/"));
+          await main.getDirectory(folderPath.split("/"), { create: true });
+          await captureRevision(main, vault, {
+            branchId: MAIN,
+            summary: "V2 empty folder",
+            notes,
+            workingFolders: folders,
+          });
+          const state = await openExistingVault(vault);
+          const prepared = prepareApplyPreview(state, v1, MAIN, "revert");
+          assert.equal(prepared.status, "available", tag);
+          const plan = buildApplyPreview(
+            prepared.context,
+            { [fileSamePath]: { selected: true, decision: "use-source" } },
+            "",
+          );
+          assert.equal(plan.ready, false, `${tag} (Bring back file over folder must block)`);
+          assert.ok(plan.blockerItems?.some((b) => b.code === "file-folder-clash"), `${tag}: expected file-folder-clash`);
+
+          const scanG = await scanForReplace(main, MAIN, getBranchBaseline(state, MAIN)!);
+          const gPlan = buildReplacePlan(state, scanG, v1, [fileSamePath], "restore-file");
+          assert.equal(gPlan.ready, false, `${tag} (Get file over folder must block)`);
+          assert.ok(gPlan.blockerItems?.some((b) => b.code === "file-folder-clash"), `${tag}: Get expected file-folder-clash`);
+        }
+
+        // Copy: branch adds empty folder while Main has file (and vice versa).
+        {
+          const vault = mem("Vault", diskCI);
+          const main = mem("Main", diskCI);
+          const folders: Record<string, FileSystemDirectoryAdapter> = { [MAIN]: main };
+          await write(main, "keep.txt", "ok");
+          await initializeProjectVault(main, vault, `F1C-${tag}`);
+          const base = (await captureRevision(main, vault, {
+            branchId: MAIN,
+            summary: "Base",
+            notes,
+            workingFolders: folders,
+          })).revision.manifest.revisionId;
+          const branch = await createDesignBranch({
+            vaultDir: vault,
+            destinationParent: mem("Cases", diskCI),
+            workingFolders: folders,
+            sourceRevisionId: base,
+            name: "Case1",
+            reason: "",
+          });
+          folders[branch.branch.branchId] = branch.workingDir;
+          await branch.workingDir.getDirectory(folderPath.split("/"), { create: true });
+          const caseRev = (await captureRevision(branch.workingDir, vault, {
+            branchId: branch.branch.branchId,
+            summary: "Add empty folder",
+            notes,
+            workingFolders: folders,
+          })).revision.manifest.revisionId;
+          await write(main, fileSamePath, "main file");
+          await captureRevision(main, vault, {
+            branchId: MAIN,
+            summary: "Add file on main",
+            notes,
+            workingFolders: folders,
+          });
+          const state = await openExistingVault(vault);
+          const prepared = prepareApplyPreview(state, caseRev, MAIN, "merge");
+          assert.equal(prepared.status, "available", tag);
+          const plan = buildApplyPreview(
+            prepared.context,
+            { [folderPath]: { selected: true, decision: "use-source" } },
+            "",
+          );
+          assert.equal(plan.ready, false, `${tag} (Copy folder over file must block)`);
+          assert.ok(plan.blockerItems?.some((b) => b.code === "file-folder-clash"), `${tag}: Copy expected file-folder-clash`);
+        }
+      }
+    }
+  }
+});
+
+test("Fix3 Finding 2: non-table Unicode pairs stay distinct histories and never overwrite on real NTFS", { skip: process.platform !== "win32" }, async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cadtree-fix3-f2-"));
+  try {
+    const distinctPairs: [string, string, string][] = [
+      ["Georgian", "\u1c90", "\u10d0"],
+      ["Cyrillic-1C89", "\u1c89", "\u1c8a"],
+      ["Latin-A7CB", "\ua7cb", "\u0264"],
+    ];
+    for (const [label, older, newer] of distinctPairs) {
+      const projDir = path.join(tmp, label);
+      fs.mkdirSync(projDir);
+      const projAdapter = new RealFileSystemAdapter(nodeDirectoryHandle(projDir));
+      const vault = await projAdapter.getDirectory(["vault"], { create: true });
+      const main = await projAdapter.getDirectory(["working", "main"], { create: true });
+      const folders: Record<string, FileSystemDirectoryAdapter> = { [MAIN]: main };
+      await main.writeFileText([older], "V1 BYTES");
+      await initializeProjectVault(main, vault, label);
+      const v1 = (await captureRevision(main, vault, {
+        branchId: MAIN,
+        summary: "V1",
+        notes,
+        workingFolders: folders,
+      })).revision.manifest.revisionId;
+      await main.removeEntry([older]);
+      await main.writeFileText([newer], "V2 BYTES");
+      const v2 = (await captureRevision(main, vault, {
+        branchId: MAIN,
+        summary: "V2",
+        notes,
+        workingFolders: folders,
+      })).revision.manifest.revisionId;
+      const state = await openExistingVault(vault);
+      assert.notEqual(
+        state.components!.revisions[v2].files.find((f) => f.path === newer)!.componentId,
+        state.components!.revisions[v1].files.find((f) => f.path === older)!.componentId,
+        `${label}: must keep separate componentIds`,
+      );
+      await main.writeFileText([newer], "UNSAVED");
+      const scan = await scanForReplace(main, MAIN, getBranchBaseline(state, MAIN)!);
+      const plan = buildReplacePlan(state, scan, v1, [older], "restore-file");
+      assert.equal(plan.ready, true, `${label}: distinct names plan as add`);
+      assert.equal(plan.actions[0].operation, "add", label);
+      // Wait: NTFS sees them as distinct, so Get V1 keeps UNSAVED untouched and adds older alongside newer.
+      await replaceWorkingFiles(vault, projAdapter, {
+        mode: "restore-file",
+        projectId: state.project.projectId,
+        branchId: MAIN,
+        targetRevisionId: v1,
+        paths: [older],
+        expectedPlanHash: replacePlanHash(plan),
+        workingFolders: folders,
+      });
+      assert.equal(await main.readFileText([newer]), "UNSAVED", `${label}: newer file must be untouched`);
+      assert.equal(await main.readFileText([older]), "V1 BYTES", `${label}: older file restored cleanly`);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("Fix3 Finding 3: excluded sibling pairs (sharp s/SS, final sigma/Sigma, dotless i/I) save cleanly alongside unrelated edits", async () => {
+  const siblingPairs: [string, string, string][] = [
+    ["sharp-s", "\u00df", "SS"],
+    ["final-sigma", "\u03c2", "\u03a3"],
+    ["dotless-i", "\u0131", "I"],
+  ];
+  for (const [label, a, b] of siblingPairs) {
+    const vault = mem("Vault", false);
+    const main = mem("Main", false);
+    const folders: Record<string, FileSystemDirectoryAdapter> = { [MAIN]: main };
+    await write(main, a, "alpha");
+    await write(main, b, "beta");
+    await write(main, "unrelated.txt", "u1");
+    await initializeProjectVault(main, vault, `Sib-${label}`);
+    const v1 = await captureRevision(main, vault, {
+      branchId: MAIN,
+      summary: "V1 siblings",
+      notes,
+      workingFolders: folders,
+    });
+    assert.ok(v1.revision.manifest.files.length === 3, `${label}: both siblings and unrelated saved`);
+    await write(main, "unrelated.txt", "u2");
+    const v2 = await captureRevision(main, vault, {
+      branchId: MAIN,
+      summary: "V2 unrelated edit",
+      notes,
+      workingFolders: folders,
+    });
+    assert.ok(v2.revision.manifest.displayNumber === 2, `${label}: unrelated edit saves`);
+    // Discard on the unrelated file must not be blocked by the siblings either.
+    const state = await openExistingVault(vault);
+    await write(main, "unrelated.txt", "u3");
+    const scan = await scanForReplace(main, MAIN, getBranchBaseline(state, MAIN)!);
+    const dPlan = buildReplacePlan(state, scan, v2.revision.manifest.revisionId, ["unrelated.txt"], "discard");
+    assert.equal(dPlan.ready, true, `${label}: unrelated Discard must stay ready`);
+  }
+});
+
+test("Fix3 Finding 4: pairCaseOnlyRenames and classifyScanCaseChanges do linear work (no all-pairs loops)", async () => {
+  const { pairCaseOnlyRenames } = await import("./case-paths");
+  let reads = 0;
+  const counted = (arr: string[]) =>
+    new Proxy(arr, {
+      get(target, prop, receiver) {
+        if (typeof prop === "string" && /^\d+$/.test(prop)) reads++;
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+  const n = 1000;
+  const before = Array.from({ length: n }, (_, i) => `Parts${Math.floor(i / 20)}/part${String(i).padStart(4, "0")}.prt`);
+  const after = before.map((p) => p.replace("Parts", "parts").replace("part", "PART"));
+  const pairs = pairCaseOnlyRenames(counted(before), counted(after));
+  assert.equal(pairs.size, n);
+  assert.ok(reads <= n * 6, `expected linear element reads <= ${n * 6}, got ${reads}`);
+});
+
+test("Fix3 Finding 5: Get this version blocked by separate identities returns blocked (never unselected) and states known facts", async () => {
+  const vault = mem("Vault", true);
+  const main = mem("Main", true);
+  const folders: Record<string, FileSystemDirectoryAdapter> = { [MAIN]: main };
+  await write(main, "Part.SLDPRT", "v1");
+  await initializeProjectVault(main, vault, "F5Get");
+  const v1 = await captureRevision(main, vault, { branchId: MAIN, summary: "V1", notes, workingFolders: folders });
+  await replace(main, "Part.SLDPRT", "PART.SLDPRT", "v2");
+  const s1 = await openExistingVault(vault);
+  const scan1 = await scanBranchChanges(main, MAIN, v1.revision.manifest);
+  const { createIdentityReview } = await import("./component-identity");
+  await captureRevision(main, vault, {
+    branchId: MAIN,
+    summary: "V2 new ID",
+    notes,
+    workingFolders: folders,
+    identityReview: createIdentityReview(s1, scan1, [], ["PART.SLDPRT"]),
+  });
+  const state = await openExistingVault(vault);
+  const scan2 = await scanForReplace(main, MAIN, getBranchBaseline(state, MAIN)!);
+  const plan = buildReplacePlan(state, scan2, v1.revision.manifest.revisionId, ["Part.SLDPRT"], "restore-file");
+  assert.equal(plan.ready, false);
+  assert.ok(plan.blockerItems?.some((b) => b.code === "identity"));
+  assert.doesNotMatch(plan.blockers.join(" "), /older version of cAdtree/i);
+  assert.match(plan.blockers.join(" "), /tracked as two different files/i);
+  assert.equal(plan.keptSpellings.length, 1);
+  assert.equal(plan.keptSpellings[0].outcome, "blocked");
+});
+
+test("Fix3 Finding 6: classifyScanCaseChanges distinguishes empty-folder and unreadable changes from file changes", async () => {
+  const vault = mem("Vault", true);
+  const main = mem("Main", true);
+  const folders: Record<string, FileSystemDirectoryAdapter> = { [MAIN]: main };
+  await write(main, "Parts/a.prt", "same");
+  await initializeProjectVault(main, vault, "F6Empty");
+  const v1 = await captureRevision(main, vault, { branchId: MAIN, summary: "V1", notes, workingFolders: folders });
+  await main.removeEntry(["Parts"], { recursive: true });
+  await write(main, "parts/a.prt", "same");
+  await main.getDirectory(["parts", "EmptySub"], { create: true });
+  const scan = await scanBranchChanges(main, MAIN, v1.revision.manifest);
+  const classified = classifyScanCaseChanges(scan);
+  assert.equal(classified.spellingOnlyDirectories.length, 1);
+  assert.equal(classified.spellingOnlyDirectories[0].contentsMatch, false);
+  assert.equal(classified.spellingOnlyDirectories[0].hasFileChanges, false);
+  assert.equal(classified.spellingOnlyDirectories[0].hasFolderChanges, true);
+  assert.equal(classified.spellingOnlyDirectories[0].hasUnreadable, false);
+});
+
+test("Fix3 Finding 7: folder named 'contents already match' produces typed file-folder-clash blocker", async () => {
+  const vault = mem("Vault", true);
+  const main = mem("Main", true);
+  const folders: Record<string, FileSystemDirectoryAdapter> = { [MAIN]: main };
+  const weirdFolder = "Parts contents already match";
+  const weirdFile = "parts contents already match";
+  await main.getDirectory([weirdFolder], { create: true });
+  await write(main, "keep.txt", "ok");
+  await initializeProjectVault(main, vault, "F7Weird");
+  await captureRevision(main, vault, { branchId: MAIN, summary: "V1", notes, workingFolders: folders });
+  await main.removeEntry([weirdFolder], { recursive: true });
+  await write(main, weirdFile, "replaced");
+  const state = await openExistingVault(vault);
+  const scan = await scanForReplace(main, MAIN, getBranchBaseline(state, MAIN)!);
+  const plan = buildReplacePlan(state, scan, getBranchBaseline(state, MAIN)!.revisionId, [weirdFolder, weirdFile], "discard");
+  assert.equal(plan.ready, false);
+  assert.ok(plan.blockerItems?.some((b) => b.code === "file-folder-clash"));
+  assert.ok(!plan.blockerItems?.every((b) => b.code === "spelling-only"));
 });

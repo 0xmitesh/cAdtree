@@ -15,36 +15,98 @@ import { scanBranchChanges } from "../engine/scanner";
 
 afterEach(cleanup);
 
-test("KeptSpellingsNotice shows honest wording for every outcome", () => {
-  render(
-    <KeptSpellingsNotice
-      fromLabel="V1"
-      autoSaved
-      spellings={[
-        { entry: "folder", diskPath: "parts", wantedPath: "Parts", outcome: "folder-kept" },
-        { entry: "file", diskPath: "parts/arm.prt", wantedPath: "Parts/arm.prt", outcome: "updated" },
-        { entry: "file", diskPath: "parts/same.prt", wantedPath: "Parts/same.prt", outcome: "matches" },
-        { entry: "file", diskPath: "parts/skip.prt", wantedPath: "Parts/skip.prt", outcome: "unselected" },
-        { entry: "file", diskPath: "parts/decide.prt", wantedPath: "Parts/decide.prt", outcome: "needs-decision" },
-        { entry: "file", diskPath: "parts/here.prt", wantedPath: "Parts/here.prt", outcome: "changed-here-only" },
-        { entry: "file", diskPath: "parts/lock.prt", wantedPath: "Parts/lock.prt", outcome: "blocked" },
-      ]}
-    />,
+test("KeptSpellingsNotice shows honest wording for every outcome from real planner output", async () => {
+  const { buildApplyPreview, prepareApplyPreview } = await import("../engine/apply-preview");
+  const vault = new InMemoryFileSystemAdapter("Vault", null, { caseInsensitive: true });
+  const main = new InMemoryFileSystemAdapter("Main", null, { caseInsensitive: true });
+  const folders: Record<string, FileSystemDirectoryAdapter> = { "branch-main": main };
+  await main.writeFileText(["Parts", "Arm.prt"], "base");
+  await main.writeFileText(["Parts", "Same.prt"], "same");
+  await main.writeFileText(["Parts", "Skip.prt"], "skip-base");
+  await main.writeFileText(["Parts", "Decide.prt"], "decide-base");
+  await main.writeFileText(["Parts", "Here.prt"], "here-base");
+  await initializeProjectVault(main, vault, "NoticeOutcomes");
+  const base = await captureRevision(main, vault, {
+    branchId: "branch-main",
+    summary: "Base",
+    notes: { problem: "", modification: "", observations: "" },
+    workingFolders: folders,
+  });
+  const branch = await createDesignBranch({
+    vaultDir: vault,
+    destinationParent: new InMemoryFileSystemAdapter("Cases", null, { caseInsensitive: true }),
+    workingFolders: folders,
+    sourceRevisionId: base.revision.manifest.revisionId,
+    name: "Branch",
+    reason: "",
+  });
+  folders[branch.branch.branchId] = branch.workingDir;
+  await branch.workingDir.writeFileText(["Parts", "Arm.prt"], "arm-src");
+  await branch.workingDir.writeFileText(["Parts", "Skip.prt"], "skip-src");
+  await branch.workingDir.writeFileText(["Parts", "Decide.prt"], "decide-src");
+  const caseRev = await captureRevision(branch.workingDir, vault, {
+    branchId: branch.branch.branchId,
+    summary: "Case changes",
+    notes: { problem: "", modification: "", observations: "" },
+    workingFolders: folders,
+  });
+  await main.removeEntry(["Parts"], { recursive: true });
+  await main.writeFileText(["parts", "arm.prt"], "base");
+  await main.writeFileText(["parts", "same.prt"], "same");
+  await main.writeFileText(["parts", "skip.prt"], "skip-base");
+  await main.writeFileText(["parts", "decide.prt"], "decide-dest");
+  await main.writeFileText(["parts", "here.prt"], "here-dest");
+  await captureRevision(main, vault, {
+    branchId: "branch-main",
+    summary: "Main caps + edits",
+    notes: { problem: "", modification: "", observations: "" },
+    workingFolders: folders,
+  });
+  const state = await openExistingVault(vault);
+  const prepared = prepareApplyPreview(state, caseRev.revision.manifest.revisionId, "branch-main");
+  assert.equal(prepared.status, "available");
+  const plan = buildApplyPreview(
+    prepared.context,
+    {
+      "parts/arm.prt": { selected: true, decision: "use-source" },
+      "parts/decide.prt": { selected: true, decision: "unresolved" },
+    },
+    "",
   );
+  // Real planner produces folder-kept, matches, unselected, needs-decision, changed-here-only, blocked.
+  const outcomes = new Map(plan.keptSpellings.map((s) => [s.diskPath, s.outcome]));
+  assert.equal(outcomes.get("parts"), "folder-kept");
+  assert.equal(outcomes.get("parts/arm.prt"), "blocked");
+  assert.equal(outcomes.get("parts/same.prt"), "matches");
+  assert.equal(outcomes.get("parts/skip.prt"), "unselected");
+  assert.equal(outcomes.get("parts/decide.prt"), "needs-decision");
+  assert.equal(outcomes.get("parts/here.prt"), "changed-here-only");
+
+  render(<KeptSpellingsNotice fromLabel="Branch" autoSaved spellings={plan.keptSpellings} />);
   const notice = screen.getByTestId("kept-spellings");
   assert.match(notice.textContent ?? "", /Names kept as they are on disk/);
   assert.match(notice.textContent ?? "", /parts\//);
   assert.match(notice.textContent ?? "", /Parts\//);
-  assert.match(notice.textContent ?? "", /parts\/arm\.prt/);
-  assert.match(notice.textContent ?? "", /Parts\/arm\.prt/);
-  assert.match(notice.textContent ?? "", /version saved afterwards records the names on disk/i);
   assert.match(notice.textContent ?? "", /folder name stays on disk/);
-  assert.match(notice.textContent ?? "", /contents updated/);
+  assert.match(notice.textContent ?? "", /blocked, so nothing is written/);
   assert.match(notice.textContent ?? "", /contents already match; nothing written/);
   assert.match(notice.textContent ?? "", /not selected, so nothing is written/);
   assert.match(notice.textContent ?? "", /needs a decision, so nothing is written/);
   assert.match(notice.textContent ?? "", /changed only here, so nothing is written/);
-  assert.match(notice.textContent ?? "", /blocked, so nothing is written/);
+
+  // And when the conflict is resolved, the planned write reports "contents updated".
+  cleanup();
+  const readyPlan = buildApplyPreview(
+    prepared.context,
+    {
+      "parts/arm.prt": { selected: true, decision: "use-source" },
+      "parts/decide.prt": { selected: true, decision: "use-source" },
+    },
+    "",
+  );
+  assert.equal(readyPlan.ready, true);
+  render(<KeptSpellingsNotice fromLabel="Branch" autoSaved spellings={readyPlan.keptSpellings} />);
+  assert.match(screen.getByTestId("kept-spellings").textContent ?? "", /contents updated/);
 });
 
 test("ApplyPreviewDialog shows not selected (not already match) when a differing case-only file is unticked or Keep mine", async () => {
@@ -295,6 +357,7 @@ test("Finding 6 & 7: Bring back explains spelling-only gate without Discard, and
             folderActions: [],
             keptSpellings: [],
             blockers: ['Both "BRACKET.SLDPRT" and "Bracket.SLDPRT" exist in your working folder.'],
+            blockerItems: [{ code: "collision", message: 'Both "BRACKET.SLDPRT" and "Bracket.SLDPRT" exist in your working folder.' }],
             ready: false,
           },
         }),
@@ -382,9 +445,62 @@ test("Finding 6: legacy two-ID case-only rename explains the old limit and never
     />,
   );
   const dialogText = screen.getByRole("dialog").textContent ?? "";
-  assert.match(dialogText, /An older version of cAdtree recorded these spellings/);
+  assert.match(dialogText, /tracked as two different files/i);
+  assert.doesNotMatch(dialogText, /older version of cAdtree/i);
   assert.match(dialogText, /Can't bring back V1: 1 file is blocked\./);
   assert.doesNotMatch(dialogText, /already matches V1/i);
   assert.doesNotMatch(dialogText, /contents already match V1/i);
   assert.doesNotMatch(dialogText, /Main's files will match V1/i);
+  assert.doesNotMatch(dialogText, /saved as a new version/i);
+  assert.doesNotMatch(dialogText, /Some files were renamed/i);
+});
+
+test("Fix3 Finding 7: DiscardDialog shows file-folder clash even when folder name contains 'contents already match'", async () => {
+  const vault = new InMemoryFileSystemAdapter("Vault", null, { caseInsensitive: true });
+  const main = new InMemoryFileSystemAdapter("Main", null, { caseInsensitive: true });
+  const folders: Record<string, FileSystemDirectoryAdapter> = { "branch-main": main };
+  const weirdFolder = "Parts contents already match";
+  const weirdFile = "parts contents already match";
+  await main.getDirectory([weirdFolder], { create: true });
+  await main.writeFileText(["keep.txt"], "ok");
+  await initializeProjectVault(main, vault, "F7Dialog");
+  await captureRevision(main, vault, {
+    branchId: "branch-main",
+    summary: "V1",
+    notes: { problem: "", modification: "", observations: "" },
+    workingFolders: folders,
+  });
+  const state = await openExistingVault(vault);
+  await main.removeEntry([weirdFolder], { recursive: true });
+  await main.writeFileText([weirdFile], "replaced");
+  const { buildReplacePlan, replacePlanHash } = await import("../engine/apply-preview");
+  const { scanForReplace } = await import("../engine/application-service");
+  const { getBranchBaseline } = await import("../engine/branch-state");
+  const scan = await scanForReplace(main, "branch-main", getBranchBaseline(state, "branch-main")!);
+  const plan = buildReplacePlan(state, scan, getBranchBaseline(state, "branch-main")!.revisionId, [weirdFolder, weirdFile], "discard");
+  render(
+    <DiscardDialog
+      branchId="branch-main"
+      selection="all"
+      caseName="Main"
+      controller={{
+        review: async () => ({
+          projectId: state.project.projectId,
+          branchId: "branch-main",
+          targetRevisionId: getBranchBaseline(state, "branch-main")!.revisionId,
+          paths: [weirdFolder, weirdFile],
+          plan,
+          hash: replacePlanHash(plan),
+        }),
+        discard: async () => undefined,
+        progress: null,
+        cancel: () => {},
+      }}
+      onClose={() => {}}
+    />,
+  );
+  await screen.findByText(/Nothing can be discarded right now\./);
+  const text = screen.getByRole("dialog").textContent ?? "";
+  assert.match(text, /File\/folder clash|File\/directory path collision/i);
+  assert.doesNotMatch(text, /Only capital letters differ; contents already match/i);
 });

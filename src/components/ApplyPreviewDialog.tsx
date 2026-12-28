@@ -226,21 +226,25 @@ function ApplyBody({
   const spellingOnlyUnsaved = Boolean(application?.spellingOnlyUnsaved);
   const nothingToDo = !fileActions.length && !plan.folderActions.length;
   // Blockers the dialog does not already explain by its own controls.
-  const otherBlockers = plan.blockers.filter(
-    (b) =>
-      !b.startsWith("Select at least one") &&
-      !b.startsWith("Resolve every selected conflict") &&
-      !b.startsWith("Resolve file/directory path collisions") &&
-      !b.startsWith("Contents already match "),
-  );
+  const otherBlockers = plan.blockerItems
+    .filter(
+      (b) =>
+        b.code !== "nothing-selected" &&
+        b.code !== "unresolved-conflict" &&
+        b.code !== "collision" &&
+        b.code !== "spelling-only",
+    )
+    .map((b) => b.message);
   const hasBlockingError = Boolean(
     plan.collisions.length ||
       otherBlockers.length ||
       application?.blockedReason,
   );
-  const allSpellingsMatch =
-    plan.keptSpellings.length > 0 &&
-    plan.keptSpellings.every((s) => s.outcome === "matches" || s.outcome === "folder-kept");
+  const fullSnapshotMatch = Boolean(
+    context.snapshotsMatchExceptSpelling &&
+      plan.keptSpellings.length > 0 &&
+      plan.keptSpellings.every((s) => s.outcome === "matches" || s.outcome === "folder-kept"),
+  );
   const ready =
     Boolean(application) &&
     plan.ready &&
@@ -283,13 +287,17 @@ function ApplyBody({
             : context.rows.some(
                   (file) => !isFolder(file) && file.identityBlock && inside(row.path, file.path),
                 )
-              ? "Kept: it holds a renamed file"
+              ? "Kept: it holds a blocked file"
               : "Not copied"}
       </span>
     </li>
   );
   const blockedNote = (row: PreviewFileRow) =>
-    revert ? row.identityBlock : "Renamed in one case; can't copy yet.";
+    revert
+      ? row.identityBlock
+      : row.identityBlockKind === "renamed"
+        ? "Renamed in one case; can't copy yet."
+        : row.identityBlock;
   const saveFirst = unsaved ? (
     <Notice>
       {spellingOnlyUnsaved ? (
@@ -432,9 +440,11 @@ function ApplyBody({
                 : nothingToDo
                   ? blocked.length
                     ? `Can't bring back ${sourceLabel}: ${plural(blocked.length, "file is", "files are")} blocked.`
-                    : allSpellingsMatch
+                    : fullSnapshotMatch
                       ? `Only capital letters differ; contents already match ${sourceLabel}.`
-                      : `${destinationName} already matches ${sourceLabel}.`
+                      : context.snapshotsMatchExceptSpelling
+                        ? `${destinationName} already matches ${sourceLabel}.`
+                        : "Nothing can be brought back right now."
                   : `${plural(fileActions.length, "file", "files")} will change`}
             </strong>
             {!hasBlockingError && plan.folderActions.length
@@ -449,15 +459,19 @@ function ApplyBody({
           <p className="muted small">
             {hasBlockingError
               ? `Fix the issue above before bringing back ${sourceLabel}.`
-              : blocked.length
-                ? `Other files will match ${sourceLabel}, and the result is saved as a new version. Blocked files stay as they are.`
-                : plan.keptSpellings.length
-                  ? `${destinationName}'s file contents will match ${sourceLabel} (names on disk stay), and the result is saved as a new version. Nothing is lost: the current version stays in history. Close these files in the app you use first.`
-                  : `${destinationName}'s files will match ${sourceLabel}, and the result is saved as a new version. Nothing is lost: the current version stays in history. Close these files in the app you use first.`}
+              : nothingToDo && blocked.length
+                ? `Nothing can be changed right now. Blocked files stay as they are.`
+                : blocked.length
+                  ? `Other files will match ${sourceLabel}, and the result is saved as a new version. Blocked files stay as they are.`
+                  : plan.keptSpellings.length
+                    ? `${destinationName}'s file contents will match ${sourceLabel} (names on disk stay), and the result is saved as a new version. Nothing is lost: the current version stays in history. Close these files in the app you use first.`
+                    : `${destinationName}'s files will match ${sourceLabel}, and the result is saved as a new version. Nothing is lost: the current version stays in history. Close these files in the app you use first.`}
           </p>
           {blocked.length ? (
             <Notice>
-              Some files were renamed since {sourceLabel} and are left as they are.
+              {blocked.every((r) => r.identityBlockKind === "renamed")
+                ? `Some files were renamed since ${sourceLabel} and are left as they are.`
+                : `Blocked files below are left as they are.`}
             </Notice>
           ) : null}
           {groups.map(([title, rows]) => {
@@ -525,14 +539,9 @@ function ApplyBody({
         />
         {!hasBlockingError && !fileRows.length && !folderRows.length ? (
           <Notice>
-            {allSpellingsMatch &&
-            !context.rows.some(
-              (r) =>
-                r.entry === "file" &&
-                (r.source?.sha256 !== r.destination?.sha256 || r.source?.size !== r.destination?.size),
-            )
-              ? `Only capital letters differ; ${destinationName} already has every change from ${sourceCase}.`
-              : `Nothing to copy: ${destinationName} already has every change from ${sourceCase}.`}
+            {fullSnapshotMatch
+              ? `Only capital letters differ; ${destinationName} already matches ${sourceCase}.`
+              : `Nothing to copy: ${destinationName} already has every file change from ${sourceCase}.`}
           </Notice>
         ) : null}
         {conflicts.length ? (

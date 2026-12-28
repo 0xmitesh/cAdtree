@@ -20,7 +20,6 @@ import {
 import {
   buildSpellingIndex,
   findCaseCollisions,
-  findUncertainCollisions,
   pathFoldKey,
   resolveToExistingSpelling,
   type KeptSpelling,
@@ -31,16 +30,43 @@ import { unwritablePaths } from "./path-limits";
 
 export type { KeptSpelling };
 
+export type PlanBlockerCode =
+  | "spelling-only"
+  | "no-change"
+  | "nothing-selected"
+  | "unresolved-conflict"
+  | "collision"
+  | "file-folder-clash"
+  | "identity"
+  | "unread"
+  | "path-too-long"
+  | "folder-kept"
+  | "other";
+
+export interface PlanBlocker {
+  code: PlanBlockerCode;
+  message: string;
+}
+
+class TypedBlockerError extends Error {
+  constructor(public readonly code: PlanBlockerCode, message: string) {
+    super(message);
+    this.name = "TypedBlockerError";
+  }
+}
+
 export type SourceChange = "added" | "modified" | "deleted";
 export type ConflictDecision = "unresolved" | "keep-destination" | "use-source";
 /** Shown beside a folder row that cannot be removed because it would still hold something. */
 export const FOLDER_KEPT_MESSAGE = "Kept: still holds files";
+export type IdentityBlockKind = "missing-records" | "separate-identities" | "renamed";
 export interface PreviewFileRow {
   /** "file" rows describe one tracked file; "folder" rows one folder that was added or
    * removed between base and source (empty folders included). The path is the key of
    * `choices` for both; a file and a folder never share a path. */
   entry: "file" | "folder";
   identityBlock?: string;
+  identityBlockKind?: IdentityBlockKind;
   path: string;
   /** "kept-holds-files": a folder removal that the destination's own files make
    * impossible whatever is selected. Never selectable. Folder rows only. */
@@ -72,8 +98,14 @@ export interface ApplyPreviewContext {
   /** The name of the case the source version was saved in. */
   sourceCaseName?: string;
   rows: PreviewFileRow[];
-  /** Case-insensitive collisions within a single endpoint (destination, base, or source). */
+  /** Case-insensitive or file/folder collisions within or across endpoints. */
   endpointCollisions?: string[];
+  /** Typed blockers found while preparing the preview. */
+  endpointBlockerItems?: PlanBlocker[];
+  /** File-vs-folder clashes deferred in merge mode so unticking the clashing row unblocks other files. */
+  deferredClashes?: Array<{ filePath: string; folderPath: string; message: string }>;
+  /** True only when both complete snapshots (all files and all folders) match except for kept spellings. */
+  snapshotsMatchExceptSpelling?: boolean;
   /** All spelling differences between source/base and the destination spelling kept on disk. */
   spellingDiffs?: SpellingDiff[];
 }
@@ -118,6 +150,7 @@ export interface ApplyPreviewPlan {
   /** Files and folders whose capital letters differ from the spelling kept on disk. */
   keptSpellings: KeptSpelling[];
   blockers: string[];
+  blockerItems: PlanBlocker[];
   ready: boolean;
 }
 const sameFile = (a: FileEntry | null, b: FileEntry | null) =>
@@ -374,8 +407,8 @@ export function prepareApplyPreview(
       destination = destinationEndpoint.revision;
     const collisionMessage = (label: string, first: string, second: string) =>
       `Both "${first}" and "${second}" exist in ${label}. cAdtree cannot tell which one you meant, so nothing was changed.`;
-    const uncertainMessage = (first: string, second: string) =>
-      `"${first}" and "${second}" may be treated as the same name on some computers, so cAdtree cannot tell safely whether they are one file or two. Nothing was changed.`;
+    const clashMessage = (filePath: string, folderPath: string) =>
+      `File/directory path collision between file "${filePath}" and folder "${folderPath}".`;
     const version = formatRevisionNumber(source.manifest.displayNumber);
     const sourceLabel =
       mode === "revert" ? version : (state.branches.find((b) => b.branchId === source.manifest.branchId)?.name ?? version);
@@ -393,14 +426,58 @@ export function prepareApplyPreview(
       ...base.manifest.files.map((f) => f.path),
       ...base.manifest.directories,
     ];
-    const endpointCollisions = [
-      ...findCaseCollisions(destAllPaths).map((c) => collisionMessage(destLabel, c.first, c.second)),
-      ...findCaseCollisions(sourceAllPaths).map((c) => collisionMessage(sourceLabel, c.first, c.second)),
-      ...findCaseCollisions(baseAllPaths).map((c) => collisionMessage(baseLabel, c.first, c.second)),
-      ...findUncertainCollisions(destAllPaths).map((c) => uncertainMessage(c.first, c.second)),
-      ...findUncertainCollisions(sourceAllPaths).map((c) => uncertainMessage(c.first, c.second)),
-      ...findUncertainCollisions(baseAllPaths).map((c) => uncertainMessage(c.first, c.second)),
-    ];
+    const destFileKeys = new Map(destination.manifest.files.map((f) => [pathFoldKey(f.path), f.path]));
+    const destDirKeys = new Map(destination.manifest.directories.map((d) => [pathFoldKey(d), d]));
+    const sourceFileKeys = new Map(source.manifest.files.map((f) => [pathFoldKey(f.path), f.path]));
+    const sourceDirKeys = new Map(source.manifest.directories.map((d) => [pathFoldKey(d), d]));
+    const endpointBlockerItems: PlanBlocker[] = [];
+    const endpointCollisions: string[] = [];
+    const pushEndpointBlocker = (code: PlanBlockerCode, message: string) => {
+      endpointBlockerItems.push({ code, message });
+      endpointCollisions.push(message);
+    };
+    for (const c of findCaseCollisions(destAllPaths))
+      pushEndpointBlocker("collision", collisionMessage(destLabel, c.first, c.second));
+    for (const c of findCaseCollisions(sourceAllPaths))
+      pushEndpointBlocker("collision", collisionMessage(sourceLabel, c.first, c.second));
+    for (const c of findCaseCollisions(baseAllPaths))
+      pushEndpointBlocker("collision", collisionMessage(baseLabel, c.first, c.second));
+    // Reject file-vs-folder clashes across source and destination BEFORE mapping
+    // or collapsing rows in folderRows (Finding 1). In revert mode, block right
+    // away; in merge mode, defer clashes so unticking the clashing row unblocks
+    // the remaining files.
+    const clashSeen = new Set<string>();
+    const deferredClashes: Array<{ filePath: string; folderPath: string; message: string }> = [];
+    const addClash = (filePath: string, folderPath: string) => {
+      const k = `${filePath}\0${folderPath}`;
+      if (clashSeen.has(k)) return;
+      clashSeen.add(k);
+      const message = clashMessage(filePath, folderPath);
+      if (mode === "revert") pushEndpointBlocker("file-folder-clash", message);
+      else deferredClashes.push({ filePath, folderPath, message });
+    };
+    for (const dir of source.manifest.directories) {
+      const hitFile = destFileKeys.get(pathFoldKey(dir));
+      if (hitFile) addClash(hitFile, dir);
+    }
+    for (const file of source.manifest.files) {
+      const hitDir = destDirKeys.get(pathFoldKey(file.path));
+      if (hitDir) addClash(file.path, hitDir);
+      const segs = file.path.split("/");
+      for (let i = 1; i < segs.length; i++) {
+        const parent = segs.slice(0, i).join("/");
+        const parentHitFile = destFileKeys.get(pathFoldKey(parent));
+        if (parentHitFile) addClash(parentHitFile, parent);
+      }
+    }
+    for (const dir of destination.manifest.directories) {
+      const hitFile = sourceFileKeys.get(pathFoldKey(dir));
+      if (hitFile) addClash(hitFile, dir);
+    }
+    for (const file of destination.manifest.files) {
+      const hitDir = sourceDirKeys.get(pathFoldKey(file.path));
+      if (hitDir) addClash(file.path, hitDir);
+    }
     // Map source paths onto EXISTING destination spellings only (Finding 3).
     // A file missing at destination takes the source spelling; base is used
     // only to align history/identity, never to resurrect a deleted spelling.
@@ -412,19 +489,25 @@ export function prepareApplyPreview(
     const destIndex = canFold ? buildSpellingIndex(destAllPaths) : null;
     const mapAgainstDest = (rawPath: string, entry: "file" | "folder", recordDiffs: boolean): string => {
       if (!destIndex) return rawPath;
+      const key = pathFoldKey(rawPath);
+      if (entry === "folder" && destFileKeys.has(key)) {
+        addClash(destFileKeys.get(key)!, rawPath);
+        return rawPath;
+      }
+      if (entry === "file" && destDirKeys.has(key)) {
+        addClash(rawPath, destDirKeys.get(key)!);
+        return rawPath;
+      }
       const res = resolveToExistingSpelling(rawPath, destIndex, entry);
       if (res.ambiguous) {
-        endpointCollisions.push(
+        pushEndpointBlocker(
+          "collision",
           collisionMessage(
             destLabel,
             res.ambiguous.parent ? `${res.ambiguous.parent}/${res.ambiguous.names[0]}` : res.ambiguous.names[0],
             res.ambiguous.parent ? `${res.ambiguous.parent}/${res.ambiguous.names[1]}` : res.ambiguous.names[1],
           ),
         );
-        return rawPath;
-      }
-      if (res.uncertain) {
-        endpointCollisions.push(uncertainMessage(res.uncertain.disk, res.uncertain.wanted));
         return rawPath;
       }
       if (recordDiffs) {
@@ -437,7 +520,7 @@ export function prepareApplyPreview(
     for (const file of source.manifest.files) {
       const key = mapAgainstDest(file.path, "file", true);
       if (sourceMappedFiles.has(key) && key !== file.path) {
-        endpointCollisions.push(collisionMessage(sourceLabel, sourceMappedFiles.get(key)!.path, file.path));
+        pushEndpointBlocker("collision", collisionMessage(sourceLabel, sourceMappedFiles.get(key)!.path, file.path));
         continue;
       }
       sourceMappedFiles.set(key, { ...file, path: key });
@@ -452,10 +535,6 @@ export function prepareApplyPreview(
     const mapBase = (rawPath: string, entry: "file" | "folder"): string => {
       if (!canonicalIndex) return rawPath;
       const res = resolveToExistingSpelling(rawPath, canonicalIndex, entry);
-      if (res.uncertain) {
-        endpointCollisions.push(uncertainMessage(res.uncertain.disk, res.uncertain.wanted));
-        return rawPath;
-      }
       return res.ambiguous ? rawPath : res.path;
     };
     const baseFiles = new Map<string, FileEntry>();
@@ -463,7 +542,7 @@ export function prepareApplyPreview(
     for (const file of base.manifest.files) {
       const key = mapBase(file.path, "file");
       if (baseFiles.has(key) && key !== file.path) {
-        endpointCollisions.push(collisionMessage(baseLabel, baseFiles.get(key)!.path, file.path));
+        pushEndpointBlocker("collision", collisionMessage(baseLabel, baseFiles.get(key)!.path, file.path));
         continue;
       }
       baseFiles.set(key, { ...file, path: key });
@@ -509,9 +588,12 @@ export function prepareApplyPreview(
       ];
       const endpoints = endpointRevs.map((r) => evidence?.revisions[r.manifest.revisionId]);
       let identityBlock: string | undefined;
+      let identityBlockKind: IdentityBlockKind | undefined;
       if (evidence?.status === 'available') {
-        if (endpoints.some((e, index) => !e && endpointOrigPaths[index] && endpointRevs[index].manifest.files.some((f) => f.path === endpointOrigPaths[index]))) identityBlock = 'File records are unavailable for an older version. Use a version saved after file tracking was turned on.';
-        else {
+        if (endpoints.some((e, index) => !e && endpointOrigPaths[index] && endpointRevs[index].manifest.files.some((f) => f.path === endpointOrigPaths[index]))) {
+          identityBlock = 'File records are unavailable for an older version. Use a version saved after file tracking was turned on.';
+          identityBlockKind = 'missing-records';
+        } else {
           const ids = endpoints.map((e, index) => {
             const orig = endpointOrigPaths[index];
             return orig ? e?.files.find((f) => f.path === orig)?.componentId : undefined;
@@ -521,8 +603,9 @@ export function prepareApplyPreview(
             const origSpellings = [...new Set(endpointOrigPaths.filter((p): p is string => Boolean(p)))];
             const caseOnlyLegacy = origSpellings.length > 1 && new Set(origSpellings.map((p) => pathFoldKey(p))).size === 1;
             identityBlock = caseOnlyLegacy
-              ? `An older version of cAdtree recorded these spellings (${origSpellings.join(", ")}) as separate files, so cAdtree will not merge their histories automatically. Use "Export a copy" or "Create design case" from that version to get the older file.`
+              ? `These spellings (${origSpellings.join(", ")}) are tracked as two different files, so cAdtree will not merge their histories automatically. Use "Export a copy" or "Create design case" from that version to get the older file.`
               : 'Different files use this path in these versions. This is not supported.';
+            identityBlockKind = 'separate-identities';
           }
           for (let i = 0; i < endpoints.length; i++) {
             const componentId = ids[i];
@@ -530,13 +613,17 @@ export function prepareApplyPreview(
             if (endpoints.some((e, j) => {
               const expectedPath = endpointOrigPaths[j];
               return e?.files.some((f) => f.componentId === componentId && f.path !== expectedPath);
-            })) identityBlock = mode === 'revert' ? 'This file was renamed since that version. Bringing back cannot undo renames yet. Export that version, or create a design case from it, to get the older file.' : 'This file has different names in these versions, so it is blocked; no file name is guessed.';
+            })) {
+              identityBlock = mode === 'revert' ? 'This file was renamed since that version. Bringing back cannot undo renames yet. Export that version, or create a design case from it, to get the older file.' : 'This file has different names in these versions, so it is blocked; no file name is guessed.';
+              identityBlockKind = 'renamed';
+            }
           }
         }
       }
       return {
         entry: "file" as const,
         identityBlock,
+        ...(identityBlockKind ? { identityBlockKind } : {}),
         path,
         base: b,
         source: s,
@@ -566,6 +653,22 @@ export function prepareApplyPreview(
         rows,
       ),
     );
+    const allSourceFilesMatchDest =
+      sourceFiles.size === destinationFiles.size &&
+      [...sourceFiles.entries()].every(([p, sf]) => {
+        const df = destinationFiles.get(p);
+        return Boolean(df && sameBytes(sf, df));
+      });
+    const mappedSourceDirSet = new Set(sourceDirs);
+    const destDirSet = new Set(destination.manifest.directories);
+    const allDirsMatch =
+      mappedSourceDirSet.size === destDirSet.size &&
+      [...mappedSourceDirSet].every((d) => destDirSet.has(d));
+    const snapshotsMatchExceptSpelling =
+      endpointCollisions.length === 0 &&
+      deferredClashes.length === 0 &&
+      allSourceFilesMatchDest &&
+      allDirsMatch;
     return {
       status: "available",
       context: {
@@ -580,7 +683,10 @@ export function prepareApplyPreview(
           (branch) => branch.branchId === source.manifest.branchId,
         )?.name,
         rows,
+        snapshotsMatchExceptSpelling,
         ...(endpointCollisions.length ? { endpointCollisions: [...new Set(endpointCollisions)] } : {}),
+        ...(endpointBlockerItems.length ? { endpointBlockerItems } : {}),
+        ...(deferredClashes.length ? { deferredClashes } : {}),
         ...(spellingDiffsMap.size ? { spellingDiffs: [...spellingDiffsMap.values()].sort((a, b) => a.diskPath.localeCompare(b.diskPath)) } : {}),
       },
     };
@@ -621,7 +727,10 @@ export function buildApplyPreview(
     context.destination.manifest.files.map((file) => [file.path, { ...file }]),
   );
   const actions: PreviewAction[] = [];
-  const blockers: string[] = [];
+  const blockerItems: PlanBlocker[] = [];
+  const pushBlocker = (code: PlanBlockerCode, message: string) => {
+    blockerItems.push({ code, message });
+  };
   const isFolder = (row: PreviewFileRow) => row.entry === "folder";
   const selectable = new Map(
     context.rows
@@ -639,13 +748,13 @@ export function buildApplyPreview(
   )) {
     if (!choice.selected) continue;
     if (keptFolders.has(path)) {
-      blockers.push(`${path}: ${FOLDER_KEPT_MESSAGE}; untick it.`);
+      pushBlocker("folder-kept", `${path}: ${FOLDER_KEPT_MESSAGE}; untick it.`);
       continue;
     }
     const row = selectable.get(path);
     if (row && isFolder(row)) {
       if (choice.decision !== "use-source") {
-        blockers.push(`Select the source state explicitly for ${path}.`);
+        pushBlocker("other", `Select the source state explicitly for ${path}.`);
         continue;
       }
       folderActions.push({
@@ -661,11 +770,11 @@ export function buildApplyPreview(
         choice.decision,
       )
     ) {
-      blockers.push(`Invalid source-change selection: ${path}`);
+      pushBlocker("other", `Invalid source-change selection: ${path}`);
       continue;
     }
     if (row.kind === "available" && choice.decision !== "use-source") {
-      blockers.push(`Select the source state explicitly for ${path}.`);
+      pushBlocker("other", `Select the source state explicitly for ${path}.`);
       continue;
     }
     const operation =
@@ -679,7 +788,7 @@ export function buildApplyPreview(
               : "add"
             : "delete";
     if (row.identityBlock && choice.decision !== 'keep-destination') {
-      blockers.push(`${path}: ${row.identityBlock}`);
+      pushBlocker("identity", `${path}: ${row.identityBlock}`);
       continue;
     }
     const after =
@@ -731,7 +840,7 @@ export function buildApplyPreview(
         [...result.keys()].some((file) => file.startsWith(prefix)) ||
         [...directories].some((dir) => dir.startsWith(prefix) && !removed.has(dir))
       )
-        blockers.push(`${path}: ${FOLDER_KEPT_MESSAGE}; untick it.`);
+        pushBlocker("folder-kept", `${path}: ${FOLDER_KEPT_MESSAGE}; untick it.`);
     }
     caseClashInput.push(...directories);
     for (const path of removed) directories.delete(path);
@@ -756,6 +865,32 @@ export function buildApplyPreview(
       const dirHit = destDirKeys.get(pathFoldKey(file));
       if (dirHit)
         collisions.push(`File/directory path collision between folder "${dirHit}" and file "${file}".`);
+    }
+    if (context.deferredClashes?.length) {
+      const selectedKeys = new Set<string>();
+      for (const [path, choice] of Object.entries(choices)) {
+        if (!choice.selected || choice.decision !== "use-source") continue;
+        selectedKeys.add(pathFoldKey(path));
+        const segs = path.split("/");
+        for (let i = 1; i < segs.length; i++) selectedKeys.add(pathFoldKey(segs.slice(0, i).join("/")));
+      }
+      for (const a of actions) {
+        if (a.operation === "add" || a.operation === "replace" || a.operation === "delete") {
+          selectedKeys.add(pathFoldKey(a.path));
+          const segs = a.path.split("/");
+          for (let i = 1; i < segs.length; i++) selectedKeys.add(pathFoldKey(segs.slice(0, i).join("/")));
+        }
+      }
+      for (const fa of folderActions) {
+        selectedKeys.add(pathFoldKey(fa.path));
+        const segs = fa.path.split("/");
+        for (let i = 1; i < segs.length; i++) selectedKeys.add(pathFoldKey(segs.slice(0, i).join("/")));
+      }
+      for (const clash of context.deferredClashes) {
+        if (selectedKeys.has(pathFoldKey(clash.filePath)) || selectedKeys.has(pathFoldKey(clash.folderPath))) {
+          collisions.push(clash.message);
+        }
+      }
     }
     if (!context.endpointCollisions?.length) {
       collisions.push(
@@ -802,25 +937,39 @@ export function buildApplyPreview(
     const hasUntickedSelectable = context.rows.some(
       (row) => row.kind === "available" || row.kind === "conflict",
     );
-    const allMatch =
+    const fullMatch =
+      Boolean(context.snapshotsMatchExceptSpelling) &&
       keptSpellings.length > 0 &&
       keptSpellings.every((s) => s.outcome === "matches" || s.outcome === "folder-kept");
-    if (allMatch && !hasUntickedSelectable) {
-      blockers.push(
+    if (fullMatch && !hasUntickedSelectable) {
+      pushBlocker(
+        "spelling-only",
         `Contents already match ${from}; only capital letters differ. Nothing was changed and the names on disk stay. To change only the capital letters, rename them in your file manager.`,
       );
     } else {
-      blockers.push("Select at least one source change to preview.");
+      pushBlocker("nothing-selected", "Select at least one source change to preview.");
     }
   }
   if (unresolvedPaths.length)
-    blockers.push(
+    pushBlocker(
+      "unresolved-conflict",
       "Resolve every selected conflict before this preview can be ready.",
     );
-  if (context.endpointCollisions?.length) {
-    for (const message of context.endpointCollisions) blockers.push(message);
+  if (context.endpointBlockerItems?.length) {
+    const seenMsg = new Set<string>();
+    for (const item of context.endpointBlockerItems) {
+      if (seenMsg.has(item.message)) continue;
+      seenMsg.add(item.message);
+      blockerItems.push(item);
+    }
+  } else if (context.endpointCollisions?.length) {
+    for (const message of context.endpointCollisions) pushBlocker("collision", message);
   } else if (collisions.length) {
-    blockers.push(
+    const code: PlanBlockerCode = collisions.some((c) => /File\/directory path collision/.test(c))
+      ? "file-folder-clash"
+      : "collision";
+    pushBlocker(
+      code,
       "Resolve file/directory path collisions; this result cannot be marked ready.",
     );
   }
@@ -846,7 +995,8 @@ export function buildApplyPreview(
       ? `Use "Export a copy" to put ${version} in a folder with a shorter path, or ${SHORTER_HOME}.`
       : `Untick what is too long to copy the rest, or ${SHORTER_HOME}.`,
   );
-  if (tooLong) blockers.push(tooLong);
+  if (tooLong) pushBlocker("path-too-long", tooLong);
+  const blockers = blockerItems.map((b) => b.message);
   const finalKeptSpellings: KeptSpelling[] = keptSpellings.map((item) =>
     item.outcome === "updated" && blockers.length > 0
       ? { ...item, outcome: "blocked" as const }
@@ -870,6 +1020,7 @@ export function buildApplyPreview(
     collisions: [...new Set(collisions)],
     keptSpellings: finalKeptSpellings,
     blockers,
+    blockerItems,
     ready: blockers.length === 0,
   };
 }
@@ -918,6 +1069,7 @@ export interface ReplacePlan {
   /** Set when something this plan needs could not be read, so no change is planned for it. */
   unread?: true;
   blockers: string[];
+  blockerItems: PlanBlocker[];
   ready: boolean;
 }
 
@@ -962,7 +1114,11 @@ export function buildReplacePlan(
   mode: ReplaceMode = "discard",
   workingAddress?: string,
 ): ReplacePlan {
-  const blockers: string[] = [];
+  const blockerItems: PlanBlocker[] = [];
+  const pushBlocker = (code: PlanBlockerCode, message: string) => {
+    blockerItems.push({ code, message });
+  };
+  const blockedPaths = new Set<string>();
   const branchId = scan.branchId;
   let baselineId = "";
   const fileActions = new Map<string, PreviewAction>();
@@ -973,8 +1129,8 @@ export function buildReplacePlan(
   let workingFilesRef = new Map<string, FileEntry>();
   let mappedTargetFilesRef = new Map<string, FileEntry>();
   const keptSpellingsMap = new Map<string, SpellingDiff>();
-  const spellingOnlyBlockers: string[] = [];
-  const plainSameBlockers: string[] = [];
+  const spellingOnlyBlockers: PlanBlocker[] = [];
+  const plainSameBlockers: PlanBlocker[] = [];
   const recordDiffs = (diffs: SpellingDiff[]) => {
     for (const diff of diffs) {
       keptSpellingsMap.set(`${diff.entry}\0${diff.diskPath}\0${diff.wantedPath}`, diff);
@@ -984,25 +1140,25 @@ export function buildReplacePlan(
   const notRead = (path: string) => errorPaths.has(path) || isUnread(path, scan.errors);
   const cantRead = (error: ScanErrorEntry) => `Can't read ${shownPath(error.path)}: ${error.error}`;
   try {
-    if (!isReplaceMode(mode)) throw new Error(`Unknown replace mode "${String(mode)}".`);
+    if (!isReplaceMode(mode)) throw new TypedBlockerError("other", `Unknown replace mode "${String(mode)}".`);
     const identityBlock = componentWriteBlock(state);
-    if (identityBlock) throw new Error(identityBlock);
+    if (identityBlock) throw new TypedBlockerError("identity", identityBlock);
     const baseline = getBranchBaseline(state, branchId);
     if (!baseline)
-      throw new Error("This case has no saved version yet, so there is nothing to go back to.");
+      throw new TypedBlockerError("other", "This case has no saved version yet, so there is nothing to go back to.");
     baselineId = baseline.revisionId;
     if (scan.baselineRevisionId !== baseline.revisionId)
-      throw new Error("Changes differ from what you saw; review again.");
+      throw new TypedBlockerError("other", "Changes differ from what you saw; review again.");
     if (mode === "discard" && targetRevisionId !== baseline.revisionId)
-      throw new Error("Discard goes back to the latest saved version of this case only.");
+      throw new TypedBlockerError("other", "Discard goes back to the latest saved version of this case only.");
     const endpoint = comparisonEndpoint(state, targetRevisionId);
     if (endpoint.status !== "available")
-      throw new Error(`The saved version is unavailable. ${endpoint.reason}`);
+      throw new TypedBlockerError("other", `The saved version is unavailable. ${endpoint.reason}`);
     const target = endpoint.revision.manifest;
     const rootError = scan.errors.find((error) => error.path === ".");
     if (rootError) {
       unread = true;
-      throw new Error(cantRead(rootError));
+      throw new TypedBlockerError("unread", cantRead(rootError));
     }
     const workingFiles = new Map<string, FileEntry>(
       [...scan.added, ...scan.modified.map((m) => m.current), ...scan.unchanged].map(
@@ -1011,36 +1167,37 @@ export function buildReplacePlan(
     );
     workingFilesRef = workingFiles;
     const workingDirs = new Set(scan.directories);
+    const workingFileKeys = new Map([...workingFiles.keys()].map((p) => [pathFoldKey(p), p]));
+    const workingDirKeys = new Map([...workingDirs].map((p) => [pathFoldKey(p), p]));
     const unreadablePaths = scan.errors
       .filter((error) => error.unreadable && error.path !== ".")
       .map((error) => error.path);
     const allWorkingPaths = [...workingFiles.keys(), ...workingDirs, ...unreadablePaths];
     const targetFiles = new Map(target.files.map((file) => [file.path, file]));
     const targetDirs = new Set(target.directories);
+    const targetFileKeys = new Map([...targetFiles.keys()].map((p) => [pathFoldKey(p), p]));
+    const targetDirKeys = new Map([...targetDirs].map((p) => [pathFoldKey(p), p]));
     const collisionMsg = (where: string, first: string, second: string) =>
       `Both "${first}" and "${second}" exist in ${where}. cAdtree cannot tell which one you meant, so nothing was changed.`;
-    const uncertainMsg = (first: string, second: string) =>
-      `"${first}" and "${second}" may be treated as the same name on some computers, so cAdtree cannot tell safely whether they are one file or two. Nothing was changed.`;
-    const targetAllPaths = [...targetFiles.keys(), ...targetDirs];
-    const workingCollisions = findCaseCollisions(allWorkingPaths);
-    const targetCollisions = findCaseCollisions(targetAllPaths);
-    const workingUncertain = findUncertainCollisions(allWorkingPaths);
-    const targetUncertain = findUncertainCollisions(targetAllPaths);
-    if (
-      workingCollisions.length ||
-      targetCollisions.length ||
-      workingUncertain.length ||
-      targetUncertain.length
-    ) {
+    const clashMsg = (filePath: string, folderPath: string) =>
+      `File/directory path collision between file "${filePath}" and folder "${folderPath}".`;
+    const requestedKeys = paths.map((p) => pathFoldKey(p));
+    const touchesSelection = (candidate: string) => {
+      const ck = pathFoldKey(candidate);
+      return requestedKeys.some((rk) => ck === rk || ck.startsWith(`${rk}/`) || rk.startsWith(`${ck}/`));
+    };
+    const workingCollisions = findCaseCollisions(allWorkingPaths).filter(
+      (c) => touchesSelection(c.first) || touchesSelection(c.second),
+    );
+    const targetCollisions = findCaseCollisions([...targetFiles.keys(), ...targetDirs]).filter(
+      (c) => touchesSelection(c.first) || touchesSelection(c.second),
+    );
+    if (workingCollisions.length || targetCollisions.length) {
       for (const c of workingCollisions)
-        blockers.push(collisionMsg("your working folder", c.first, c.second));
+        pushBlocker("collision", collisionMsg("your working folder", c.first, c.second));
       for (const c of targetCollisions)
-        blockers.push(collisionMsg("that saved version", c.first, c.second));
-      for (const c of workingUncertain)
-        blockers.push(uncertainMsg(c.first, c.second));
-      for (const c of targetUncertain)
-        blockers.push(uncertainMsg(c.first, c.second));
-      throw new Error(blockers[0]);
+        pushBlocker("collision", collisionMsg("that saved version", c.first, c.second));
+      throw new TypedBlockerError("collision", blockerItems[0].message);
     }
     const workingIndex = buildSpellingIndex(allWorkingPaths);
     const mapToWorking = (raw: string, entry: "file" | "folder") => {
@@ -1049,10 +1206,7 @@ export function buildReplacePlan(
         const parent = res.ambiguous.parent;
         const first = parent ? `${parent}/${res.ambiguous.names[0]}` : res.ambiguous.names[0];
         const second = parent ? `${parent}/${res.ambiguous.names[1]}` : res.ambiguous.names[1];
-        throw new Error(collisionMsg("your working folder", first, second));
-      }
-      if (res.uncertain) {
-        throw new Error(uncertainMsg(res.uncertain.disk, res.uncertain.wanted));
+        throw new TypedBlockerError("collision", collisionMsg("your working folder", first, second));
       }
       return res;
     };
@@ -1060,6 +1214,18 @@ export function buildReplacePlan(
     const targetFileDiffs = new Map<string, SpellingDiff[]>();
     const targetOrigByMapped = new Map<string, string>();
     for (const file of target.files) {
+      const fKey = pathFoldKey(file.path);
+      if (workingDirKeys.has(fKey)) {
+        const hitDir = workingDirKeys.get(fKey)!;
+        if (touchesSelection(file.path) || touchesSelection(hitDir)) {
+          blockedPaths.add(file.path);
+          blockedPaths.add(hitDir);
+          pushBlocker("file-folder-clash", clashMsg(file.path, hitDir));
+        }
+        mappedTargetFiles.set(file.path, file);
+        targetOrigByMapped.set(file.path, file.path);
+        continue;
+      }
       const res = mapToWorking(file.path, "file");
       mappedTargetFiles.set(res.path, { ...file, path: res.path });
       targetOrigByMapped.set(res.path, file.path);
@@ -1069,6 +1235,17 @@ export function buildReplacePlan(
     const mappedTargetDirs = new Set<string>();
     const targetDirDiffs = new Map<string, SpellingDiff[]>();
     for (const dir of target.directories) {
+      const dKey = pathFoldKey(dir);
+      if (workingFileKeys.has(dKey)) {
+        const hitFile = workingFileKeys.get(dKey)!;
+        if (touchesSelection(dir) || touchesSelection(hitFile)) {
+          blockedPaths.add(dir);
+          blockedPaths.add(hitFile);
+          pushBlocker("file-folder-clash", clashMsg(hitFile, dir));
+        }
+        mappedTargetDirs.add(dir);
+        continue;
+      }
       const res = mapToWorking(dir, "folder");
       mappedTargetDirs.add(res.path);
       if (res.diffs.length) targetDirDiffs.set(res.path, res.diffs);
@@ -1089,17 +1266,21 @@ export function buildReplacePlan(
         if (explicit) {
           if (diffs?.length) {
             const orig = targetOrigByMapped.get(path) ?? path;
-            spellingOnlyBlockers.push(
-              mode === "restore-file"
-                ? `"${path}" already matches the contents of "${orig}" in that version; only capital letters differ. Nothing was changed and the name on disk stays. Rename "${path}" to "${orig}" in your file manager if you want that spelling.`
-                : `"${path}" was saved as "${orig}". The contents already match, so nothing needs to be written and the name on disk stays. To match the saved spelling, rename it in your file manager. To keep this spelling, save a version.`,
-            );
+            spellingOnlyBlockers.push({
+              code: "spelling-only",
+              message:
+                mode === "restore-file"
+                  ? `"${path}" already matches the contents of "${orig}" in that version; only capital letters differ. Nothing was changed and the name on disk stays. Rename "${path}" to "${orig}" in your file manager if you want that spelling.`
+                  : `"${path}" was saved as "${orig}". The contents already match, so nothing needs to be written and the name on disk stays. To match the saved spelling, rename it in your file manager. To keep this spelling, save a version.`,
+            });
           } else {
-            plainSameBlockers.push(
-              mode === "restore-file"
-                ? `${path} already matches that version.`
-                : `${path} has no unsaved change.`,
-            );
+            plainSameBlockers.push({
+              code: "no-change",
+              message:
+                mode === "restore-file"
+                  ? `${path} already matches that version.`
+                  : `${path} has no unsaved change.`,
+            });
           }
         }
         return;
@@ -1118,15 +1299,37 @@ export function buildReplacePlan(
     const requestedPaths = new Set<string>();
     if (mode === "restore-file") {
       // Get this version puts one file back; it never removes anything.
-      if (paths.length !== 1) throw new Error("Get this version takes one file.");
+      if (paths.length !== 1) throw new TypedBlockerError("other", "Get this version takes one file.");
       const [requested] = paths;
       splitAndValidatePath(requested);
       if (!targetFiles.has(requested))
-        throw new Error(`That version has no file at ${requested}.`);
+        throw new TypedBlockerError("other", `That version has no file at ${requested}.`);
+      const reqKey = pathFoldKey(requested);
+      if (workingDirKeys.has(reqKey)) {
+        const hitDir = workingDirKeys.get(reqKey)!;
+        blockedPaths.add(requested);
+        blockedPaths.add(hitDir);
+        throw new TypedBlockerError("file-folder-clash", clashMsg(requested, hitDir));
+      }
+      const reqSegs = requested.split("/");
+      for (let i = 1; i < reqSegs.length; i++) {
+        const parent = reqSegs.slice(0, i).join("/");
+        const hitFile = workingFileKeys.get(pathFoldKey(parent));
+        if (hitFile) {
+          blockedPaths.add(requested);
+          blockedPaths.add(hitFile);
+          throw new TypedBlockerError("file-folder-clash", clashMsg(hitFile, parent));
+        }
+      }
       const resolved = mapToWorking(requested, "file");
       const diskPath = resolved.path;
       if (resolved.diffs.length) recordDiffs(resolved.diffs);
-      componentId = restoredComponent(state, target.revisionId, baseline.revisionId, requested, diskPath);
+      try {
+        componentId = restoredComponent(state, target.revisionId, baseline.revisionId, requested, diskPath);
+      } catch (err) {
+        blockedPaths.add(diskPath);
+        throw err;
+      }
       // The same component already put back at another path (and still there,
       // unchanged) would give two files one identity at the next save.
       const elsewhere = componentId
@@ -1147,10 +1350,13 @@ export function buildReplacePlan(
         : [];
       if (elsewhere.length && notRead(elsewhere[0])) {
         unread = true;
-        throw new Error(`Can't read ${elsewhere[0]}, which may already hold this file.`);
+        blockedPaths.add(diskPath);
+        throw new TypedBlockerError("unread", `Can't read ${elsewhere[0]}, which may already hold this file.`);
       }
-      if (elsewhere.length)
-        throw new Error(`This file is already back as ${elsewhere[0]}. Save or discard that first.`);
+      if (elsewhere.length) {
+        blockedPaths.add(diskPath);
+        throw new TypedBlockerError("identity", `This file is already back as ${elsewhere[0]}. Save or discard that first.`);
+      }
       requestedPaths.add(diskPath);
     } else {
       for (const raw of paths) {
@@ -1159,6 +1365,19 @@ export function buildReplacePlan(
           continue;
         }
         splitAndValidatePath(raw);
+        const rKey = pathFoldKey(raw);
+        const isWFile = workingFileKeys.has(rKey);
+        const isWDir = workingDirKeys.has(rKey);
+        const isTFile = targetFileKeys.has(rKey);
+        const isTDir = targetDirKeys.has(rKey);
+        if ((isWFile && isTDir) || (isWDir && isTFile) || (isWFile && isWDir)) {
+          const hitFile = workingFileKeys.get(rKey) ?? targetFileKeys.get(rKey) ?? raw;
+          const hitDir = workingDirKeys.get(rKey) ?? targetDirKeys.get(rKey) ?? raw;
+          blockedPaths.add(hitFile);
+          blockedPaths.add(hitDir);
+          pushBlocker("file-folder-clash", clashMsg(hitFile, hitDir));
+          continue;
+        }
         const entryKind: "file" | "folder" =
           workingDirs.has(raw) || targetDirs.has(raw) ? "folder" : "file";
         const resolved = mapToWorking(raw, entryKind);
@@ -1173,7 +1392,8 @@ export function buildReplacePlan(
       const isFile = workingFiles.has(path) || mappedTargetFiles.has(path);
       const isDir = workingDirs.has(path) || mappedTargetDirs.has(path);
       if (isFile && isDir) {
-        blockers.push(`File/folder clash at "${path}".`);
+        blockedPaths.add(path);
+        pushBlocker("file-folder-clash", `File/folder clash at "${path}".`);
         continue;
       }
       if (isFile) {
@@ -1183,7 +1403,7 @@ export function buildReplacePlan(
       const inWorking = workingDirs.has(path),
         inTarget = mappedTargetDirs.has(path);
       if (!inWorking && !inTarget) {
-        blockers.push(`Nothing to discard at ${path}.`);
+        pushBlocker("other", `Nothing to discard at ${path}.`);
         continue;
       }
       const dirDiffs = targetDirDiffs.get(path);
@@ -1213,11 +1433,15 @@ export function buildReplacePlan(
       }
       if (!differs && !blocking.some((error) => isBelow(error.path, path))) {
         if (hadSpellingOnly) {
-          spellingOnlyBlockers.push(
-            `Only capital letters differ in "${path}". Contents already match, so nothing needs to be written and the name on disk stays. To match the saved spelling, rename it in your file manager. To keep this spelling, save a version.`,
-          );
+          spellingOnlyBlockers.push({
+            code: "spelling-only",
+            message: `Only capital letters differ in "${path}". Contents already match, so nothing needs to be written and the name on disk stays. To match the saved spelling, rename it in your file manager. To keep this spelling, save a version.`,
+          });
         } else {
-          plainSameBlockers.push(`${path} has no unsaved change.`);
+          plainSameBlockers.push({
+            code: "no-change",
+            message: `${path} has no unsaved change.`,
+          });
         }
       }
     }
@@ -1225,9 +1449,9 @@ export function buildReplacePlan(
     // When other real changes ARE planned (e.g. Discard all), let them run and list
     // the kept spellings in `plan.keptSpellings`.
     if (fileActions.size === 0 && creates.size === 0 && removes.size === 0) {
-      blockers.push(...spellingOnlyBlockers, ...plainSameBlockers);
+      blockerItems.push(...spellingOnlyBlockers, ...plainSameBlockers);
     } else if (mode === "restore-file") {
-      blockers.push(...spellingOnlyBlockers, ...plainSameBlockers);
+      blockerItems.push(...spellingOnlyBlockers, ...plainSameBlockers);
     }
     // Every missing parent of a written file or created folder is created
     // explicitly, so recovery knows exactly which folders this operation made.
@@ -1238,16 +1462,23 @@ export function buildReplacePlan(
       const segments = path.split("/");
       for (let i = 1; i < segments.length; i++) {
         const parent = segments.slice(0, i).join("/");
-        if (workingFiles.has(parent))
-          blockers.push(`File/folder clash at "${parent}".`);
-        else if (removes.has(parent))
-          blockers.push(`${parent} is removed but ${path} needs it.`);
-        else if (!workingDirs.has(parent)) creates.add(parent);
+        const pKey = pathFoldKey(parent);
+        if (workingFileKeys.has(pKey)) {
+          blockedPaths.add(parent);
+          pushBlocker("file-folder-clash", `File/folder clash at "${parent}".`);
+        } else if (removes.has(parent)) {
+          pushBlocker("folder-kept", `${parent} is removed but ${path} needs it.`);
+        } else if (!workingDirs.has(parent)) {
+          creates.add(parent);
+        }
       }
     }
-    for (const folder of creates)
-      if (workingFiles.has(folder))
-        blockers.push(`File/folder clash at "${folder}".`);
+    for (const folder of creates) {
+      if (workingFileKeys.has(pathFoldKey(folder))) {
+        blockedPaths.add(folder);
+        pushBlocker("file-folder-clash", `File/folder clash at "${folder}".`);
+      }
+    }
     // A folder is removed only if nothing would remain in it.
     for (const folder of removes) {
       const remains =
@@ -1255,7 +1486,7 @@ export function buildReplacePlan(
           (file) => isBelow(file, folder) && fileActions.get(file)?.after !== null,
         ) ||
         [...workingDirs].some((dir) => isBelow(dir, folder) && !removes.has(dir) && !notRead(dir));
-      if (remains) blockers.push(`${folder} still holds files that are not discarded.`);
+      if (remains) pushBlocker("folder-kept", `${folder} still holds files that are not discarded.`);
     }
     const tooLong = tooLongBlocker(
       workingAddress,
@@ -1265,18 +1496,20 @@ export function buildReplacePlan(
         ? `Discard your other changes one file at a time, or ${SHORTER_HOME}.`
         : `Use "Export a copy" to put that version in a folder with a shorter path, or ${SHORTER_HOME}.`,
     );
-    if (tooLong) blockers.push(tooLong);
+    if (tooLong) pushBlocker("path-too-long", tooLong);
     // Unreadable entries block only where they touch a change or the selection.
     const touched = [...fileActions.keys(), ...creates, ...removes];
     for (const error of scan.errors) {
       const selected = blocking.includes(error) ? sortedPaths : [];
       if ([...touched, ...selected].some((path) => related(path, error.path))) {
         unread = true;
-        blockers.push(cantRead(error));
+        pushBlocker("unread", cantRead(error));
       }
     }
   } catch (error) {
-    blockers.push(error instanceof Error ? error.message : String(error));
+    const code: PlanBlockerCode = error instanceof TypedBlockerError ? error.code : "other";
+    const message = error instanceof Error ? error.message : String(error);
+    pushBlocker(code, message);
   }
   const actions = [...fileActions.values()].sort((a, b) => a.path.localeCompare(b.path));
   const folderActions: PreviewFolderAction[] = [
@@ -1284,13 +1517,20 @@ export function buildReplacePlan(
     ...[...removes].map((path) => ({ path, operation: "remove" as const, sourceChange: "deleted" as const })),
   ].sort((a, b) => a.path.localeCompare(b.path));
   const activeActionPaths = new Set(actions.map((a) => a.path));
-  const hasRealBlockers = blockers.length > 0;
+  const hasRealBlockers = blockerItems.some((b) => b.code !== "spelling-only" && b.code !== "no-change");
   const keptSpellings: KeptSpelling[] = [...keptSpellingsMap.values()]
     .map((diff) => {
       if (diff.entry === "folder") return { ...diff, outcome: "folder-kept" as const };
-      if (notRead(diff.diskPath)) return { ...diff, outcome: "blocked" as const };
+      if (
+        notRead(diff.diskPath) ||
+        blockedPaths.has(diff.diskPath) ||
+        blockedPaths.has(diff.wantedPath) ||
+        (mode === "restore-file" && hasRealBlockers)
+      ) {
+        return { ...diff, outcome: "blocked" as const };
+      }
       if (activeActionPaths.has(diff.diskPath)) {
-        return { ...diff, outcome: hasRealBlockers ? ("blocked" as const) : ("updated" as const) };
+        return { ...diff, outcome: blockerItems.length > 0 ? ("blocked" as const) : ("updated" as const) };
       }
       if (
         sameBytes(
@@ -1303,9 +1543,16 @@ export function buildReplacePlan(
       return { ...diff, outcome: "unselected" as const };
     })
     .sort((a, b) => a.diskPath.localeCompare(b.diskPath));
-  if (!blockers.length && !actions.length && !folderActions.length)
-    blockers.push("Nothing selected to discard.");
-  const unique = [...new Set(blockers)];
+  if (!blockerItems.length && !actions.length && !folderActions.length)
+    pushBlocker("nothing-selected", "Nothing selected to discard.");
+  const seenMsg = new Set<string>();
+  const uniqueItems: PlanBlocker[] = [];
+  for (const item of blockerItems) {
+    if (seenMsg.has(item.message)) continue;
+    seenMsg.add(item.message);
+    uniqueItems.push(item);
+  }
+  const unique = uniqueItems.map((b) => b.message);
   return {
     mode,
     projectId: state.project.projectId,
@@ -1320,6 +1567,7 @@ export function buildReplacePlan(
     keptSpellings,
     ...(unread ? { unread: true as const } : {}),
     blockers: unique,
+    blockerItems: uniqueItems,
     ready: unique.length === 0,
   };
 }
@@ -1348,7 +1596,8 @@ function restoredComponent(
   if (!componentId) return undefined;
   const current = evidence.revisions[baselineRevisionId];
   if (!current)
-    throw new Error(
+    throw new TypedBlockerError(
+      "identity",
       "File records are unavailable for the latest saved version of this case. Export that version to get the older file.",
     );
   const diskKey = pathFoldKey(diskPath);
@@ -1356,7 +1605,8 @@ function restoredComponent(
     (file) => file.componentId === componentId && pathFoldKey(file.path) !== diskKey,
   );
   if (movedElsewhere)
-    throw new Error(
+    throw new TypedBlockerError(
+      "identity",
       "This file was renamed since that version. Get this version cannot follow renames yet. Export that version, or create a design case from it, to get the older file.",
     );
   const occupant =
@@ -1364,9 +1614,10 @@ function restoredComponent(
     current.files.find((file) => pathFoldKey(file.path) === diskKey)?.componentId;
   if (occupant && occupant !== componentId) {
     const occupantPath = current.files.find((file) => file.componentId === occupant)?.path ?? diskPath;
-    throw new Error(
+    throw new TypedBlockerError(
+      "identity",
       pathFoldKey(occupantPath) === pathFoldKey(targetPath) && occupantPath !== targetPath
-        ? `An older version of cAdtree recorded "${targetPath}" and "${occupantPath}" as separate files, so cAdtree will not merge their histories automatically. Use "Export a copy" or "Create design case" from that version to get the older file.`
+        ? `These spellings ("${targetPath}" and "${occupantPath}") are tracked as two different files, so cAdtree will not merge their histories automatically. Use "Export a copy" or "Create design case" from that version to get the older file.`
         : "A different file now uses this name. Get this version cannot swap file identities yet. Export that version, or create a design case from it, to get the older file.",
     );
   }

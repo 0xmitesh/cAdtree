@@ -239,19 +239,21 @@ export function createIdentityReview(state: VaultState, scan: ScanResult, rename
 }
 function validateDecisions(renames: RenameDecision[], replacements: string[], before: ComponentFile[], paths: string[]) {
   if (!Array.isArray(renames) || !Array.isArray(replacements)) throw new Error('Invalid component decisions.');
+  const beforeSet = new Set(before.map(f => f.path));
+  const pathSet = new Set(paths);
   const from = new Set<string>(), to = new Set<string>();
   for (const rename of renames) {
-    if (!before.some(f => f.path === rename.from) || paths.includes(rename.from) || before.some(f => f.path === rename.to) || !paths.includes(rename.to) || from.has(rename.from) || to.has(rename.to)) throw new Error('Rename decisions must match one missing file with one new file.');
+    if (!beforeSet.has(rename.from) || pathSet.has(rename.from) || beforeSet.has(rename.to) || !pathSet.has(rename.to) || from.has(rename.from) || to.has(rename.to)) throw new Error('Rename decisions must match one missing file with one new file.');
     from.add(rename.from); to.add(rename.to);
   }
   // A replacement targets either an existing baseline path or the unique
   // case-only rename target of a deleted baseline file (Finding 4).
-  const casePairs = pairCaseOnlyRenames(before.map(f => f.path), paths);
+  const casePairs = pairCaseOnlyRenames([...beforeSet], paths);
   const caseTargets = new Set<string>();
   for (const [oldPath, newPath] of casePairs) {
-    if (!paths.includes(oldPath) && !before.some(f => f.path === newPath)) caseTargets.add(newPath);
+    if (!pathSet.has(oldPath) && !beforeSet.has(newPath)) caseTargets.add(newPath);
   }
-  if (new Set(replacements).size !== replacements.length || replacements.some(p => !paths.includes(p) || (!before.some(f => f.path === p) && !caseTargets.has(p)) || to.has(p))) throw new Error('Invalid new-file choice.');
+  if (new Set(replacements).size !== replacements.length || replacements.some(p => !pathSet.has(p) || (!beforeSet.has(p) && !caseTargets.has(p)) || to.has(p))) throw new Error('Invalid new-file choice.');
 }
 export function prepareComponentRecord(state: VaultState, scan: ScanResult, review?: IdentityReview): Omit<ComponentRecord, 'revisionId' | 'manifestSha256' | 'payloadSha256'> | undefined {
   const block = componentWriteBlock(state);
@@ -309,9 +311,13 @@ export function prepareComponentRecord(state: VaultState, scan: ScanResult, revi
     if (renames.some(r => r.to === transfer.path)) throw new Error(`Rename conflict at "${transfer.path}": this file was just put back with Get this version; save it first, then rename.`);
     transfers.push(transfer);
   }
+  const replacementSet = new Set(replacements);
+  const transferByPath = new Map(transfers.map(t => [t.path, t]));
+  const renameFromByTo = new Map(renames.map(r => [r.to, r.from]));
+  const parentIdByPath = new Map((parent?.files ?? []).map(f => [f.path, f.componentId]));
   const draft = { schemaVersion: 1, projectId: state.project.projectId, branchId: scan.branchId, boundarySha256: state.components.boundary!.payloadSha256,
     parentIdentitySha256: parent?.payloadSha256 ?? null, renames, replacements, transfers,
-    files: files.map(file => ({ path: file.path, componentId: replacements.includes(file.path) ? id() : transfers.find(t => t.path === file.path)?.componentId ?? parent?.files.find(f => f.path === (renames.find(r => r.to === file.path)?.from ?? file.path))?.componentId ?? id() })),
+    files: files.map(file => ({ path: file.path, componentId: replacementSet.has(file.path) ? id() : transferByPath.get(file.path)?.componentId ?? parentIdByPath.get(renameFromByTo.get(file.path) ?? file.path) ?? id() })),
   };
   // Check the whole proposed snapshot while still read-only, before capture can
   // write application provenance, component evidence or a completion marker.

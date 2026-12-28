@@ -68,7 +68,7 @@ test("actual App: the Copy files dialog lists only the case's changes, needs a c
   ).toHaveCount(1);
   await expect(conflicts.getByRole("status", { name: "Changed in both" })).toContainText("3 files were changed in both");
   // Added independently on both sides: different component identities, so greyed (identity is never guessed).
-  await expect(conflicts.getByRole("listitem", { name: "Can't copy: SharedNew.SLDPRT" })).toContainText("Renamed in one case; can't copy yet.");
+  await expect(conflicts.getByRole("listitem", { name: "Can't copy: SharedNew.SLDPRT" })).toContainText("Different files use this path in these versions. This is not supported.");
   await expect(copy).toBeDisabled();
   await conflicts.getByRole("group", { name: `Changed in both: ${part}` }).getByRole("radio", { name: "Take theirs" }).check();
   await conflicts.getByRole("group", { name: "Changed in both: DeleteMe.SLDPRT" }).getByRole("radio", { name: /^Take theirs/ }).check();

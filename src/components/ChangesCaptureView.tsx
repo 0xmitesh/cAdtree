@@ -579,17 +579,35 @@ export function ChangesCaptureView({
                   <div className="spelling-only-changes" data-testid="changed-spelling-folders">
                     <strong>Folder spelling differs</strong>
                     <p className="small">
-                      cAdtree keeps the folder name on disk. Some files inside these folders also changed.
+                      {(() => {
+                        const anyFiles = changedSpellingDirs.some((d) => d.hasFileChanges);
+                        const anyFolders = changedSpellingDirs.some((d) => d.hasFolderChanges);
+                        const anyUnread = changedSpellingDirs.some((d) => d.hasUnreadable);
+                        if (anyFiles && !anyFolders && !anyUnread)
+                          return "cAdtree keeps the folder name on disk. Some files inside these folders also changed.";
+                        if (!anyFiles && anyFolders && !anyUnread)
+                          return "cAdtree keeps the folder name on disk. Subfolders were added or removed inside these folders.";
+                        if (!anyFiles && !anyFolders && anyUnread)
+                          return "cAdtree keeps the folder name on disk. Something inside these folders could not be read.";
+                        return "cAdtree keeps the folder name on disk. Files, subfolders, or unreadable entries sit inside these folders.";
+                      })()}
                     </p>
                     <ul className="application-actions">
-                      {changedSpellingDirs.map((dir) => (
-                        <li key={`cdir:${dir.to}`} className="small">
-                          <span className="file-path">{dir.to}/</span>{" "}
-                          <span className="muted">
-                            (saved as <span className="file-path">{dir.from}/</span> · contents changed inside)
-                          </span>
-                        </li>
-                      ))}
+                      {changedSpellingDirs.map((dir) => {
+                        const reasons: string[] = [];
+                        if (dir.hasFileChanges) reasons.push("files changed inside");
+                        if (dir.hasFolderChanges) reasons.push("subfolders added or removed inside");
+                        if (dir.hasUnreadable) reasons.push("could not be read inside");
+                        return (
+                          <li key={`cdir:${dir.to}`} className="small">
+                            <span className="file-path">{dir.to}/</span>{" "}
+                            <span className="muted">
+                              (saved as <span className="file-path">{dir.from}/</span>
+                              {reasons.length ? ` · ${reasons.join(", ")}` : ""})
+                            </span>
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 </Notice>

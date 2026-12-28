@@ -118,17 +118,12 @@ export function DiscardDialog({
       : folder
         ? "Discard this folder and everything inside it"
         : "Discard this change";
-  const allSpellingsMatch = Boolean(
-    plan &&
-      plan.keptSpellings.length > 0 &&
-      plan.keptSpellings.every((s) => s.outcome === "matches" || s.outcome === "folder-kept"),
-  );
   const spellingOnlyStop = Boolean(
     plan &&
       nothing &&
       !unread &&
-      allSpellingsMatch &&
-      plan.blockers.every((b) => /contents already match/i.test(b)),
+      plan.blockerItems.length > 0 &&
+      plan.blockerItems.every((b) => b.code === "spelling-only"),
   );
   const hasBlockingError = Boolean(
     plan && nothing && !unread && plan.blockers.length > 0 && !spellingOnlyStop,

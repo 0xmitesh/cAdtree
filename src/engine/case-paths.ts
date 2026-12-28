@@ -32,32 +32,52 @@ export interface CaseCollision {
 }
 
 /**
- * Folds a single UTF-16 code unit the way Windows NTFS compares names: one
- * character at a time, no context rules (Greek final sigma), no expansions
- * (sharp s -> SS, Turkish I-dot -> i + combining dot). Only symmetric 1:1
- * simple case pairs fold together; asymmetric symbols (Kelvin sign, Ohm sign,
- * final sigma, dotless i, long s) stay distinct.
+ * Folds a single UTF-16 code unit using an explicit table of 111 ordinary
+ * one-to-one letter pairs verified bidirectionally on Windows NTFS:
+ *   - ASCII A-Z (0x0041..0x005A)
+ *   - Latin-1 letters (0x00C0..0x00D6, 0x00D8..0x00DE; excludes x, sharp s, division, y-diaeresis)
+ *   - Basic Greek (0x0391..0x03A1, 0x03A4..0x03A9; excludes Sigma/final sigma)
+ *   - Basic Cyrillic (0x0410..0x042F)
+ *
+ * Every letter with a second form, expansion, or symbol variant (final sigma,
+ * sharp s, dotted/dotless i, micro sign, Kelvin sign, Ohm sign, and similar)
+ * is left untouched and treated as a distinct name.
  */
-function foldUnit(ch: string): string {
-  const code = ch.charCodeAt(0);
-  if (code < 0x80) {
-    return code >= 65 && code <= 90 ? String.fromCharCode(code + 32) : ch;
+function foldCodeUnit(code: number): number {
+  if (
+    (code >= 0x0041 && code <= 0x005a) ||
+    (code >= 0x00c0 && code <= 0x00d6) ||
+    (code >= 0x00d8 && code <= 0x00de) ||
+    (code >= 0x0391 && code <= 0x03a1) ||
+    (code >= 0x03a4 && code <= 0x03a9) ||
+    (code >= 0x0410 && code <= 0x042f)
+  ) {
+    return code + 0x20;
   }
-  const lower = ch.toLowerCase();
-  const upper = ch.toUpperCase();
-  if (lower.length !== 1 || upper.length !== 1) return ch;
-  if (lower.toUpperCase() !== upper || upper.toLowerCase() !== lower) return ch;
-  return lower;
+  return code;
 }
 
 /**
- * Shared name-folding key for project file and folder names. Compares one
- * UTF-16 code unit at a time without context rules or expansions.
+ * Shared name-folding key for project file and folder names. Pure O(n) pass
+ * over UTF-16 code units using the explicit 111-pair NTFS-verified table.
  */
 export function nameFoldKey(name: string): string {
   let out = "";
-  for (let i = 0; i < name.length; i++) out += foldUnit(name[i]);
-  return out;
+  let changed = false;
+  for (let i = 0; i < name.length; i++) {
+    const code = name.charCodeAt(i);
+    const folded = foldCodeUnit(code);
+    if (folded !== code) {
+      if (!changed) {
+        out = name.slice(0, i);
+        changed = true;
+      }
+      out += String.fromCharCode(folded);
+    } else if (changed) {
+      out += name[i];
+    }
+  }
+  return changed ? out : name;
 }
 
 /**
@@ -69,56 +89,8 @@ export function pathFoldKey(path: string): string {
 }
 
 /**
- * True when two different single path-segment names do not match under
- * `nameFoldKey`, yet could still be treated as aliases by JS `.toLowerCase()`,
- * `.toUpperCase()`, or another single-unit case mapping (for example K vs
- * U+212A Kelvin sign, U+0130 vs i+U+0307, Greek sigma vs final sigma, I vs
- * dotless i, Ohm vs Omega, sharp s vs SS or capital sharp s). Callers block
- * instead of guessing.
- */
-export function isNameAliasUncertain(a: string, b: string): boolean {
-  if (a === b) return false;
-  if (nameFoldKey(a) === nameFoldKey(b)) return false;
-  if (a.toLowerCase() === b.toLowerCase() || a.toUpperCase() === b.toUpperCase()) {
-    return true;
-  }
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    const ca = a[i];
-    const cb = b[i];
-    if (ca === cb || foldUnit(ca) === foldUnit(cb)) continue;
-    if (ca.toLowerCase() === cb.toLowerCase() || ca.toUpperCase() === cb.toUpperCase()) {
-      continue;
-    }
-    return false;
-  }
-  return true;
-}
-
-/**
- * True when two relative paths have the same segment count, every segment is
- * either fold-equivalent or uncertain, and at least one segment is uncertain.
- */
-export function isPathAliasUncertain(a: string, b: string): boolean {
-  const pa = a.split("/");
-  const pb = b.split("/");
-  if (pa.length !== pb.length) return false;
-  let sawUncertain = false;
-  for (let i = 0; i < pa.length; i++) {
-    if (pa[i] === pb[i] || nameFoldKey(pa[i]) === nameFoldKey(pb[i])) continue;
-    if (isNameAliasUncertain(pa[i], pb[i])) {
-      sawUncertain = true;
-      continue;
-    }
-    return false;
-  }
-  return sawUncertain;
-}
-
-/**
  * Maps each exact parent directory path ("" for root) to its child entries,
- * keyed by `nameFoldKey(childName)` -> set of exact child names. Also keeps
- * the list of all exact child names per parent for uncertain-alias checks.
+ * keyed by `nameFoldKey(childName)` -> set of exact child names.
  */
 export type SpellingIndex = Map<string, Map<string, Set<string>>>;
 
@@ -157,43 +129,6 @@ export function findCaseCollisions(paths: Iterable<string>): CaseCollision[] {
   );
 }
 
-/**
- * Finds any two distinct paths (or folder prefixes) in one set that are
- * uncertain Unicode case aliases within the same parent folder.
- */
-export function findUncertainCollisions(paths: Iterable<string>): CaseCollision[] {
-  const siblingsByParent = new Map<string, Set<string>>();
-  for (const raw of paths) {
-    const parts = raw.split("/");
-    let parent = "";
-    for (const part of parts) {
-      let set = siblingsByParent.get(parent);
-      if (!set) {
-        set = new Set();
-        siblingsByParent.set(parent, set);
-      }
-      set.add(part);
-      parent = parent ? `${parent}/${part}` : part;
-    }
-  }
-  const found = new Map<string, CaseCollision>();
-  for (const [parent, names] of siblingsByParent) {
-    const list = [...names];
-    for (let i = 0; i < list.length; i++) {
-      for (let j = i + 1; j < list.length; j++) {
-        if (!isNameAliasUncertain(list[i], list[j])) continue;
-        const first = parent ? `${parent}/${list[i]}` : list[i];
-        const second = parent ? `${parent}/${list[j]}` : list[j];
-        const [a, b] = first < second ? [first, second] : [second, first];
-        found.set(`${a}\0${b}`, { first: a, second: b });
-      }
-    }
-  }
-  return [...found.values()].sort(
-    (a, b) => a.first.localeCompare(b.first) || a.second.localeCompare(b.second),
-  );
-}
-
 /** Builds a spelling index from a collection of exact relative paths. */
 export function buildSpellingIndex(paths: Iterable<string>): SpellingIndex {
   const index: SpellingIndex = new Map();
@@ -223,9 +158,7 @@ export function buildSpellingIndex(paths: Iterable<string>): SpellingIndex {
  * Resolves `wantedPath` segment by segment against existing entries in `index`.
  * Where a unique entry matches under `nameFoldKey`, keeps the existing spelling
  * and records the difference. Missing tails stay as spelled in `wantedPath`.
- * If more than one existing entry matches a segment, returns `ambiguous`; if a
- * sibling is an uncertain Unicode alias, returns `uncertain` so the caller
- * blocks instead of guessing.
+ * If more than one existing entry matches a segment, returns `ambiguous`.
  */
 export function resolveToExistingSpelling(
   wantedPath: string,
@@ -235,7 +168,6 @@ export function resolveToExistingSpelling(
   path: string;
   diffs: SpellingDiff[];
   ambiguous?: { parent: string; names: string[] };
-  uncertain?: { disk: string; wanted: string };
 } {
   const segments = wantedPath.split("/");
   const resolved: string[] = [];
@@ -248,17 +180,6 @@ export function resolveToExistingSpelling(
     const bucket = index.get(diskParent);
     const matches = bucket?.get(nameFoldKey(seg));
     if (!matches || matches.size === 0) {
-      if (bucket) {
-        for (const siblings of bucket.values()) {
-          for (const existing of siblings) {
-            if (isNameAliasUncertain(existing, seg)) {
-              const disk = diskParent ? `${diskParent}/${existing}` : existing;
-              const wanted = wantedParent ? `${wantedParent}/${seg}` : seg;
-              return { path: wantedPath, diffs, uncertain: { disk, wanted } };
-            }
-          }
-        }
-      }
       resolved.push(...segments.slice(i));
       break;
     }
@@ -290,10 +211,9 @@ export function resolveToExistingSpelling(
 }
 
 /**
- * Pairs paths from `beforePaths` to `afterPaths` that differ only in capital
- * letters under `pathFoldKey`, strictly when each side has exactly one path
- * with that folded spelling and neither path has an uncertain Unicode alias on
- * the other side. Never pairs ambiguous or uncertain matches.
+ * Pairs paths from `beforePaths` to `afterPaths` that differ only in letters
+ * from the explicit certain-pair table (`pathFoldKey`), strictly when each side
+ * has exactly one path with that folded key. Pure O(n).
  */
 export function pairCaseOnlyRenames(
   beforePaths: readonly string[],
@@ -302,16 +222,16 @@ export function pairCaseOnlyRenames(
   const beforeCounts = new Map<string, string[]>();
   for (const path of beforePaths) {
     const key = pathFoldKey(path);
-    const list = beforeCounts.get(key) ?? [];
-    list.push(path);
-    beforeCounts.set(key, list);
+    const list = beforeCounts.get(key);
+    if (list) list.push(path);
+    else beforeCounts.set(key, [path]);
   }
   const afterCounts = new Map<string, string[]>();
   for (const path of afterPaths) {
     const key = pathFoldKey(path);
-    const list = afterCounts.get(key) ?? [];
-    list.push(path);
-    afterCounts.set(key, list);
+    const list = afterCounts.get(key);
+    if (list) list.push(path);
+    else afterCounts.set(key, [path]);
   }
   const pairs = new Map<string, string>();
   for (const [key, beforeList] of beforeCounts) {
@@ -321,34 +241,31 @@ export function pairCaseOnlyRenames(
     const from = beforeList[0];
     const to = afterList[0];
     if (from === to) continue;
-    if (
-      beforePaths.some((other) => other !== from && isPathAliasUncertain(other, to)) ||
-      afterPaths.some((other) => other !== to && isPathAliasUncertain(from, other))
-    ) {
-      continue;
-    }
     pairs.set(from, to);
   }
   return pairs;
 }
 
 /**
- * Finds the entry with the exact `targetPath`, or (when unambiguous and with no
- * uncertain alias) the single entry whose `pathFoldKey` matches `targetPath`.
- * Returns `undefined` when zero, multiple, or uncertain entries match.
+ * Finds the entry with the exact `targetPath`, or (when unambiguous) the single
+ * entry whose `pathFoldKey` matches `targetPath`. Returns `undefined` when zero
+ * or multiple entries match.
  */
 export function findUniqueByPathOrCase<T extends { path: string }>(
   items: readonly T[],
   targetPath: string,
 ): T | undefined {
-  const exact = items.find((item) => item.path === targetPath);
-  if (exact) return exact;
-  if (items.some((item) => isPathAliasUncertain(item.path, targetPath))) {
-    return undefined;
-  }
   const key = pathFoldKey(targetPath);
-  const matches = items.filter((item) => pathFoldKey(item.path) === key);
-  return matches.length === 1 ? matches[0] : undefined;
+  let match: T | undefined;
+  let count = 0;
+  for (const item of items) {
+    if (item.path === targetPath) return item;
+    if (pathFoldKey(item.path) === key) {
+      match = item;
+      count++;
+    }
+  }
+  return count === 1 ? match : undefined;
 }
 
 export interface CaseOnlyFileChange {
@@ -368,10 +285,16 @@ export interface CaseOnlyFolderChange {
   /** Current working-folder path on disk. */
   to: string;
   /**
-   * True only when no changed, added, deleted, or unreadable file or changed
-   * subfolder sits beneath `from` or `to`.
+   * True only when no file change, subfolder addition/removal, or scan error
+   * sits beneath `from` or `to`.
    */
   contentsMatch: boolean;
+  /** True when a file inside was added, modified, or deleted (beyond spelling). */
+  hasFileChanges: boolean;
+  /** True when a subfolder inside was added or deleted (beyond spelling). */
+  hasFolderChanges: boolean;
+  /** True when a scan error touched this folder or something inside it. */
+  hasUnreadable: boolean;
 }
 
 export interface ClassifiedScanCaseChanges {
@@ -390,8 +313,6 @@ export interface ClassifiedScanCaseChanges {
   /** Unique case-only folder matches. */
   spellingOnlyDirectories: CaseOnlyFolderChange[];
 }
-
-const isBelow = (path: string, folder: string) => path.startsWith(`${folder}/`);
 
 /**
  * Separates genuine additions/deletions in a scan from unambiguous case-only
@@ -459,19 +380,54 @@ export function classifyScanCaseChanges(scan: ScanResult): ClassifiedScanCaseCha
   const realAddedDirs = scan.addedDirectories.filter((d) => !pairedDirTo.has(d));
   const realDeletedDirs = scan.deletedDirectories.filter((d) => !pairedDirFrom.has(d));
 
+  const markAncestors = (set: Set<string>, path: string, includeSelf = false) => {
+    if (includeSelf) set.add(path);
+    let slash = path.lastIndexOf("/");
+    while (slash > 0) {
+      const parent = path.slice(0, slash);
+      if (set.has(parent)) break;
+      set.add(parent);
+      slash = parent.lastIndexOf("/");
+    }
+  };
+  const fileDirty = new Set<string>();
+  for (const f of realAdded) markAncestors(fileDirty, f.path);
+  for (const f of realDeleted) markAncestors(fileDirty, f.path);
+  for (const m of scan.modified) {
+    markAncestors(fileDirty, m.current.path);
+    markAncestors(fileDirty, m.previous.path);
+  }
+  for (const m of modifiedWithSpelling) {
+    markAncestors(fileDirty, m.to);
+    markAncestors(fileDirty, m.from);
+  }
+  const folderDirty = new Set<string>();
+  for (const d of realAddedDirs) markAncestors(folderDirty, d);
+  for (const d of realDeletedDirs) markAncestors(folderDirty, d);
+  const errorDirty = new Set<string>();
+  let hasRootError = false;
+  for (const e of scan.errors) {
+    if (e.path === ".") {
+      hasRootError = true;
+      break;
+    }
+    markAncestors(errorDirty, e.path, true);
+  }
+
   const spellingOnlyDirectories: CaseOnlyFolderChange[] = [];
   for (const from of pairedDirFrom) {
     const to = dirPairs.get(from)!;
-    const touches = (p: string) => isBelow(p, from) || isBelow(p, to);
-    const hasChangedDescendant =
-      realAdded.some((f) => touches(f.path)) ||
-      realDeleted.some((f) => touches(f.path)) ||
-      scan.modified.some((m) => touches(m.current.path) || touches(m.previous.path)) ||
-      modifiedWithSpelling.some((m) => touches(m.to) || touches(m.from)) ||
-      realAddedDirs.some((d) => touches(d)) ||
-      realDeletedDirs.some((d) => touches(d)) ||
-      scan.errors.some((e) => e.path === "." || touches(e.path) || e.path === from || e.path === to);
-    spellingOnlyDirectories.push({ from, to, contentsMatch: !hasChangedDescendant });
+    const hasFileChanges = fileDirty.has(from) || fileDirty.has(to);
+    const hasFolderChanges = folderDirty.has(from) || folderDirty.has(to);
+    const hasUnreadable = hasRootError || errorDirty.has(from) || errorDirty.has(to);
+    spellingOnlyDirectories.push({
+      from,
+      to,
+      contentsMatch: !hasFileChanges && !hasFolderChanges && !hasUnreadable,
+      hasFileChanges,
+      hasFolderChanges,
+      hasUnreadable,
+    });
   }
   spellingOnlyDirectories.sort((a, b) => a.to.localeCompare(b.to));
 
