@@ -392,7 +392,7 @@ function ApplyBody({
     row.keptSpelling ? (
       <span className="muted small">
         {" "}
-        — Keeps name on disk: <span className="file-path">{row.keptSpelling.onDisk}</span> (spelled{" "}
+        - Name on disk stays (spelled{" "}
         <span className="file-path">{row.keptSpelling.wanted}</span> in {sourceLabel})
       </span>
     ) : null;
