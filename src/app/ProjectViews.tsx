@@ -96,6 +96,7 @@ export type ProjectViewsProps = {
   handleStopApplyingReference: ReferenceActions["handleStopApplyingReference"];
   handleVerifySingleRevisionObjects: DiagnosticsActions["handleVerifySingleRevisionObjects"];
   handleVerifyAllObjects: DiagnosticsActions["handleVerifyAllObjects"];
+  handleCopies: DiagnosticsActions["handleCopies"];
   handleResetConnections: DiagnosticsActions["handleResetConnections"];
   /** Built in App: uses App's operation and project setters. */
   onEnableComponentTracking: () => Promise<void>;
@@ -160,6 +161,7 @@ export function ProjectViews({
   handleStopApplyingReference,
   handleVerifySingleRevisionObjects,
   handleVerifyAllObjects,
+  handleCopies,
   handleResetConnections,
   onEnableComponentTracking,
   onPrepareWrite,
@@ -416,6 +418,7 @@ export function ProjectViews({
           vaultState={vaultState}
           isVerifyingAll={isVerifyingAll}
           onVerifyAllObjects={handleVerifyAllObjects}
+          onCopies={handleCopies}
           onResetConnections={handleResetConnections}
           workingFolderName={
             managedProject

@@ -25,6 +25,7 @@ import {
   applicationUnexpectedPath,
   branchApplications,
   changedActions,
+  completedFiles,
   foldersToCreate,
   foldersToRemove,
   isFinishedOperation,
@@ -394,11 +395,14 @@ function plannedPaths(record: ApplicationRecord) {
   }
   return paths;
 }
-function stagedPath(
+export function stagedPath(
   op: ApplicationOperation,
   side: "before" | "source",
   index: number,
+  file: FileEntry,
 ) {
+  if (op.record?.schemaVersion === 2 && (side === "source" || op.record.beforeObjects![index]))
+    return getObjectPathSegments(file.sha256);
   return applicationStagedPath(
     op.destinationBranchId,
     op.operationId,
@@ -490,10 +494,17 @@ export async function createEventFolder(
  */
 async function startOperation(
   vault: FileSystemDirectoryAdapter,
+  state: VaultState,
   options: Pick<ApplicationOptions, "now">,
   body: Pick<ApplicationRecord, "sourceBranchId" | "review" | "plan">,
 ): Promise<ApplicationOperation> {
   const branchId = body.plan.destinationBranchId;
+  const saved = completedFiles(state);
+  const beforeObjects = body.plan.actions.filter(a => a.operation !== "keep").map(({ before, after }) => {
+    if (after && saved.get(after.sha256) !== after.size)
+      throw new Error("The source file has no completed version.");
+    return !!before && saved.get(before.sha256) === before.size;
+  });
   const now = options.now ? options.now() : new Date();
   const operationId = await createEventFolder(
     vault,
@@ -502,7 +513,8 @@ async function startOperation(
     "application",
   );
   const record: ApplicationRecord = sealApplication({
-    schemaVersion: 1 as const,
+    schemaVersion: 2 as const,
+    beforeObjects,
     kind: "cadtree-file-application" as const,
     operationId,
     createdAt: now.toISOString(),
@@ -529,9 +541,8 @@ async function startOperation(
   };
 }
 /**
- * Verified copies in the vault of every changed path: the after-state from its
- * stored object (`source/`), the current bytes (`before/`) after checking they
- * still match the plan. Ends with the `staged` event. No working-folder write.
+ * Verify saved bytes in place. Stage only unsaved bytes in before/.
+ * Ends with the `staged` event. No working-folder write.
  */
 async function stageOperation(
   vault: FileSystemDirectoryAdapter,
@@ -562,14 +573,6 @@ async function stageOperation(
           throw new Error(
             `Source object unavailable for ${action.path}: ${verification.reason}. This change is unfinished; choose Put files back as they were before retrying.`,
           );
-        await stageFile(
-          vault,
-          stagedPath(op, "source", index),
-          vault,
-          getObjectPathSegments(action.after.sha256),
-          action.after,
-          options.signal,
-        );
       }
       if (
         !same(
@@ -580,10 +583,12 @@ async function stageOperation(
         throw new Error(
           `Destination changed before staging ${action.path}. Reopen the project and choose Put files back as they were.`,
         );
-      if (action.before)
+      if (action.before && record.beforeObjects![index])
+        await verifiedFile(vault, getObjectPathSegments(action.before.sha256), action.before, options.signal);
+      else if (action.before)
         await stageFile(
           vault,
-          stagedPath(op, "before", index),
+          stagedPath(op, "before", index, action.before),
           working,
           splitAndValidatePath(action.path),
           action.before,
@@ -650,6 +655,11 @@ async function writeOperation(
         kind: "attempt",
         path: action.path,
       });
+      if (action.before)
+        await verifiedFile(vault, stagedPath(op, "before", index, action.before), action.before, options.signal);
+      if (action.after)
+        await verifiedFile(vault, stagedPath(op, "source", index, action.after), action.after, options.signal);
+      // Check the live file last. Hashing large objects can take several seconds.
       if (
         !same(
           await currentFile(working, action.path, options.signal),
@@ -661,15 +671,9 @@ async function writeOperation(
         );
       throwIfCancelled(options.signal);
       if (action.after) {
-        await verifiedFile(
-          vault,
-          stagedPath(op, "source", index),
-          action.after,
-          options.signal,
-        );
         await working.writeFileStream(
           splitAndValidatePath(action.path),
-          await vault.readFileStream(stagedPath(op, "source", index)),
+          await vault.readFileStream(stagedPath(op, "source", index, action.after)),
           { signal: options.signal, exclusive: action.before === null },
         );
       } else await working.removeEntry(splitAndValidatePath(action.path));
@@ -745,7 +749,7 @@ export async function applyUnderLock(
     );
     await validateDirectoryIsolation(working, vault, "Working folder", "Saved versions folder");
     await cleanDestination(working, state, review, options);
-    const op = await startOperation(vault, options, {
+    const op = await startOperation(vault, state, options, {
       sourceBranchId: context.source.manifest.branchId,
       review: structuredClone(review),
       plan: {
@@ -999,7 +1003,7 @@ export interface ReplaceWorkingFilesResult {
  * saved revision without saving, keeping a copy of what it replaces. Under the
  * project lock: a fresh full-hash scan, the plan rebuilt and compared with the
  * confirmed hash ("Changes differ from what you saw; review again"), then the
- * Apply write path: plan record, staged after/before copies (`staged`), the
+ * Apply write path: plan record, verified files (`staged`), the
  * readable copy in Discarded/ (`kept`), per-path attempt / check / write /
  * verify / written, folder changes, and `applied`, which for these modes is
  * terminal (`done`). Only the selected paths are checked and written; other
@@ -1062,7 +1066,7 @@ export async function replaceWorkingFiles(
         { selected: true, decision: "use-source" as const },
       ]),
     );
-    const op = await startOperation(vault, request, {
+    const op = await startOperation(vault, state, request, {
       sourceBranchId: request.branchId,
       review: {
         mode: plan.mode,
@@ -1117,10 +1121,10 @@ const isOpaqueRefusal = (error: unknown) =>
 /**
  * The readable copy of a discard, after staging and before any working-folder
  * write: `Discarded/<YYYY-MM-DD HH.MM local>` (counter on a clash, created with
- * exclusiveCreate), each replaced file written from its verified staged
- * before-copy (exclusive, then hash-verified), each removed folder recreated,
+ * exclusiveCreate), each replaced file written from its verified previous
+ * bytes (exclusive, then hash-verified), each removed folder recreated,
  * and `_DISCARDED cAdtree.txt` written last. A copy whose path is too long is
- * skipped and listed as kept inside cAdtree only (the vault's staged copy stays).
+ * skipped and listed with its location in the vault.
  * Nothing is kept when the discard replaces no bytes and removes no folder.
  */
 async function keepDiscardedCopy(
@@ -1183,7 +1187,7 @@ async function keepDiscardedCopy(
       continue;
     }
     const kind = action.after ? "edit" : "new file";
-    const staged = stagedPath(op, "before", index);
+    const staged = stagedPath(op, "before", index, action.before);
     const segments = splitAndValidatePath(action.path);
     // Reading the vault copy is outside the path-failure handling: if it fails,
     // the discard stops before any working file changes.
@@ -1368,7 +1372,8 @@ export function discardedNoteText(input: {
   if (inside.length)
     lines.push(
       "For a file kept inside cAdtree only, copy the .bin file named above to that place and",
-      "rename it to the original name; its SHA-256 checksum must match the one above.",
+      "rename it to the original name. Its SHA-256 checksum must match the one above.",
+      "After cleanup, look for a removed duplicate in vault/objects/<first two checksum characters>/<checksum>.bin.",
     );
   return `${lines.join("\n")}\n`;
 }
@@ -1556,7 +1561,7 @@ export async function recoverApplication(
       if (action.before)
         await verifiedFile(
           vault,
-          stagedPath(op, "before", index),
+          stagedPath(op, "before", index, action.before),
           action.before,
           options.signal,
         );
@@ -1575,7 +1580,7 @@ export async function recoverApplication(
       if (action.before)
         await working.writeFileStream(
           splitAndValidatePath(action.path),
-          await vault.readFileStream(stagedPath(op, "before", index)),
+          await vault.readFileStream(stagedPath(op, "before", index, action.before)),
           { signal: options.signal, exclusive: current === null },
         );
       else await working.removeEntry(splitAndValidatePath(action.path));

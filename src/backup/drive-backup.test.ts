@@ -6,6 +6,8 @@ import { createHome, createHomeWorkspace, openHome } from "../engine/home-servic
 import { hashBytes, hashString } from "../engine/hash";
 import { withProjectWriterLock } from "../engine/locks";
 import { getObjectPathSegments } from "../engine/object-store";
+import { legacyApplication } from "../engine/fixtures";
+import { removeCopies, reviewCopies } from "../engine/application-copies";
 import { importReferenceAttachment } from "../engine/references";
 import { PathBudgetError } from "../engine/path-budget";
 import { captureRevision, captureUnderLock } from "../engine/revision-service";
@@ -1187,6 +1189,7 @@ test("copies kept by Bring back that only repeat saved bytes are not uploaded; n
   await applyAndSave(proj.vaultDir, review, { workingFolders: folders });
 
   // Discard replaces bytes that were never saved: the kept copy is the only other one.
+  await legacyApplication(proj.vaultDir, (await openExistingVault(proj.vaultDir)).applicationOperations![0]);
   await mainDir.writeFileText(["Parts", "Jaw.SLDPRT"], "never saved anywhere");
   const state = await openExistingVault(proj.vaultDir);
   const baseline = getBranchBaseline(state, "branch-main")!;
@@ -1250,6 +1253,19 @@ test("copies kept by Bring back that only repeat saved bytes are not uploaded; n
     restoredProject.project!.vaultState.applicationOperations!.map((op) => op.status).sort(),
     ["captured", "done"],
   );
+  const id = proj.record.projectId;
+  const cleanup = await reviewCopies(proj.vaultDir, id);
+  assert.equal(cleanup.copies.length, 2);
+  assert.match(cleanup.kept.join(" "), /not in a saved version/);
+  assert.equal((await removeCopies(proj.vaultDir, id, cleanup)).copies.length, 2);
+  const restored = restoredProject.project!.vaultDir;
+  const unique = copies.find(c => !c.saved)!.path.split("/");
+  for (const vault of [proj.vaultDir, restored]) {
+    assert.equal(await vault.readFileText(unique), "never saved anywhere");
+    assert.deepEqual(await reviewCopies(vault, id), { copies: [], kept: cleanup.kept });
+  }
+  await backupHomeToDrive({ homeRoot, drive });
+  assert.equal((await restoreNew(drive, (await listDriveHomeBackups(drive))[0])).projectsRestored, 1);
 });
 
 function copyDrive(source: InMemoryDriveAdapter) {
@@ -2093,6 +2109,7 @@ test("files the plan no longer uploads, a lost record and a deleted project do n
   await applyAndSave(proj.vaultDir, applicationReview(buildApplyPreview(prepared.context, selection, "Back to V1"), selection), {
     workingFolders: (await openWorkspace(ws.workspace.root)).projects.find((p) => p.name === "Gripper")!.project!.workingFolders,
   });
+  await legacyApplication(proj.vaultDir, (await openExistingVault(proj.vaultDir)).applicationOperations![0]);
   const drive = new InMemoryDriveAdapter();
   await backupHomeToDrive({ homeRoot, drive });
   const [{ folderId }] = await listDriveHomeBackups(drive);

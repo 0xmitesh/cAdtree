@@ -1,6 +1,7 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { HomeAddress } from "../components/FolderAddressDialog";
 import { rememberContentCheck, withoutRepaired } from "../engine/content-check";
+import { removeCopies, reviewCopies, type CopyReport } from "../engine/application-copies";
 import type { FileSystemDirectoryAdapter } from "../engine/fs-adapter";
 import {
   clearAllConvenienceMetadata,
@@ -14,7 +15,7 @@ import {
   verifyRevisionObjects,
 } from "../engine/vault-service";
 import { listNames, plural } from "../utils/format";
-import type { OpenProjectLookup } from "./project-lookup";
+import { isProjectBlocked, readOnlyReason, type OpenProjectLookup } from "./project-lookup";
 import type { ActiveTab, AssertProjectWritable, Context, Perform, StatusBanner } from "./types";
 
 export type UseDiagnosticsActionsArgs = {
@@ -55,6 +56,19 @@ export function useDiagnosticsActions({
   setActiveTab,
   setStatusBanner,
 }: UseDiagnosticsActionsArgs) {
+  const handleCopies = (confirmed: CopyReport | undefined, cancel: AbortSignal, progress: (message: string) => void) =>
+    perform("verify", async (context) => {
+      if (!vaultDir || !vaultState) throw new Error("Reopen the project.");
+      const project = await assertProjectWritable(context, !confirmed);
+      if (confirmed && project && isProjectBlocked(project))
+        throw new Error(readOnlyReason(project));
+      const dir = project?.vaultDir ?? vaultDir;
+      const id = vaultState.project.projectId;
+      const signal = AbortSignal.any([context.signal, cancel]);
+      return confirmed
+        ? removeCopies(dir, id, confirmed, signal, progress)
+        : reviewCopies(dir, id, signal, progress);
+    }, { rethrow: true, banner: false });
   // `ids` null means every version.
   const handleVerifyObjects = async (ids: string[] | null) => {
     if (!vaultDir || !vaultState) return;
@@ -173,6 +187,7 @@ export function useDiagnosticsActions({
     await perform("connect", clearConnections);
   };
   return {
+    handleCopies,
     handleVerifySingleRevisionObjects,
     handleVerifyAllObjects,
     handleResetConnections,

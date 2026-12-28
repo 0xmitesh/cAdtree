@@ -30,10 +30,10 @@ async function setUp(page: Page, width: number, clean = false) {
   await page.getByRole("textbox", { name: "cAdtree home folder address" }).fill("D:\\Synthetic application");
   await completeSetup(page);
   const openProject = async () => {
-    if (width === 390) await page.getByRole("button", { name: "Browse folders", exact: true }).click();
+    if (width <= 390) await page.getByRole("button", { name: "Browse folders", exact: true }).click();
     const tree = page.getByRole("tree", { name: "Workspace explorer" });
     await tree.getByRole("treeitem", { name: "Application preview review", exact: true }).click();
-    if (width === 390) await page.getByRole("button", { name: "Browse folders", exact: true }).click();
+    if (width <= 390) await page.getByRole("button", { name: "Browse folders", exact: true }).click();
     await tree.getByRole("treeitem", { name: "Actuator preview, Application preview review", exact: true }).click();
     await expect(page.locator("main")).toHaveAttribute("aria-busy", "false");
   };
@@ -161,6 +161,9 @@ test("actual App: an interrupted Copy survives reload and Put files back as they
   await expect(page.locator("main")).toHaveAttribute("aria-busy", "false");
   if (!(await status.isVisible())) await openProject();
   await expect(status).toContainText("Saving and any other change to your files are blocked");
+  await status.getByText("Details", { exact: true }).click();
+  await expect(status).toContainText("Saved earlier file: vault/objects/");
+  await status.getByText("Details", { exact: true }).click();
   await fixtureStep(page, fixture, "adjustFixtureMain");
   await status.getByRole("button", { name: "Put files back as they were", exact: true }).click();
   const recovery = page.getByRole("dialog", { name: "Put files back as they were" });
@@ -187,4 +190,57 @@ test("actual App: an interrupted Copy survives reload and Put files back as they
   expect(recovered.state.applicationOperations[0].status).toBe("recovered");
   expect(recovered.state.revisions).toHaveLength(5);
   expect(recovered.main.files).toHaveLength(20);
+});
+
+for (const width of [1366, 375]) test(`project storage at ${width}px`, async ({ page }) => {
+  test.setTimeout(90000);
+  const { fixture, openCopy, nav } = await setUp(page, width, true);
+  const dialog = await openCopy();
+  await dialog.getByRole("button", { name: "Copy files", exact: true }).click();
+  await expect(dialog).toHaveCount(0, { timeout: 30000 });
+  await expect(page.getByText("Saved as V6. To undo, bring back V2.")).toBeVisible({ timeout: 30000 });
+  await nav("Settings");
+  await page.screenshot({ path: `artifacts/screenshots/storage-${width}.png` });
+  const copies = async () => (await readFixture(page, fixture)).copies;
+  expect(await copies()).toEqual([]);
+  await fixtureStep(page, fixture, "recreateLegacyCopy");
+  const review = page.getByRole("button", { name: "Review copies" });
+  await review.click();
+  const modal = page.getByRole("dialog", { name: "Review extra copies" });
+  await expect(modal).toContainText("2 copies to remove");
+  await expect(modal).toContainText("will not go to the Recycle Bin");
+  await expect(modal.getByRole("listitem")).toHaveCount(2);
+  expect(await modal.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.screenshot({ path: `artifacts/screenshots/cleanup-${width}.png` });
+  await modal.getByRole("button", { name: "Cancel" }).click();
+  expect(await copies()).toHaveLength(2);
+  await page.evaluate(() => {
+    const read = FileSystemFileHandle.prototype.getFile;
+    FileSystemFileHandle.prototype.getFile = async function () {
+      if (this.name.endsWith(".bin") && document.querySelector(".modal[open]"))
+        await new Promise(resolve => setTimeout(resolve, 150));
+      return read.call(this);
+    };
+  });
+  await review.click();
+  await modal.getByRole("button", { name: "Cancel operation" }).click();
+  await expect(modal).toHaveCount(0);
+  await review.click();
+  await modal.getByRole("button", { name: "Remove permanently" }).click();
+  await modal.getByRole("button", { name: "Cancel operation" }).click();
+  const result = page.getByRole("dialog", { name: "Storage cleanup" });
+  await expect(result).toContainText("Removed 0 copies");
+  await result.getByRole("button", { name: "Close", exact: true }).click();
+  expect(await copies()).toHaveLength(2);
+  await review.click();
+  await modal.getByRole("button", { name: "Remove permanently" }).click();
+  await expect(modal.getByRole("button", { name: "Cancel operation" })).toBeVisible();
+  await expect(page.locator(".settings-page")).not.toContainText("Checking files...");
+  await expect(modal.getByText(/Removing copy/)).toBeVisible({ timeout: 15000 });
+  await page.screenshot({ path: `artifacts/screenshots/removing-${width}.png` });
+  await expect(page.getByRole("dialog", { name: "Storage cleanup" })).toContainText("Removed 2 copies");
+  await expect(result.getByRole("button", { name: "Close", exact: true })).toBeFocused();
+  await page.screenshot({ path: `artifacts/screenshots/removed-${width}.png` });
+  expect(await copies()).toEqual([]);
+  expect((await readFixture(page, fixture)).state.applicationOperations[0].status).toBe("captured");
 });

@@ -1217,6 +1217,7 @@ export default function App({
   });
   const {
     handleVerifySingleRevisionObjects,
+    handleCopies,
     handleVerifyAllObjects,
     handleResetConnections,
   } = useDiagnosticsActions({
@@ -1623,6 +1624,7 @@ export default function App({
                   handleAddReferences={handleAddReferences}
                   handleStopApplyingReference={handleStopApplyingReference}
                   handleVerifySingleRevisionObjects={handleVerifySingleRevisionObjects}
+                  handleCopies={handleCopies}
                   handleVerifyAllObjects={handleVerifyAllObjects}
                   handleResetConnections={handleResetConnections}
                   onEnableComponentTracking={handleEnableComponentTracking}

@@ -33,6 +33,11 @@ export async function cleanFixtureMain(fixture: ApplicationFixtureLocation) {
     "SYNTHETIC BASE Parts/Part-X.SLDPRT",
   );
 }
+export async function recreateLegacyCopy(fixture: ApplicationFixtureLocation) {
+  const { vault } = await folders(fixture);
+  const { legacyApplication } = await import("../src/engine/fixtures");
+  await legacyApplication(vault, (await openExistingVault(vault)).applicationOperations![0]);
+}
 export async function adjustFixtureMain(fixture: ApplicationFixtureLocation) {
   const { main } = await folders(fixture);
   await main.writeFileText(
@@ -46,6 +51,10 @@ export async function readApplicationFixture(
   const { vault, main, source } = await folders(fixture);
   return {
     state: await openExistingVault(vault),
+    copies: await vault.hasDirectory(["applications"])
+      ? (await readVerifiedInventory(await vault.getDirectory(["applications"]))).files
+          .filter(file => file.path.endsWith(".bin")).map(file => file.path)
+      : [],
     main: await readVerifiedInventory(main),
     source: inventorySignature(await readVerifiedInventory(source)),
   };

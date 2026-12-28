@@ -7,7 +7,7 @@ import {
   type ApplicationOperation,
 } from "../engine/application-records";
 import { formatRevisionNumber } from "../engine/vault-service";
-import { applySaveSummary } from "../engine/application-service";
+import { applySaveSummary, stagedPath } from "../engine/application-service";
 import { caseLabel } from "../engine/case-lifecycle";
 import { Modal, Notice, OperationProgress } from "./ui";
 
@@ -134,8 +134,7 @@ export function ApplicationStatus({
                             </p>
                             {a.before ? (
                               <p className="small file-path">
-                                Copy of the earlier file: vault/{op.relativePath}/before/
-                                {String(index).padStart(6, "0")}.bin (once staged)
+                                {op.record?.beforeObjects?.[index] ? "Saved earlier file" : "Earlier copy (once staged)"}: vault/{stagedPath(op, "before", index, a.before).join("/")}
                               </p>
                             ) : null}
                           </li>
