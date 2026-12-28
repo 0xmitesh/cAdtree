@@ -210,12 +210,14 @@ export function ProjectViews({
       const key = draftKey(branchId);
       const draft = draftCache.get(key);
       // A partial discard leaves the notes for the other changes in place.
-      if (draft && !review.coversAll) {
+      if (draft && !review.discardAll) {
         const fileNotes = { ...draft.fileNotes };
-        for (const path of review.paths) delete fileNotes[path];
-        draftCache.set(key, { ...draft, fileNotes, notePath: null });
+        // The completed plan includes the exact files changed under each selected folder.
+        for (const action of result.plan.actions) delete fileNotes[action.path];
+        const notePath = draft.notePath && fileNotes[draft.notePath] ? draft.notePath : null;
+        draftCache.set(key, { ...draft, fileNotes, notePath });
       } else draftCache.delete(key);
-      if (homeKey) storeDraft(key, draftCache.get(key));
+      if (homeKey) storeDraft(key, vaultState, draftCache.get(key));
       setDiscarded(previous => ({ ...previous, [branchId]: (previous[branchId] ?? 0) + 1 }));
       return result;
     },

@@ -26,7 +26,7 @@ export type DiscardReview = {
   branchId: string;
   targetRevisionId: string;
   paths: string[];
-  coversAll?: boolean;
+  discardAll?: boolean;
   plan: ReplacePlan;
   hash: string;
 };
@@ -142,16 +142,14 @@ export function useDiscardActions({
           signal: context.signal,
           onProgress: context.progress,
         });
-        const allPaths = discardAllPaths(scan, baseline);
-        const paths = selection === "all" ? allPaths : [...selection];
-        const selected = new Set(paths);
+        const paths = selection === "all" ? discardAllPaths(scan, baseline) : [...selection];
         const plan = buildReplacePlan(state, scan, baseline.revisionId, paths, "discard", working.address);
         return {
           projectId: state.project.projectId,
           branchId,
           targetRevisionId: baseline.revisionId,
           paths,
-          coversAll: allPaths.every(path => selected.has(path)),
+          discardAll: selection === "all",
           plan,
           hash: replacePlanHash(plan),
         };

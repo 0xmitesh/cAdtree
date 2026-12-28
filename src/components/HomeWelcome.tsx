@@ -129,8 +129,8 @@ export function HomeWelcome({
               {project ? (
                 <button type="button" className="button secondary welcome-action welcome-path-foot"
                   disabled={busy} onClick={onReturn} title={remembered.name}>
-                  <span className="welcome-action-label">Return to {remembered.name}</span>
                   <FolderTree size={15} aria-hidden="true" />
+                  <span className="welcome-action-label">Return to {remembered.name}</span>
                 </button>
               ) : null}
               <div className="welcome-path-foot welcome-return-actions">

@@ -81,7 +81,7 @@ test("reload keeps draft text, warns about attachments and clears the saved draf
   await expect(summary).toHaveValue("Main draft stays intact during case review");
   await expect(page.getByLabel("Parts/Part-X.SLDPRT: Note")).toHaveValue("Part session draft");
   await expect(page.getByLabel("Overall: Why")).toHaveValue("Overall session draft");
-  await expect(page.getByText(/Attachments and reference selections were not restored/)).toBeVisible();
+  await expect(page.getByText(/Reload keeps text only/)).toBeVisible();
   await expect(page.getByText("report.txt: Check the dimensions")).toBeVisible();
   expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain("private contents");
   await page.getByRole("button", { name: "Save version", exact: true }).click();
@@ -116,6 +116,19 @@ test("each tab keeps its own project, case and page, including when signed out",
   await other.reload();
   await expect(other.locator(".project-context-name")).toHaveText("Second");
   await expect(other.getByRole("button", { name: "Account" })).toContainText("Optional");
+  await page.addInitScript(() => {
+    Object.assign(FileSystemHandle.prototype, {
+      queryPermission: async () => sessionStorage.getItem("permission") ?? "granted",
+      requestPermission: async () => { sessionStorage.removeItem("permission"); return "granted"; },
+    });
+  });
+  await page.evaluate(() => sessionStorage.setItem("permission", "prompt"));
+  for (let i = 0; i < 2; i++) {
+    await page.reload();
+    await expect(resume(page)).toHaveAccessibleDescription(/Your browser may ask/);
+  }
+  await resume(page).click();
+  await expect(page.locator(".project-context-header")).toHaveAttribute("data-branch-id", fixture.safeCaseId);
   for (const name of ["History", "References", "Settings", "Changes"]) {
     const button = page.getByRole("navigation").getByRole("button", { name, exact: true });
     await button.click();
@@ -245,6 +258,9 @@ test("blocked tab storage does not break typing or saving", async ({ page }) => 
     get() { throw new DOMException("Access blocked", "SecurityError"); },
   }));
   await openFixture(page);
+  await page.reload();
+  await resume(page).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Changes", exact: true }).click();
   await page.getByRole("textbox", { name: /What changed/ }).fill("Keep working");
   await page.getByRole("button", { name: "Save version", exact: true }).click();
   await expect(page.getByText(/Saved V6 on this case/)).toBeVisible({ timeout: 30_000 });
@@ -266,4 +282,191 @@ test("copied tab storage does not open a project on a new visit, and Forget remo
   await page.reload();
   await expect(page.getByText(/no longer remembers that home/)).toBeVisible();
   await expect(resume(page)).toHaveCount(0);
+});
+
+async function shots(page: Page, name: string) {
+  const folder = process.env.CADTREE_REOPEN_SHOTS;
+  if (!folder) return;
+  await idle(page);
+  for (const width of [1366, 375]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.screenshot({ path: `${folder}/${name}-${width}.png`, fullPage: true });
+  }
+  await page.setViewportSize({ width: 1366, height: 844 });
+}
+
+test("reload shows installation failures on Welcome", async ({ page }) => {
+  await openFixture(page);
+  await page.route("**/engine/content-check.ts*", async route => {
+    const response = await route.fetch();
+    const source = await response.text();
+    await route.fulfill({ response, body: source.replace(/async function applyKnownDamage\([^)]*\)\s*\{/, '$& throw new Error("Test damage check failed");') });
+  });
+  await page.reload();
+  await expect(page.getByText(/Test damage check failed/)).toBeVisible();
+  await expect(resume(page)).toBeVisible();
+});
+
+test("a home removed and re-added while waiting for permission has a different key", async ({ page }) => {
+  await openFixture(page);
+  await page.addInitScript(() => Object.assign(FileSystemHandle.prototype, {
+    queryPermission: async () => "prompt", requestPermission: async () => "granted",
+  }));
+  await page.reload();
+  await expect(resume(page)).toBeEnabled();
+  await page.evaluate(async () => {
+    const url = "/src/engine/idb-store.ts";
+    const prefs = await import(/* @vite-ignore */ url);
+    const saved = await prefs.getRememberedHome();
+    await prefs.forgetHome((await prefs.listRememberedHomes())[0].key);
+    await prefs.rememberHome(saved);
+  });
+  await resume(page).click();
+  await expect(page.getByText(/no longer remembers that home/)).toBeVisible();
+});
+
+test("rapid reload retains the project and focuses the main region", async ({ page }) => {
+  await openFixture(page);
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("delay")) {
+      sessionStorage.removeItem("delay");
+      Object.assign(FileSystemHandle.prototype, { queryPermission: () => new Promise(() => {}) });
+    }
+  });
+  await page.evaluate(() => sessionStorage.setItem("delay", "yes"));
+  await page.reload();
+  await expect(page.getByText("Opening project...")).toBeVisible();
+  await page.reload();
+  await expect(page.locator(".project-context-name")).toHaveText("Actuator preview");
+  await idle(page);
+  await expect(page.locator("main")).toBeFocused();
+  await shots(page, "reopened");
+  await page.addInitScript(() => {
+    Object.assign(FileSystemHandle.prototype, {
+      queryPermission: async () => {
+        if (!document.getElementById("focused-control")) {
+          const button = document.createElement("button");
+          button.id = "focused-control";
+          document.body.append(button);
+          button.focus();
+        }
+        return "granted";
+      },
+    });
+  });
+  await page.reload();
+  await expect(page.locator(".project-context-name")).toHaveText("Actuator preview");
+  await idle(page);
+  await expect(page.locator("#focused-control")).toBeFocused();
+});
+
+test("missing case stays on Welcome and clears the failed place", async ({ page }) => {
+  const fixture = await openFixture(page);
+  await page.getByRole("treeitem", { name: /^Part-X redesign,/ }).click();
+  await idle(page);
+  await page.evaluate(async f => {
+    let root = await (await navigator.storage.getDirectory()).getDirectoryHandle(f.rootName);
+    for (const part of [...f.vaultPath, "branches"]) root = await root.getDirectoryHandle(part);
+    await root.removeEntry(f.safeCaseId + ".branch.json");
+  }, fixture);
+  await page.reload();
+  await expect(page.getByText(/case is no longer available/)).toBeVisible();
+  await expect(resume(page)).toBeVisible();
+  await shots(page, "missing-case");
+  expect(await page.evaluate(() => sessionStorage.getItem("cadtree.place"))).toBeNull();
+});
+
+test("reject malformed file notes and do not infer a rename without a stored path", async ({ page }) => {
+  await openFixture(page);
+  const summary = page.getByRole("textbox", { name: /What changed/ });
+  await summary.fill("Invalid draft");
+  await page.evaluate(() => {
+    const key = Object.keys(sessionStorage).find(k => k.startsWith("cadtree.draft."))!;
+    sessionStorage[key] = JSON.stringify({ ...JSON.parse(sessionStorage[key]), fileNotes: [] });
+  });
+  await page.reload();
+  await expect.soft(summary).toHaveValue("");
+  await page.evaluate(async () => {
+    const url = "/src/engine/idb-store.ts";
+    const prefs = await import(/* @vite-ignore */ url);
+    await prefs.rememberHome({ ...await prefs.getRememberedHome(), projectPath: undefined });
+  });
+  await page.goto("/");
+  const secondary = page.getByRole("button", { name: /Return to Synthetic/ });
+  await expect(secondary).toBeVisible();
+  await shots(page, "welcome");
+  expect.soft(await secondary.evaluate(el => el.firstElementChild?.tagName)).toBe("svg");
+  await resume(page).click();
+  await expect(page.locator(".project-context-name")).toBeVisible();
+  await idle(page);
+  await expect(page.getByText(/folder was renamed/)).toHaveCount(0);
+});
+
+const attach = async (page: Page, note: string) => {
+  await page.getByRole("button", { name: /Attach reference files/ }).click();
+  await page.locator('.revision-attachments input[type=file]:visible').setInputFiles({
+    name: "report.txt", mimeType: "text/plain", buffer: Buffer.from("report"),
+  });
+  if (note) await page.getByLabel("Reference note for report.txt").fill(note);
+};
+
+test("reattaching resolves a reminder and another reload shows it once", async ({ page }) => {
+  await openFixture(page);
+  await attach(page, "Check dims");
+  await page.reload();
+  const reminder = page.getByText("report.txt: Check dims");
+  await expect(reminder).toHaveCount(1);
+  await shots(page, "reminder");
+  await attach(page, "Check dims");
+  await expect.soft(reminder).toHaveCount(0);
+  await page.reload();
+  await expect(reminder).toHaveCount(1);
+});
+
+for (const note of ["Original note", ""]) test(`reference reminders reflect edits only (note length ${note.length})`, async ({ page }) => {
+  await openFixture(page);
+  await attach(page, note);
+  await page.getByRole("textbox", { name: /What changed/ }).fill("Save reference");
+  await page.getByRole("button", { name: "Save version", exact: true }).click();
+  await expect(page.getByText(/Saved V6 on this case/)).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: /Attach reference files/ }).click();
+  await expect.soft(page.getByText(/Your draft is kept below/)).toHaveCount(0);
+  expect.soft(await draftKeys(page)).toEqual([]);
+  await page.getByRole("button", { name: /Manage references/ }).click();
+  if (note) await page.getByLabel("Reference note for report.txt 1").fill("");
+  else await page.getByRole("button", { name: "Remove from this version" }).click();
+  await page.reload();
+  await expect(page.getByText(note ? /Changed reference selection/ : /Removed reference selection/)).toBeVisible();
+});
+
+test("folder discard clears only affected notes and Discard all clears the draft", async ({ page }) => {
+  const fixture = await openFixture(page);
+  await page.evaluate(async f => {
+    let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(f.rootName);
+    for (const part of f.workingPaths["branch-main"]) dir = await dir.getDirectoryHandle(part);
+    for (const name of ["Sub", "Sub2"]) {
+      const folder = await dir.getDirectoryHandle(name, { create: true });
+      const writer = await (await folder.getFileHandle("nested.txt", { create: true })).createWritable();
+      await writer.write("test");
+      await writer.close();
+    }
+  }, fixture);
+  await page.reload();
+  for (const name of ["Sub", "Sub2"]) {
+    await page.getByRole("button", { name: "Add note for " + name + "/nested.txt" }).click();
+    await page.getByLabel(name + "/nested.txt: Note").fill("Note for " + name);
+  }
+  await page.locator(".changes-page details:has(button[aria-label$='Sub/']) > summary").click();
+  await page.getByRole("button", { name: /^Discard .* Sub\/$/ }).click();
+  const confirm = page.getByRole("dialog").getByRole("button", { name: /^Discard/ });
+  await confirm.click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator(".change-path").getByText("Sub/nested.txt", { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/Draft notes refer to paths/)).toHaveCount(0);
+  const [key] = await draftKeys(page);
+  expect(await page.evaluate(k => Object.keys(JSON.parse(sessionStorage[k]).fileNotes), key)).toEqual(["Sub2/nested.txt"]);
+  await shots(page, "discard");
+  await page.getByRole("button", { name: /^Discard all/ }).click();
+  await confirm.click();
+  await expect.poll(() => draftKeys(page)).toEqual([]);
 });

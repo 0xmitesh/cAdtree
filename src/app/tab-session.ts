@@ -1,5 +1,7 @@
 import type { ProjectView } from "../utils/view-history";
 import type { CaptureDraft } from "../components/ChangesCaptureView";
+import { baselineReferenceInputs, type ReferenceReview } from "../engine/references";
+import type { VaultState } from "../engine/types";
 
 const PLACE = "cadtree.place";
 export type Place = {
@@ -39,16 +41,40 @@ export function reloadPlace(): Place | null {
 export const rememberPlace = (place: Place | null) => store(PLACE, place);
 
 const draftKey = (key: string) => "cadtree.draft." + key;
-export function storeDraft(key: string, draft?: CaptureDraft) {
+function lostSelections(state: VaultState, review?: ReferenceReview) {
+  if (!review) return [];
+  const baseline = baselineReferenceInputs(state, review.baselineRevisionId);
+  type Link = ReferenceReview["explicit"][number];
+  const filename = (link: Link) => state.references?.library.find(r => r.referenceId === link.referenceId)
+    ?.versions.find(v => v.versionId === link.versionId)?.originalFilename ?? "Saved reference";
+  const signature = (link: Link) =>
+    JSON.stringify([link.referenceId, link.versionId, link.component, link.locator, link.explanation]);
+  const remaining = new Set(baseline.map(signature));
+  const changed = review.explicit.filter(link => !remaining.delete(signature(link)));
+  const reminders = changed.map(link => ({
+    name: "Changed reference selection for " + filename(link), text: link.explanation,
+  }));
+  // A changed link replaces one baseline link. Other removals still need a reminder.
+  const replacements = changed.map(link => link.referenceId);
+  for (const link of baseline) {
+    if (!remaining.has(signature(link))) continue;
+    const index = replacements.indexOf(link.referenceId);
+    if (index >= 0) replacements.splice(index, 1);
+    else reminders.push({ name: "Removed reference selection for " + filename(link), text: "" });
+  }
+  return reminders;
+}
+
+export function storeDraft(key: string, state: VaultState, draft?: CaptureDraft) {
   if (!draft) return store(draftKey(key), null);
   const { summary, notes, fileNotes, notePath } = draft;
   // Keep typed explanations for manual reuse. Never infer an association or restore a File.
-  const reminders = [
+  const pending = [
     ...(draft.reminders ?? []),
     ...(draft.attachments ?? []).map(a => ({ name: a.source.name, text: a.explanation })),
-    ...(draft.referenceReview?.explicit ?? []).filter(link => link.explanation)
-      .map(link => ({ name: "Saved reference", text: link.explanation })),
+    ...lostSelections(state, draft.referenceReview),
   ];
+  const reminders = [...new Map(pending.map(r => [JSON.stringify([r.name, r.text]), r])).values()];
   const hasText = summary || Object.values(notes).some(Boolean) || Object.keys(fileNotes).length || reminders.length;
   store(draftKey(key), hasText ? { summary, notes, fileNotes, notePath, reminders } : null);
 }
@@ -59,6 +85,7 @@ export function readDraft(key: string): CaptureDraft | undefined {
     const validNotes = (n: CaptureDraft["notes"]) =>
       [n.problem, n.modification, n.observations].every(v => typeof v === "string");
     if (!draft || typeof draft.summary !== "string" || !validNotes(draft.notes) ||
+      !draft.fileNotes || Object.getPrototypeOf(draft.fileNotes) !== Object.prototype ||
       !Array.isArray(draft.reminders) || !draft.reminders.every((r: { name: string; text: string }) =>
         typeof r.name === "string" && typeof r.text === "string") ||
       !Object.keys(draft.fileNotes).every(path =>

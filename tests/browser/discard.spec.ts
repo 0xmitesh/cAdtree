@@ -33,7 +33,10 @@ test("actual App: Discard puts an edited file back and keeps the edit in Discard
   await page.getByRole("navigation").getByRole("button", { name: "Changes", exact: true }).click();
   await waitForScan(page);
   expect(await fixtureCall(page, fixture, "readDiscardedCopies")).toEqual({});
-  await page.getByRole("textbox", { name: /What changed/ }).fill("Discard this draft");
+  const summary = page.getByRole("textbox", { name: /What changed/ });
+  await summary.fill("Keep this summary");
+  await page.getByRole("button", { name: "Add note for Parts/Part-X.SLDPRT" }).click();
+  await page.getByLabel("Parts/Part-X.SLDPRT: Note").fill("Discard this note");
 
   await page.getByLabel("File actions — Parts/Part-X.SLDPRT").click();
   await page.getByRole("button", { name: "Discard — Parts/Part-X.SLDPRT" }).click();
@@ -46,7 +49,8 @@ test("actual App: Discard puts an edited file back and keeps the edit in Discard
   await expect(page.getByText(/Discarded 1 change\. A copy is in Discarded\/\d{4}-\d\d-\d\d \d\d\.\d\d\./)).toBeVisible();
   await expect(page.getByRole("button", { name: "Copy folder path", exact: true })).toBeVisible();
   await expect(page.getByText(/No changes since/)).toBeVisible({ timeout: 15_000 });
-  expect(await page.evaluate(() => Object.keys(sessionStorage).filter(k => k.startsWith("cadtree.draft.")))).toEqual([]);
+  await expect(summary).toHaveValue("Keep this summary");
+  await expect(page.getByText(/Draft notes refer to paths/)).toHaveCount(0);
 
   const copies = (await fixtureCall(page, fixture, "readDiscardedCopies")) as Record<string, Record<string, string>>;
   const names = Object.keys(copies);

@@ -139,9 +139,15 @@ export function ChangesCaptureView({
         showAttachments,
       };
       draftCache?.set(draftKey, draft);
-      if (persistDraft) storeDraft(draftKey, draft);
+      if (persistDraft) storeDraft(draftKey, vaultState, draft);
     }
-  }, [draftCache, draftKey, persistDraft, reminders, summary, notes, fileNotes, notePath, identityReview, referenceReview, attachments, showAttachments]);
+  }, [draftCache, draftKey, persistDraft, vaultState, reminders, summary, notes, fileNotes, notePath, identityReview, referenceReview, attachments, showAttachments]);
+  const updateAttachments = (next: DraftReferenceAttachment[]) => {
+    setAttachments(next);
+    // Retain any earlier note until the user has also recovered its text.
+    setReminders(previous => previous?.filter(r => !next.some(a =>
+      a.source.name === r.name && (!r.text || a.explanation === r.text))));
+  };
   const prefillKey = prefill?.key;
   useEffect(() => {
     if (!prefill) return;
@@ -211,7 +217,7 @@ export function ChangesCaptureView({
   ];
   const validPaths = new Set([...(scan?.added ?? []).map(f => f.path), ...(scan?.modified ?? []).map(m => m.current.path), ...(scan?.deleted ?? []).map(f => f.path)]);
   const hasDraft =
-    referenceChanged || showAttachments || reminders?.length ||
+    referenceChanged || reminders?.length ||
     Boolean(identityReview?.replacements.length) ||
     summary ||
     Object.values(notes).some((v) => v) ||
@@ -337,7 +343,7 @@ export function ChangesCaptureView({
     <div className="page changes-page">
       {reminders?.length ? (
         <Notice type="info">
-          Attachments and reference selections were not restored. Attach or select them again before saving.
+          Reload keeps text only. Check these files and reference selections and add them again if needed.
           {reminders.map(({ name, text }, index) => <p key={index}>{name}{text && `: ${text}`}</p>)}
           <button type="button" className="text-button" onClick={() => setReminders(undefined)}>Dismiss</button>
         </Notice>
@@ -658,7 +664,7 @@ export function ChangesCaptureView({
               <button className="text-button" type="button" disabled={formDisabled} aria-expanded={showAttachments} onClick={() => { setShowAttachments(value => !value); if (!referenceReview && effectiveReferences) setReferenceReview(effectiveReferences); }}>
                 {showAttachments ? '− Hide reference files' : '+ Attach reference files'}{attachments.length ? ` (${attachments.length})` : ''}
               </button>
-              {showAttachments && scan && effectiveReferences ? <RevisionAttachments state={vaultState} scan={scan} identityReview={identityReview} review={effectiveReferences} onReview={setReferenceReview} attachments={attachments} onAttachments={setAttachments} busy={busy} needsAttention={Boolean(referenceConflict)} /> : null}
+              {showAttachments && scan && effectiveReferences ? <RevisionAttachments state={vaultState} scan={scan} identityReview={identityReview} review={effectiveReferences} onReview={setReferenceReview} attachments={attachments} onAttachments={updateAttachments} busy={busy} needsAttention={Boolean(referenceConflict)} /> : null}
               {Object.keys(fileNotes).length ? (
                 <div className="draft-file-notes">
                   <h3>File notes</h3>

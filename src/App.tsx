@@ -222,8 +222,10 @@ export default function App({
     void getRememberedHome()
       .then(async (value) => {
         if (cancelled) return;
-        setRememberedHome(value);
-        if (!reload) return;
+        if (!reload) {
+          setRememberedHome(value);
+          return;
+        }
         const entries = await listRememberedHomes();
         if (cancelled || operationRef.current) return;
         const entry = entries.find(e => e.key === reload.homeKey && e.homeId === reload.homeId);
@@ -233,7 +235,6 @@ export default function App({
         }
         const saved = { ...reload, homeId: entry.homeId, name: entry.name, rootHandle: entry.rootHandle };
         setRememberedHome(saved);
-        setPendingResume(saved);
         await connectHome(false, saved, "reload");
       })
       .catch(() => {
@@ -439,7 +440,10 @@ export default function App({
         const permission = resume === "reload"
           ? await root.queryPermission("readwrite")
           : await root.requestPermission("readwrite");
-        if (resume === "reload" && permission === "prompt") return;
+        if (resume === "reload" && permission === "prompt") {
+          if (context.current()) setPendingResume(saved);
+          return;
+        }
         if (permission !== "granted")
           throw new FolderAccessError("Read/write folder access was denied. Allow local folder access in your browser site settings, then reconnect your cAdtree home.");
         if (create) {
@@ -509,7 +513,8 @@ export default function App({
         if (!context.current()) return;
         if (resume && saved?.workspaceId && saved.projectId) {
           const listed = await findRememberedHome(root.handle);
-          if (!listed || listed.homeId !== saved.homeId)
+          const returning = resume === "reload" || pendingResume === saved;
+          if (!listed || listed.homeId !== saved.homeId || (returning && listed.key !== reload?.homeKey))
             throw new Error("This browser no longer remembers that home. Choose its folder again.");
           const chosen = next.workspaces.find(e => e.workspaceId === saved.workspaceId && e.workspace);
           if (!chosen?.workspace)
@@ -522,17 +527,18 @@ export default function App({
           if (project.record.projectId !== saved.projectId || project.record.workspaceId !== saved.workspaceId)
             throw new Error(PROJECT_NEEDS_ATTENTION);
           if (!context.current()) return;
-          await switchHomeMemory(root);
-          if (path) cacheHomeAddress({ homeId: saved.homeId, root, path });
-          setHomeKey(listed.key);
-          setHome(next);
-          setWorkspace(current);
-          setManagedWorkspaceKey(chosen.key);
-          const automatic = resume === "reload";
-          const tab = automatic || pendingResume === saved ? reload?.tab : undefined;
-          await activateManaged(current, project, context, found.renamed ? renamedNotice(project) : "",
-            saved.activeBranchId, undefined, { home: next, tab, automatic });
-          setPendingResume(undefined);
+          const message = saved.projectPath && found.renamed ? renamedNotice(project) : "";
+          await activateManaged(current, project, context, message, saved.activeBranchId, undefined, {
+            home: next, tab: returning ? reload?.tab : undefined, returning,
+            install: async () => {
+              await switchHomeMemory(root);
+              if (path) cacheHomeAddress({ homeId: saved.homeId, root, path });
+              setHomeKey(listed.key);
+              setHome(next);
+              setWorkspace(current);
+              setManagedWorkspaceKey(chosen.key);
+            },
+          });
         } else if (path) await installHome(next, root, path, known, notice);
         else
           setPendingHome({
@@ -544,6 +550,7 @@ export default function App({
           });
       },
     );
+    if (resume === "continue") setPendingResume(undefined);
   };
   const completeHomeSetup = async (path: string) => {
     if (!pendingHome) return;
@@ -796,7 +803,7 @@ export default function App({
     message = "",
     requestedBranchId?: string,
     copyFolder?: StatusBanner["copyFolder"],
-    resume?: { home: HomeState; tab?: ProjectView; automatic: boolean },
+    resume?: { home: HomeState; tab?: ProjectView; returning: boolean; install: () => Promise<void> },
   ) => {
     if (!context.current()) return;
     if (requestedBranchId) {
@@ -811,7 +818,8 @@ export default function App({
       )
     )
       throw new Error(
-        "This case is no longer available. Return to the workspace and try again.",
+        resume ? "This case is no longer available. Open the home and choose another case."
+          : "This case is no longer available. Return to the workspace and try again.",
       );
     const preferred =
       requestedBranchId ??
@@ -835,16 +843,19 @@ export default function App({
       projectView &&
       managedProject?.record.projectId === project.record.projectId &&
       workspace?.identity.workspaceId === current.identity.workspaceId;
-    setManagedProject(project);
-    setProjectUnavailable(null);
-    setBannerScope("project");
-    await installProject(
-      project.vaultState,
+    const checked = await applyKnownDamage(project.vaultDir, project.vaultState);
+    if (!context.current()) return;
+    if (resume) await resume.install();
+    installProject(
+      checked,
       project.vaultDir,
       project.workingFolders,
       branchId,
       keepTab,
     );
+    setManagedProject(project);
+    setProjectUnavailable(null);
+    setBannerScope("project");
     if (resume) {
       branchContexts.current.set(`${current.identity.workspaceId}:${project.record.projectId}`, branchId);
       setHomeView(false);
@@ -852,7 +863,7 @@ export default function App({
       if (resume.tab) setActiveTab(resume.tab);
     }
     // A reload must not replace the last project another tab chose in IndexedDB.
-    const warning = resume?.automatic ? "" : await persistWorkspace(
+    const warning = resume?.returning ? "" : await persistWorkspace(
       current,
       { path: project.record.containerPath, id: project.record.projectId },
       branchId,
@@ -1157,19 +1168,17 @@ export default function App({
     },
   });
   // Install a project only after all explicit connections have passed identity checks.
-  const installProject = async (
+  const installProject = (
     state: VaultState,
     vault: FileSystemDirectoryAdapter,
     folders: WorkingFolderBindings,
     branchId: string,
     keepTab = false,
   ) => {
-    // Damage an earlier content check found is read again, so it doesn't open looking healthy.
-    const known = await applyKnownDamage(vault, state);
     setProjectSession((previous) => previous + 1);
     setCheckFailed(false);
     setVaultDir(vault);
-    setVaultState(known);
+    setVaultState(state);
     setWorkingFolders(folders);
     setActiveBranchId(branchId);
     setWorkingDir(folders[branchId] ?? null);
@@ -1324,13 +1333,24 @@ export default function App({
       : undefined;
   const projectView =
     !homeView && activeTab !== "connect" && Boolean(vaultState && vaultDir);
+  const mainRef = useRef<HTMLElement>(null);
+  const focusAfterReload = useRef(Boolean(reload));
   useEffect(() => {
+    if (reopening || !focusAfterReload.current) return;
+    focusAfterReload.current = false;
+    if (projectView && document.activeElement === document.body)
+      mainRef.current?.focus({ preventScroll: true });
+  }, [reopening, projectView]);
+  useEffect(() => {
+    // A second reload must still find this tab's place during discovery or a permission prompt.
+    if (reopening || (pendingResume && rememberedHome === pendingResume && !home && !introView)) return;
     rememberPlace(projectView && homeKey && home && workspace && managedProject && rememberedHome ? {
       homeKey, homeId: home.identity.homeId, workspaceId: workspace.identity.workspaceId,
       projectId: managedProject.record.projectId, projectName: managedProject.record.name,
       projectPath: managedProject.record.containerPath, activeBranchId, tab: activeTab as ProjectView,
     } : null);
-  }, [projectView, homeKey, home, workspace, managedProject, activeBranchId, activeTab, rememberedHome]);
+  }, [projectView, homeKey, home, workspace, managedProject, activeBranchId, activeTab, rememberedHome,
+    reopening, pendingResume, introView]);
   const view: AppView = homeView
     ? introView || !home ? { view: "intro" } : { view: "workspaces", homeId: home.identity.homeId }
     : workspace ? {
@@ -1576,7 +1596,7 @@ export default function App({
               </span>
             </div>
           ) : null}
-          <main id="main-content" aria-busy={busy}>
+          <main ref={mainRef} tabIndex={-1} id="main-content" aria-busy={busy}>
             <AppNotices
               progress={progress}
               isVerifyingAll={isVerifyingAll}
