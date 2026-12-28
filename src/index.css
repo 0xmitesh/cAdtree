@@ -2027,6 +2027,24 @@ input::placeholder {
   margin: auto;
   box-shadow: 0 25px 100px #122d303d;
 }
+.storage-copies {
+  max-height: 32vh;
+  overflow: auto;
+  font-size: 13px;
+  padding: 0;
+  list-style: none;
+}
+.storage-copies li {
+  padding: 10px 0;
+  border-top: 1px solid #e1e9df;
+}
+.storage-copies .small {
+  margin-top: 4px;
+  color: #526660;
+}
+.modal:has(.storage-copies) .modal-actions {
+  flex-wrap: wrap;
+}
 .modal::backdrop {
   background: #19333b70;
   backdrop-filter: blur(3px);

@@ -266,7 +266,7 @@ test("applied, unresolved and unavailable application evidence blocks archive th
     if (mode === "unresolved")
       f.vault.setHooks({
         onBeforeWrite: (path) => {
-          if (path.includes("/source/")) throw new Error("interrupted staging");
+          if (path.endsWith("/events/000001.json")) throw new Error("interrupted staging");
         },
       });
     try {

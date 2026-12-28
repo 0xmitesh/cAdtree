@@ -292,17 +292,14 @@ test("Put files back never removes or reads a swap file", async () => {
   };
   for (const [file, text] of Object.entries(swaps))
     await write(f.main, file, text);
-  // One a browser still holds, and cAdtree's staged copy of the new file gone:
-  // neither matters, because a swap file is never opened.
+  // A browser still holds a swap file. Recovery never opens it or needs a source copy.
   f.main.setHooks({
     onBeforeRead: (full) => {
       if (full.endsWith(".crswap")) throw new Error("EACCES: still locked");
     },
   });
   const op = await f.operation();
-  await (
-    await f.vault.getDirectory([...op.relativePath.split("/"), "source"])
-  ).removeEntry(["000000.bin"]);
+  assert.equal(await f.vault.hasDirectory([...op.relativePath.split("/"), "source"]), false);
   const result = await f.putBack();
   f.main.setHooks({ onBeforeRead: undefined });
   assert.deepEqual(result.manualPaths, []);
@@ -444,10 +441,10 @@ test("Put files back returns a file or folder that went missing", async () => {
 test("A change that stopped before writing anything needs nothing put back", async () => {
   const f = await fixture();
   const reviewed = await f.review();
-  // Stopped while the backup copies were still being made.
+  // Stopped before staging was recorded.
   f.vault.setHooks({
     onBeforeWrite: (full) => {
-      if (full.includes("/before/")) throw new Error("browser closed");
+      if (full.endsWith("/events/000001.json")) throw new Error("browser closed");
     },
   });
   await assert.rejects(

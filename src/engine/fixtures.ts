@@ -4,6 +4,30 @@ import { enumerateWorkingFolder } from './scanner';
 import { applyUnderLock, type ApplicationOptions } from './application-service';
 import type { ApplicationReview } from './application-records';
 import { withProjectWriterLock } from './locks';
+import { changedActions, sealApplication, applicationEventPath, applicationPlanPath, applicationStagedPath, type ApplicationOperation } from './application-records';
+import { getObjectPathSegments } from './object-store';
+
+/** Recreate a pre-object-reference operation in a disposable test vault. */
+export async function legacyApplication(vault: FileSystemDirectoryAdapter, op: ApplicationOperation) {
+  const { destinationBranchId: branch, operationId: id } = op;
+  const { checksum, beforeObjects, ...body } = op.record!;
+  const record = sealApplication({ ...body, schemaVersion: 1 as const });
+  await vault.writeFileText(applicationPlanPath(branch, id), JSON.stringify(record));
+  let previous = record.checksum;
+  for (const { checksum, ...event } of op.events) {
+    const sealed = sealApplication({ ...event, previous });
+    await vault.writeFileText(applicationEventPath(branch, id, event.sequence), JSON.stringify(sealed));
+    previous = sealed.checksum;
+  }
+  for (const [i, action] of changedActions(record).entries()) {
+    for (const side of ["source", "before"] as const) {
+      const file = side === "source" ? action.after : action.before;
+      if (file && (side === "source" || beforeObjects?.[i]))
+        await vault.writeFileBytes(applicationStagedPath(branch, id, side, i),
+          await vault.readFileBytes(getObjectPathSegments(file.sha256)));
+    }
+  }
+}
 
 /**
  * Generates deterministic binary byte sequences with arbitrary non-UTF8 binary headers

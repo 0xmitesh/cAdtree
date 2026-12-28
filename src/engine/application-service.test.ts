@@ -22,7 +22,8 @@ import {
   createEventFolder,
 } from "./application-service";
 import { createIdentityReview } from "./component-identity";
-import { applyReviewed } from "./fixtures";
+import { applyReviewed, legacyApplication } from "./fixtures";
+import { reviewCopies, removeCopies } from "./application-copies";
 import { getBranchBaseline } from "./branch-state";
 import { eventIdCandidate, isEventId } from "./ids";
 import { sealApplication, applicationStagedPath, applicationPlanPath, appendApplicationEvent } from "./application-records";
@@ -162,6 +163,194 @@ async function fixture(multiple = false) {
   };
 }
 
+test("old and new unfinished copies recover from their own verified locations", async () => {
+  for (const legacy of [true, false]) {
+    const f = await fixture();
+    f.vault.setHooks({ onBeforeWrite(path) {
+      if (path.endsWith("/events/000004.json")) throw new Error("stop after write");
+    } });
+    await assert.rejects(f.apply(), /stop after write/);
+    f.vault.setHooks({ onBeforeWrite: undefined });
+    const op = await f.op();
+    const id = op.record!.plan.projectId;
+    if (legacy) await legacyApplication(f.vault, op);
+    assert.equal((await reviewCopies(f.vault, id)).copies.length, 0);
+    const object = getObjectPathSegments(changedActions(op.record!)[0].before!.sha256);
+    const original = await f.vault.readFileBytes(object);
+    await f.vault.removeEntry(object);
+    const undo = () => recoverApplication(f.vault, id, "branch-main", op.operationId, f.options);
+    if (!legacy) {
+      await assert.rejects(undo());
+      assert.equal(await f.main.readFileText(part.split("/")), "source Part-X redesigned");
+      await f.vault.writeFileBytes(object, original);
+    }
+    await undo();
+    assert.equal(await f.main.readFileText(part.split("/")), "base " + part);
+    assert.equal((await f.op()).status, "recovered");
+  }
+});
+
+async function oldCopies() {
+  const f = await fixture();
+  const op = await f.apply();
+  const id = op.record!.plan.projectId;
+  await abandonApplication(f.vault, id, "branch-main", op.operationId);
+  await legacyApplication(f.vault, await f.op());
+  const review = await reviewCopies(f.vault, id);
+  assert.equal(review.copies.length, 2);
+  return { ...f, id, review };
+}
+
+test("cleanup refuses a whole operation if either copy, its saved object or its record changed", async () => {
+  for (const damage of ["copy", "object", "plan"]) {
+    const { vault, id, review, op } = await oldCopies();
+    const file = review.copies[1];
+    const path = damage === "copy" ? file.path.split("/") : damage === "object"
+      ? getObjectPathSegments(file.sha256) : applicationPlanPath("branch-main", (await op()).operationId);
+    await vault.writeFileText(path, "damage");
+    const result = await removeCopies(vault, id, review);
+    assert.equal(result.copies.length, 0);
+    assert.ok(result.kept.length);
+    assert.equal((await reviewCopies(vault, id)).copies.length, 0);
+    for (const copy of review.copies) assert.ok(await vault.hasFile(copy.path.split("/")));
+  }
+});
+
+test("missing source completion blocks only unfinished recovery, never a finished Copy", async () => {
+  for (const finished of [true, false]) {
+    const f = await fixture();
+    const op = await f.apply();
+    const id = op.record!.plan.projectId;
+    if (finished) await abandonApplication(f.vault, id, "branch-main", op.operationId);
+    await f.vault.removeEntry(["completed", f.sourceSave.revision.manifest.revisionId + ".done.json"]);
+    const block = applicationCaptureBlock(await openExistingVault(f.vault), "branch-main");
+    if (finished) {
+      assert.equal((await f.op()).status, "abandoned");
+      assert.equal(block, undefined);
+      assert.match((await reviewCopies(f.vault, id)).kept.join(" "), /missing/);
+      await f.save(f.main, "branch-main", "Keep the edit");
+    } else {
+      assert.equal((await f.op()).status, "unavailable");
+      assert.doesNotMatch(block!, /Put files back|unfinished/);
+    }
+  }
+});
+
+test("unreadable change records block saving without suggesting an unavailable action", async () => {
+  const f = await fixture();
+  const op = await f.apply();
+  await f.vault.writeFileText(applicationPlanPath("branch-main", op.operationId), "bad");
+  assert.match(applicationCaptureBlock(await openExistingVault(f.vault), "branch-main")!, /cannot be read/);
+});
+
+test("cleanup reports progress and cancellation keeps the remaining copies", async () => {
+  const { vault, id, review } = await oldCopies();
+  const stop = new AbortController();
+  const result = await removeCopies(vault, id, review, stop.signal, (message) => {
+    if (message.includes("Removing")) stop.abort();
+  });
+  assert.equal(result.copies.length, 0);
+  assert.equal(result.kept.length, 2);
+});
+
+test("cleanup checks shared objects once in a review and never rescans unrelated operations", async () => {
+  const { vault, id, op } = await oldCopies();
+  const first = await op();
+  const operationId = first.operationId + "-2";
+  await legacyApplication(vault, { ...first, operationId, record: { ...first.record!, operationId, beforeObjects: [true] },
+    events: first.events.map(e => ({ ...e, operationId })) });
+  let objects = 0, plans = 0;
+  vault.setHooks({ onBeforeRead(path) {
+    if (path.includes("/objects/")) objects++;
+    if (path.endsWith("/plan.json")) plans++;
+  } });
+  const review = await reviewCopies(vault, id);
+  assert.equal(review.copies.length, 4);
+  assert.equal(objects, 2);
+  plans = 0;
+  assert.equal((await removeCopies(vault, id, review)).copies.length, 4);
+  assert.equal(plans, 6);
+});
+
+test("cleanup stops across operations when project identity changes even briefly", async () => {
+  const { vault, id, op } = await oldCopies();
+  const first = await op();
+  const operationId = first.operationId + "-2";
+  await legacyApplication(vault, { ...first, operationId, record: { ...first.record!, operationId, beforeObjects: [true] },
+    events: first.events.map(e => ({ ...e, operationId })) });
+  const review = await reviewCopies(vault, id);
+  const remove = vault.removeEntry.bind(vault);
+  vault.removeEntry = async path => {
+    await remove(path);
+    vault.setHooks({ onBeforeRead(p) {
+      if (p.endsWith("/project.json")) {
+        vault.setHooks({ onBeforeRead: undefined });
+        throw new Error("project changed");
+      }
+    } });
+  };
+  assert.equal((await removeCopies(vault, id, review)).copies.length, 1);
+});
+
+test("cleanup stops if another version appears between removals", async () => {
+  const { vault, id, review } = await oldCopies();
+  const remove = vault.removeEntry.bind(vault);
+  vault.removeEntry = async path => {
+    await remove(path);
+    await vault.writeFileText(["completed", "new.done.json"], "{}");
+  };
+  assert.equal((await removeCopies(vault, id, review)).copies.length, 1);
+});
+
+test("cleanup rehashes each pair even when the previous removal succeeded", async () => {
+  for (const target of ["copy", "object"]) {
+    const { vault, id, review } = await oldCopies();
+    const last = review.copies[1];
+    const remove = vault.removeEntry.bind(vault);
+    vault.removeEntry = async path => {
+      await remove(path);
+      await vault.writeFileText(target === "copy" ? last.path.split("/") : getObjectPathSegments(last.sha256), "changed");
+    };
+    const result = await removeCopies(vault, id, review);
+    assert.deepEqual(result.copies, review.copies.slice(0, 1));
+    assert.ok(await vault.hasFile(last.path.split("/")));
+  }
+});
+
+test("cleanup leaves unexpected and quarantined bytes alone even when they match saved files", async () => {
+  const { vault, id, review, op } = await oldCopies();
+  const folder = (await op()).relativePath.split("/");
+  const bytes = await vault.readFileBytes(review.copies[0].path.split("/"));
+  const protectedFiles = [[...folder, "unexpected", "20261227-010203", "000000.bin"], ["quarantine", "copy.bin"]];
+  for (const path of protectedFiles) await vault.writeFileBytes(path, bytes);
+  const result = await removeCopies(vault, id, { copies: review.copies.slice(0, 1), kept: [] });
+  assert.equal(result.copies.length, 1);
+  assert.match(result.kept.join(" "), /unexpected/);
+  assert.ok(await vault.hasFile(review.copies[1].path.split("/")));
+  for (const path of protectedFiles) assert.deepEqual(await vault.readFileBytes(path), bytes);
+});
+
+test("interrupted cleanup resumes without changing the terminal record", async () => {
+  const { vault, id, review, op } = await oldCopies();
+  const before = await op();
+  const remove = vault.removeEntry.bind(vault);
+  let n = 0;
+  vault.removeEntry = async path => {
+    if (++n === 2) throw new Error("interrupted");
+    await remove(path);
+  };
+  const result = await removeCopies(vault, id, review);
+  assert.equal(result.copies.length, 1);
+  assert.ok(result.kept.length);
+  const remaining = await reviewCopies(vault, id);
+  assert.equal(remaining.copies.length, 1);
+  assert.equal((await removeCopies(vault, id, remaining)).copies.length, 1);
+  assert.deepEqual(await op(), before);
+  assert.deepEqual(await reviewCopies(vault, id), { copies: [], kept: [] });
+  await vault.removeEntry(getObjectPathSegments(review.copies[0].sha256));
+  assert.ok((await reviewCopies(vault, id)).kept.length);
+});
+
 test("5-to-20 apply retains unrelated destination paths, empty directories and source working bytes; reload/edit/capture records exact provenance once", async () => {
   const f = await fixture();
   const sourceBefore = await inventory(f.source);
@@ -298,7 +487,7 @@ test("bad source objects and staging failures leave no working writes and a reco
     if (mode === "staging")
       f.vault.setHooks({
         onBeforeWrite: (path) => {
-          if (path.includes("/source/")) throw new Error("staging failure");
+          if (path.endsWith("/events/000001.json")) throw new Error("staging failure");
         },
       });
     if (mode === "permission") f.main.setHooks({ writePermission: "denied" });
@@ -1188,7 +1377,7 @@ test("revert is rejected for a version that is not an ancestor (case version)", 
   assert.equal((await f.prepareRows(caseId, "merge")).status, "available");
 });
 
-test("revert all: working folder equals R1, before/ evidence holds Main's previous bytes, nothing else changes", async () => {
+test("revert all: working folder equals R1, previous bytes are referenced without a second copy", async () => {
   const f = await revertFixture();
   const state = await openExistingVault(f.vault);
   const r1 = state.revisions.find((r) => r.manifest.revisionId === f.ids.r1)!;
@@ -1205,7 +1394,14 @@ test("revert all: working folder equals R1, before/ evidence holds Main's previo
   assert.equal(await f.main.readFileText(["A.txt"]), "a1");
   assert.equal(await f.main.readFileText(["D.txt"]), "d1");
   assert.equal(await f.main.hasFile(["N.txt"]), false);
-  const before = await vaultBeforeTexts(f.vault, op);
+  const before: string[] = [];
+  assert.equal(op.record!.schemaVersion, 2);
+  for (const [i, action] of changedActions(op.record!).entries()) {
+    assert.equal(op.record!.beforeObjects![i], !!action.before);
+    if (action.before) before.push(await f.vault.readFileText(getObjectPathSegments(action.before.sha256)));
+    for (const side of ["source", "before"] as const)
+      assert.equal(await f.vault.hasFile(applicationStagedPath("branch-main", op.operationId, side, i)), false);
+  }
   assert.deepEqual(before.sort(), ["a3", "added later"].sort());
   const stored = JSON.parse(
     await f.vault.readFileText(applicationPlanPath("branch-main", op.operationId)),
@@ -1213,17 +1409,6 @@ test("revert all: working folder equals R1, before/ evidence holds Main's previo
   assert.equal(stored.plan.mode, "revert");
   assert.equal(stored.review.mode, "revert");
 });
-async function vaultBeforeTexts(
-  vault: FileSystemDirectoryAdapter,
-  op: { operationId: string; record?: { plan: { actions: unknown[] } } },
-) {
-  const out: string[] = [];
-  for (let i = 0; i < op.record!.plan.actions.length; i++) {
-    const path = applicationStagedPath("branch-main", op.operationId, "before", i);
-    if (await vault.hasFile(path)) out.push(await vault.readFileText(path));
-  }
-  return out;
-}
 
 test("revert with only the deleted file selected brings back just that file", async () => {
   const f = await revertFixture();

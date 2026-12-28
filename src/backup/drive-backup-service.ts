@@ -82,7 +82,7 @@ import {
   openWorkspace,
   resolveManagedProject,
 } from "../engine/workspace-service";
-import { applicationCaptureBlock, isFinishedOperation } from "../engine/application-records";
+import { applicationCaptureBlock, completedFiles, isFinishedOperation } from "../engine/application-records";
 import { DRIVE_BACKUP_LOCK_HOLDER, withProjectWriterLock } from "../engine/locks";
 import {
   DRIVE_FOLDER_MIME,
@@ -937,10 +937,11 @@ async function collectSingleProjectUploadFiles(
     vaultExcludes,
   );
 
-  // A finished Bring back or Copy files still holds its own working copies under
+  // Older finished operations and unsaved edits may still have copies under
   // applications/. One whose bytes are a saved object is left out: the object is uploaded above
   // and nothing reads the copy once the operation is finished. Never-saved bytes may exist only
   // there, so those are uploaded. Nothing is removed from this computer or from Drive.
+  const savedFiles = completedFiles(project.vaultState);
   const finished = new Set(
     (project.vaultState.applicationOperations ?? [])
       .filter(isFinishedOperation)
@@ -950,12 +951,13 @@ async function collectSingleProjectUploadFiles(
     const [top, branchId, operationId, side] = file.segments;
     if (
       file.segments.length === 5 &&
+      /^\d{6}\.bin$/.test(file.segments[4]) &&
       top === "applications" &&
       (side === "before" || side === "source") &&
       finished.has(`${branchId}/${operationId}`)
     ) {
       const digest = await hashLocalFile(vaultDir, file.segments, signal);
-      if (referencedObjects.get(digest.sha256) === digest.size) continue;
+      if (savedFiles.get(digest.sha256) === digest.size) continue;
       file.verifiedSha256 = digest.sha256;
       file.verifiedSize = digest.size;
     }
