@@ -6,7 +6,7 @@ import {
   scanForReplace,
   type ApplicationOptions,
 } from "../engine/application-service";
-import { buildReplacePlan, replacePlanHash } from "../engine/apply-preview";
+import { buildReplacePlan, replacePlanHash, type KeptSpelling } from "../engine/apply-preview";
 import { getBranchBaseline, type WorkingFolderBindings } from "../engine/branch-state";
 import { caseLabel } from "../engine/case-lifecycle";
 import { discardedFolderBase, discardedFolderPath } from "../engine/discarded-paths";
@@ -37,6 +37,8 @@ export type GetVersionCheck = {
   hasUnsavedEdits: boolean;
   /** Where the replaced file will be kept, e.g. "Discarded/2026-11-20 09.30" (the minute may move on). */
   keptFolder: string;
+  /** Set when only A-Z capital letters differ from the file on disk (disk name stays). */
+  keptSpelling?: KeptSpelling;
 };
 
 const caseName = (state: { branches: { branchId: string; name: string }[] }, branchId: string) =>
@@ -108,6 +110,8 @@ export function useGetVersionActions({
         const revisionLabel = revision
           ? formatRevisionNumber(revision.manifest.displayNumber)
           : "that version";
+        const keptSpelling = plan.keptSpellings?.[0];
+        const diskPath = keptSpelling?.onDisk ?? path;
         return {
           projectId: state.project.projectId,
           branchId: activeBranchId,
@@ -126,9 +130,10 @@ export function useGetVersionActions({
           planHash: replacePlanHash(plan),
           blockers: plan.blockers,
           hasUnsavedEdits:
-            scan.added.some((f) => f.path === path) ||
-            scan.modified.some((m) => m.current.path === path),
+            scan.added.some((f) => f.path === diskPath) ||
+            scan.modified.some((m) => m.current.path === diskPath),
           keptFolder: discardedFolderPath(discardedFolderBase(new Date())).join("/"),
+          ...(keptSpelling ? { keptSpelling } : {}),
         };
       },
       { rethrow: true, banner: false },
@@ -169,7 +174,9 @@ export function useGetVersionActions({
           if (context.current())
             setStatusBanner({
               type: "success",
-              message: `${request.revisionLabel} of ${request.path} is in your working folder. Save to keep it, or Discard to undo.${
+              message: `${request.revisionLabel} of ${request.path} is in your working folder${
+                request.keptSpelling ? ` as ${request.keptSpelling.onDisk}` : ""
+              }. Save to keep it, or Discard to undo.${
                 result.keptAs ? ` The file it replaced is kept in ${result.keptAs}.` : ""
               }`,
             });

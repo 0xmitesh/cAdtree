@@ -110,6 +110,12 @@ export function DiscardDialog({
   const nothing = Boolean(plan && !count);
   // Nothing planned because something could not be read is not the same as nothing to discard.
   const unread = Boolean(plan?.unread);
+  const keptSpellings = plan?.keptSpellings ?? [];
+  const onlySpellingDiff =
+    nothing &&
+    keptSpellings.length > 0 &&
+    !unread &&
+    Boolean(plan?.blockers.every((b) => b.startsWith("Only A-Z capital letters differ")));
   const ready = Boolean(plan?.ready) && !running && !loading && !controller.blockedReason;
   const title =
     selection === "all"
@@ -146,19 +152,43 @@ export function DiscardDialog({
             <p role="status" aria-label="What will change">
               <strong>
                 {!nothing
-                  ? `${plural(count, "change", "changes")} will be discarded`
+                  ? ready
+                    ? `${plural(count, "change", "changes")} will be discarded`
+                    : "Nothing will be discarded yet"
                   : unread
                     ? "Some files could not be read, so nothing can be discarded."
-                    : "There are no unsaved changes to discard."}
+                    : onlySpellingDiff
+                      ? "Only capital letters differ; nothing to discard."
+                      : "There are no unsaved changes to discard."}
               </strong>
             </p>
-            {nothing ? null : (
+            {keptSpellings.length ? (
+              <Notice type="info">
+                <strong>Only capital letters differ</strong>
+                <ul>
+                  {keptSpellings.map((item) => (
+                    <li key={item.onDisk}>
+                      <span className="file-path">{item.onDisk}</span> was saved as{" "}
+                      <span className="file-path">{item.wanted}</span>. Only A-Z capital letters
+                      differ and the name stays{" "}
+                      <span className="file-path">{item.onDisk}</span>.{" "}
+                      {item.sameBytes
+                        ? `The contents match, so nothing is discarded for this file. To clear it, rename "${item.onDisk}" back to "${item.wanted}" in your file manager, or save a version to keep "${item.onDisk}".`
+                        : ready
+                          ? "The saved contents will be put back into this file."
+                          : "Nothing will be changed yet."}
+                    </li>
+                  ))}
+                </ul>
+              </Notice>
+            ) : null}
+            {nothing || !ready ? null : (
               <p className="muted small">
                 These files go back to how they were in the last saved version. Other
                 unsaved files are not touched. Close these files in the app you use first.
               </p>
             )}
-            {replaceKeepsCopy(plan) ? (
+            {ready && !nothing && replaceKeepsCopy(plan) ? (
               <p data-testid="discard-copy-line">
                 A copy of your edits will be kept in a folder like Discarded/
                 {discardedFolderBase(new Date())} in the project folder.
@@ -180,7 +210,7 @@ export function DiscardDialog({
                 </section>
               ) : null,
             )}
-            {(!nothing || unread) && plan.blockers.length ? (
+            {(!nothing || unread) && !onlySpellingDiff && plan.blockers.length ? (
               <Notice type="error">
                 <ul>
                   {plan.blockers.map((b) => (

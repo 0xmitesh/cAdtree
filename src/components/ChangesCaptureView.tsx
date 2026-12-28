@@ -22,6 +22,7 @@ import { DiscardDialog, type DiscardController } from "./DiscardDialog";
 import type { DiscardSelection } from "../app/useDiscardActions";
 import { caseLabel, caseLifecycle, caseWriteBlock } from "../engine/case-lifecycle";
 import { unwritablePaths } from "../engine/path-limits";
+import { findAsciiFilePairs } from "../engine/apply-preview";
 
 export interface ChangesCaptureViewProps {
   onEnableComponentTracking?: () => Promise<void>;
@@ -198,6 +199,25 @@ export function ChangesCaptureView({
     catch (error) { return error instanceof Error ? error.message : String(error); }
   }, [vaultState, scan, identityReview, identityConflict, effectiveReferences]);
   const renames = identityReview?.changesSignature === scan?.changesSignature ? identityReview?.renames ?? [] : [];
+  const sameContentSpellings = useMemo(() => {
+    if (!scan || !scan.added.length || !scan.deleted.length) return [];
+    const addedByPath = new Map(scan.added.map((f) => [f.path, f]));
+    const deletedByPath = new Map(scan.deleted.map((f) => [f.path, f]));
+    return findAsciiFilePairs({
+      onDiskFiles: addedByPath.keys(),
+      wantedFiles: deletedByPath.keys(),
+      otherFiles: [
+        ...scan.modified.map((m) => m.current.path),
+        ...scan.unchanged.map((f) => f.path),
+      ],
+      directories: scan.directories,
+      unreadable: scan.errors.map((e) => e.path),
+    }).filter(({ onDisk, wanted }) => {
+      const a = addedByPath.get(onDisk);
+      const d = deletedByPath.get(wanted);
+      return Boolean(a && d && a.sha256 === d.sha256 && a.size === d.size);
+    });
+  }, [scan]);
   const changes = [
     ...(scan?.added ?? []).filter(file => !renames.some(r => r.to === file.path)).map((file) => ({ file, status: "Added", from: '' })),
     ...(scan?.modified ?? []).map((m) => ({
@@ -456,6 +476,23 @@ export function ChangesCaptureView({
         <OperationProgress progress={progress} onCancel={onCancelOperation} />
       ) : null}
       {error ? <Notice type="error">{error}</Notice> : null}
+      {sameContentSpellings.length ? (
+        <Notice type="info">
+          <div data-testid="spelling-only-notice">
+            <strong>Only capital letters differ</strong>
+            {sameContentSpellings.map(({ onDisk, wanted }) => (
+              <p key={onDisk}>
+                <span className="file-path">{onDisk}</span> was saved as{" "}
+                <span className="file-path">{wanted}</span>. Only A-Z capital letters differ, and
+                the contents match. To clear this, rename{" "}
+                <span className="file-path">{onDisk}</span> back to{" "}
+                <span className="file-path">{wanted}</span> in your file manager, or save a version
+                to keep <span className="file-path">{onDisk}</span>.
+              </p>
+            ))}
+          </div>
+        </Notice>
+      ) : null}
       <ComponentIdentityControls state={vaultState} scan={scan} value={identityReview} onChange={setIdentityReview} busy={busy} />
       {!vaultState.components || vaultState.components.status === 'legacy' ? <p className="muted small" data-testid="renames-untracked">Renames aren't tracked for this project.</p> : null}
       {identityConflict ? <Notice type="error">{identityConflict}{vaultState.components?.status === 'unavailable' && vaultState.components.enrollmentIncomplete && onEnableComponentTracking ? <> <button className="button secondary" type="button" disabled={busy} onClick={() => { setError(''); onEnableComponentTracking().catch(e => setError(e instanceof Error ? e.message : String(e))); }}>Retry turning on rename tracking</button></> : null}</Notice> : null}
