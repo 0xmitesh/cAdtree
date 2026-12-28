@@ -111,6 +111,11 @@ async function scanCopies(vault: FileSystemDirectoryAdapter, state: VaultState,
   const report: CopyReport = { copies: [], kept: [] };
   const operations = state.applicationOperations ?? [];
   throwIfCancelled(signal);
+  const damaged = state.corruptedRecords.filter(r => r.recordPath.startsWith("completed/"));
+  if (damaged.length) {
+    report.kept = damaged.map(r => "A saved version has a damaged or unreadable completion record: " + r.recordPath);
+    return report;
+  }
   for (const [i, op] of operations.entries()) {
     progress?.(`Checking change ${i + 1} of ${operations.length}`);
     throwIfCancelled(signal);
@@ -118,12 +123,17 @@ async function scanCopies(vault: FileSystemDirectoryAdapter, state: VaultState,
       report.kept.push(op.relativePath + (op.error ? " - damaged records." : " - unfinished change."));
       continue;
     }
-    if (!isEventId(op.operationId) || !state.branches.some(b => b.branchId === op.destinationBranchId) ||
+    const branch = state.branches.find(b => b.branchId === op.destinationBranchId);
+    if (!isEventId(op.operationId) || !branch ||
         state.damagedBranchHeads[op.destinationBranchId] || state.competingHeads[op.destinationBranchId]?.length) {
       report.kept.push(op.relativePath + " - the change or its case could not be verified.");
       continue;
     }
     try {
+      if (!branch.isMain && !await vault.hasFile(["branches", branch.branchId + ".branch.json"])) {
+        report.kept.push(op.relativePath + " - cleanup cannot verify this older case format.");
+        continue;
+      }
       const checked = await inspect(vault, op, saved, checkedObjects, signal);
       report.copies.push(...checked.copies);
       report.kept.push(...checked.kept);
@@ -174,10 +184,14 @@ export function removeCopies(vault: FileSystemDirectoryAdapter, projectId: strin
     if (await vault.queryPermission("readwrite") !== "granted")
       throw new Error("Reconnect the project to allow changes.");
     const state = await readProject(vault, projectId);
-    const fresh = await scanCopies(vault, state, signal, progress).catch(error => {
+    let fresh: CopyReport;
+    try {
+      fresh = await scanCopies(vault, state, signal, progress);
+      throwIfCancelled(signal);
+    } catch (error) {
       if (!signal?.aborted) throw error;
-      return { copies: [] as Copy[], kept: ["Cancelled before any copies were removed."] };
-    });
+      return { copies: [], kept: ["Cancelled before any copies were removed."] };
+    }
     const operations = new Map(state.applicationOperations?.map(op => [op.relativePath, op]));
     const branches = new Map(state.branches.map(branch => [branch.branchId, branch]));
     const revisions = new Map(state.revisions.map(r => [r.manifest.revisionId, r]));
