@@ -72,24 +72,42 @@ function lostSelections(state: VaultState, review?: ReferenceReview) {
   return reminders;
 }
 
+// Notes are typed after picking files. Recompute matches so a file can move
+// from a blank reminder to an exact match without clearing both.
+export function outstandingReminders(reminders: CaptureDraft["reminders"], attachments: CaptureDraft["attachments"] = []) {
+  const available = [...attachments];
+  const remaining = (reminders ?? []).map(item => ({ ...item, count: item.count ?? 1 }));
+  for (const noted of [true, false]) {
+    for (const item of remaining) {
+      if (Boolean(item.text) !== noted) continue;
+      while (item.count) {
+        const index = available.findIndex(a => a.source.name === item.name && (!noted || a.explanation === item.text));
+        if (index < 0) break;
+        available.splice(index, 1);
+        item.count--;
+      }
+    }
+  }
+  return remaining.filter(item => item.count);
+}
+
 export function storeDraft(key: string, state: VaultState, draft?: CaptureDraft) {
   if (!draft) return store(draftKey(key), null);
   const { summary, notes, fileNotes, notePath } = draft;
   // Keep typed explanations for manual reuse. Never infer an association or restore a File.
-  const pending = [
-    ...(draft.attachments ?? []).map(a => ({ name: a.source.name, text: a.explanation })),
-    ...lostSelections(state, draft.referenceReview),
-  ];
   const counts = new Map<string, { name: string; text: string; count: number }>();
-  for (const item of pending) {
+  const add = (item: { name: string; text: string }) => {
     const id = JSON.stringify([item.name, item.text]);
     counts.set(id, { ...item, count: (counts.get(id)?.count ?? 0) + 1 });
-  }
+  };
+  for (const item of lostSelections(state, draft.referenceReview)) add(item);
   // Reloading the same losses must not add another copy of each reminder.
-  for (const item of draft.reminders ?? []) {
+  for (const item of outstandingReminders(draft.reminders, draft.attachments)) {
     const id = JSON.stringify([item.name, item.text]);
-    counts.set(id, { ...item, count: Math.max(counts.get(id)?.count ?? 0, item.count ?? 1) });
+    counts.set(id, { ...item, count: Math.max(counts.get(id)?.count ?? 0, item.count) });
   }
+  // Matched files now carry their current notes, including previously blank ones.
+  for (const a of draft.attachments ?? []) add({ name: a.source.name, text: a.explanation });
   const reminders = [...counts.values()];
   const hasText = summary || Object.values(notes).some(Boolean) || Object.keys(fileNotes).length || reminders.length;
   store(draftKey(key), hasText ? { summary, notes, fileNotes, notePath, reminders } : null);

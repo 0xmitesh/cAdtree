@@ -528,6 +528,15 @@ test("a noted attachment resolves only its exact reminder", async ({ page }) => 
   await shots(page, "mixed");
   await expect(page.getByText("report.txt: Alpha")).toHaveCount(0);
   await expect(page.locator(".notice p", { hasText: /^report.txt$/ })).toBeVisible();
+  await page.locator('.revision-attachments input[type=file]:visible').setInputFiles({
+    name: "report.txt", mimeType: "text/plain", buffer: Buffer.from("other"),
+  });
+  await page.getByLabel("Reference note for report.txt").last().fill("Beta");
+  await expect(page.locator(".notice p", { hasText: /^report.txt$/ })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText("report.txt: Beta")).toBeVisible();
+  await expect(page.getByText("report.txt: Alpha")).toBeVisible();
+  await expect(page.locator(".notice p", { hasText: /^report.txt$/ })).toHaveCount(0);
 });
 
 test("missing and damaged baselines cannot prove reference edits", async ({ page }) => {

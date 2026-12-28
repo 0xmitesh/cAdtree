@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { readDraft, storeDraft } from "../app/tab-session";
+import { outstandingReminders, readDraft, storeDraft } from "../app/tab-session";
 import { File, RefreshCw, Save, StickyNote } from "lucide-react";
 import type {
   FileSpecificNote,
@@ -113,24 +113,7 @@ export function ChangesCaptureView({
   const [identityReview, setIdentityReview] = useState<IdentityReview | undefined>(savedDraft?.identityReview);
   const [referenceReview, setReferenceReview] = useState<ReferenceReview | undefined>(savedDraft?.referenceReview);
   const [attachments, setAttachments] = useState<DraftReferenceAttachment[]>(savedDraft?.attachments ?? []);
-  // Notes are typed after picking files. Recompute matches so a file can move
-  // from a blank reminder to an exact match without clearing both.
-  const outstanding = useMemo(() => {
-    const available = [...attachments];
-    const remaining = (reminders ?? []).map(item => ({ ...item, count: item.count ?? 1 }));
-    for (const noted of [true, false]) {
-      for (const item of remaining) {
-        if (Boolean(item.text) !== noted) continue;
-        while (item.count) {
-          const index = available.findIndex(a => a.source.name === item.name && (!noted || a.explanation === item.text));
-          if (index < 0) break;
-          available.splice(index, 1);
-          item.count--;
-        }
-      }
-    }
-    return remaining.filter(item => item.count);
-  }, [reminders, attachments]);
+  const outstanding = useMemo(() => outstandingReminders(reminders, attachments), [reminders, attachments]);
   const [showAttachments, setShowAttachments] = useState(savedDraft?.showAttachments ?? Boolean(savedDraft?.referenceReview?.explicit.length));
   const effectiveReferences = scan ? referenceReview ?? createReferenceReview(vaultState, scan) : undefined;
   const referenceChanged = Boolean(attachments.length || (scan && referenceSelectionChanged(vaultState, scan, effectiveReferences)));
