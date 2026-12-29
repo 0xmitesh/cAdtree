@@ -36,6 +36,7 @@ export function DiscardDialog({
   selection,
   folder = false,
   caseName,
+  tracked = false,
   controller,
   onClose,
 }: {
@@ -44,6 +45,8 @@ export function DiscardDialog({
   /** The single selected path is a folder: everything inside it is discarded too. */
   folder?: boolean;
   caseName: string;
+  /** True when file tracking is enabled, so save advice tells users to confirm renames first. */
+  tracked?: boolean;
   controller: DiscardController;
   onClose: () => void;
 }) {
@@ -159,24 +162,32 @@ export function DiscardDialog({
                     ? "Some files could not be read, so nothing can be discarded."
                     : onlySpellingDiff
                       ? "Only capital letters differ; nothing to discard."
-                      : "There are no unsaved changes to discard."}
+                      : plan.blockers.length
+                        ? "Nothing can be discarded yet."
+                        : "There are no unsaved changes to discard."}
               </strong>
             </p>
             {keptSpellings.length ? (
               <Notice type="info">
-                <strong>Only capital letters differ</strong>
+                <strong>
+                  {keptSpellings.every((item) => item.sameBytes)
+                    ? "Only capital letters differ"
+                    : "Names differ only in capital letters"}
+                </strong>
                 <ul>
                   {keptSpellings.map((item) => (
                     <li key={item.onDisk}>
                       <span className="file-path">{item.onDisk}</span> was saved as{" "}
-                      <span className="file-path">{item.wanted}</span>. Only A-Z capital letters
-                      differ and the name stays{" "}
-                      <span className="file-path">{item.onDisk}</span>.{" "}
+                      <span className="file-path">{item.wanted}</span>.{" "}
                       {item.sameBytes
-                        ? `The contents match, so nothing is discarded for this file. To clear it, rename "${item.onDisk}" back to "${item.wanted}" in your file manager, or save a version to keep "${item.onDisk}".`
-                        : ready
-                          ? "The saved contents will be put back into this file."
-                          : "Nothing will be changed yet."}
+                        ? `Only A-Z capital letters differ, the contents match, and the name stays "${item.onDisk}". Nothing is discarded for this file. To clear it, rename "${item.onDisk}" back to "${item.wanted}" in your file manager${
+                            tracked
+                              ? `, or confirm the rename in Changes first if it is the same document and then save a version.`
+                              : `, or save a version to keep "${item.onDisk}".`
+                          }`
+                        : `The names differ only in A-Z capital letters and the name stays "${item.onDisk}". ${
+                            ready ? "The saved contents will be put back into this file." : "Nothing will be changed yet."
+                          }`}
                     </li>
                   ))}
                 </ul>
@@ -210,7 +221,7 @@ export function DiscardDialog({
                 </section>
               ) : null,
             )}
-            {(!nothing || unread) && !onlySpellingDiff && plan.blockers.length ? (
+            {!onlySpellingDiff && plan.blockers.length ? (
               <Notice type="error">
                 <ul>
                   {plan.blockers.map((b) => (

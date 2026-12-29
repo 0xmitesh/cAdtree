@@ -380,6 +380,7 @@ function ApplyBody({
         branchId={context.destinationBranchId}
         selection="all"
         caseName={destinationName}
+        tracked={state.components?.status === "available"}
         controller={application.discard}
         onClose={() => setDiscarding(false)}
       />
@@ -396,23 +397,30 @@ function ApplyBody({
         <span className="file-path">{row.keptSpelling.wanted}</span> in {sourceLabel})
       </span>
     ) : null;
+  const allSameBytes = keptOnly.every((row) => row.keptSpelling!.sameBytes);
   const keptNotice = keptOnly.length ? (
     <Notice type="info">
-      <strong>Only capital letters differ</strong>
+      <strong>
+        {allSameBytes && !unsaved ? "Only capital letters differ" : "Names differ only in capital letters"}
+      </strong>
       <ul>
-        {keptOnly.map((row) => (
-          <li key={row.path}>
-            <span className="file-path">{row.keptSpelling!.onDisk}</span> is spelled{" "}
-            <span className="file-path">{row.keptSpelling!.wanted}</span> in {sourceLabel}. Only
-            A-Z capital letters differ, the name on disk stays, and{" "}
-            {row.keptSpelling!.sameBytes
-              ? unsaved
-                ? "the saved versions match (your working folder has unsaved changes)."
-                : `saved contents match ${sourceLabel}.`
-              : "no file change is needed here."}{" "}
-            To change the spelling, rename it in your file manager.
-          </li>
-        ))}
+        {keptOnly.map((row) => {
+          const { onDisk, wanted, sameBytes } = row.keptSpelling!;
+          return (
+            <li key={row.path}>
+              <span className="file-path">{onDisk}</span> is spelled{" "}
+              <span className="file-path">{wanted}</span> in {sourceLabel}.{" "}
+              {sameBytes
+                ? unsaved
+                  ? "Saved versions match, but this case has unsaved changes. Name on disk stays."
+                  : `Only A-Z capital letters differ, saved contents match ${sourceLabel}, and the name on disk stays.`
+                : !revert && row.kind === "no-source-change"
+                  ? `${sourceCase} has no new edit here, and ${destinationName}'s contents differ. Name on disk stays.`
+                  : "Name on disk stays and no file change is needed here."}{" "}
+              To change the spelling, rename it in your file manager.
+            </li>
+          );
+        })}
       </ul>
     </Notice>
   ) : null;

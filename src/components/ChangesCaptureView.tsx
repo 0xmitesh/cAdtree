@@ -486,8 +486,14 @@ export function ChangesCaptureView({
                 <span className="file-path">{wanted}</span>. Only A-Z capital letters differ, and
                 the contents match. To clear this, rename{" "}
                 <span className="file-path">{onDisk}</span> back to{" "}
-                <span className="file-path">{wanted}</span> in your file manager, or save a version
-                to keep <span className="file-path">{onDisk}</span>.
+                <span className="file-path">{wanted}</span> in your file manager
+                {vaultState.components?.status === "available"
+                  ? ". To keep it, click Confirm rename under Renamed files first if it is the same document (or use Match to a new file if its contents changed), then save a version."
+                  : (
+                    <>
+                      , or save a version to keep <span className="file-path">{onDisk}</span>.
+                    </>
+                  )}
               </p>
             ))}
           </div>
@@ -828,6 +834,7 @@ export function ChangesCaptureView({
           selection={discardSelection.selection}
           folder={discardSelection.folder}
           caseName={caseLabel(vaultState, activeBranchId)}
+          tracked={vaultState.components?.status === "available"}
           controller={discard}
           onClose={() => setDiscardSelection(null)}
         />
