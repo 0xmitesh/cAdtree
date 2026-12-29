@@ -56,11 +56,9 @@ test("Project Learn preserves the working case, inspected version, scan and all 
     start.focus(); await user.keyboard("{Enter}");
     const viewer = within(ui.getByRole("dialog", { name: title }));
     if (title === "Compare, copy and bring back") {
-      for (let step = 1; step <= 7; step++) {
-        while (viewer.queryByRole("button", { name: "Next visual" }) && !(viewer.getByRole("button", { name: "Next visual" }) as HTMLButtonElement).disabled) {
-          fireEvent.click(viewer.getByRole("button", { name: "Next visual" }));
-        }
-        fireEvent.click(viewer.getByRole("button", { name: step === 7 ? "Finish" : "Next" }));
+      for (let step = 1; step <= 6; step++) {
+        assert.ok(await viewer.findByText(`Step ${step} of 6`));
+        fireEvent.click(viewer.getByRole("button", { name: step === 6 ? "Finish" : "Next step" }));
       }
     } else fireEvent.click(viewer.getByRole("button", { name: "Close" }));
     assert.equal(ui.queryByRole("dialog", { name: title }), null);

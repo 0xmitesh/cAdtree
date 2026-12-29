@@ -30,10 +30,8 @@ test("signing in is optional: a signed-out visitor creates a home with no sign-i
     name: "Start with cAdtree",
   });
   await expect(tutorialModal).toBeVisible();
-  for (let step = 1; step <= 6; step++) {
-    const visualNext = tutorialModal.getByRole("button", { name: "Next visual" });
-    while (await visualNext.count() && await visualNext.isEnabled()) await visualNext.click();
-    await tutorialModal.getByRole("button", { name: step === 6 ? "Finish" : "Next", exact: true }).click();
+  for (let step = 1; step <= 5; step++) {
+    await tutorialModal.getByRole("button", { name: step === 5 ? "Finish" : "Next step", exact: true }).click();
   }
   await expect(tutorialModal).toBeHidden();
 

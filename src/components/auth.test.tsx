@@ -104,7 +104,7 @@ test("all five current tutorials stay available to signed-out visitors without o
     const trigger = within(ui.getByRole("article", { name: title })).getByRole("button", { name: "Start tutorial" });
     fireEvent.click(trigger);
     const dialog = within(ui.getByRole("dialog", { name: title }));
-    assert.ok(dialog.getByText(title === titles[1] || title === titles[4] ? "Step 1 of 7" : "Step 1 of 6"));
+    assert.ok(await dialog.findByText(/^Step 1 of \d$/));
     fireEvent.click(dialog.getByRole("button", { name: /^Close$/ }));
   }
   assert.equal(picks, 0);
@@ -124,13 +124,11 @@ test("signed-out visitor can browse the homepage and complete a tutorial without
       ui.getByRole("dialog", { name: "Start with cAdtree" }),
     ),
   );
-  for (let step = 1; step <= 5; step++) {
-    assert.ok(dialog.getByText(`Step ${step} of 6`));
-    let visual: HTMLElement | null;
-    while ((visual = dialog.queryByRole("button", { name: "Next visual" })) && !(visual as HTMLButtonElement).disabled) fireEvent.click(visual);
-    fireEvent.click(dialog.getByRole("button", { name: "Next" }));
+  for (let step = 1; step <= 4; step++) {
+    assert.ok(await dialog.findByText(`Step ${step} of 5`));
+    fireEvent.click(dialog.getByRole("button", { name: "Next step" }));
   }
-  assert.ok(dialog.getByText("Step 6 of 6"));
+  assert.ok(dialog.getByText("Step 5 of 5"));
   fireEvent.click(dialog.getByRole("button", { name: "Finish" }));
   await waitFor(() => assert.ok(!ui.queryByRole("dialog")));
   assert.equal(auth.getSignInPayloads().length, 0);

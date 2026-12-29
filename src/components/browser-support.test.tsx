@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { cleanup, render, within } from "@testing-library/react";
 import { HomeWelcome } from "./HomeWelcome";
 import { TutorialViewerModal } from "./TutorialViewerModal";
+import { START_WITH_CADTREE } from "../tutorials/catalog";
 import { BROWSER_SUPPORT, folderAccessBlock } from "../utils/folder-access";
 
 const welcome = () => render(<HomeWelcome remembered={null} busy={false} onStart={() => {}} onOpen={() => {}} onReturn={() => {}} />);
@@ -52,7 +53,7 @@ for (const [name, property, value, expected] of [
   });
 }
 
-test("the first tutorial pane says which browsers work", () => {
-  const ui = render(<TutorialViewerModal onClose={() => {}} />);
-  assert.ok(ui.getByText(`${BROWSER_SUPPORT} Safari and Firefox do not work.`));
+test("the first tutorial pane says which browsers work", async () => {
+  const ui = render(<TutorialViewerModal tutorial={START_WITH_CADTREE} onClose={() => {}} />);
+  assert.ok(await ui.findByText(`${BROWSER_SUPPORT} Safari and Firefox do not work.`));
 });

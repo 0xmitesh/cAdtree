@@ -1,22 +1,20 @@
 # Tutorial 4: Explore design alternatives
 
-The text and picture list live in `src/tutorials/explore-design-alternatives.ts`. That file is the source of truth; this page is an overview.
+The steps, their drawn scenes and the notes live in `src/tutorials/explore-design-alternatives.tsx`. That file is the source of truth; this page is an overview.
 
 The tutorial is read-only. Its controls only browse tutorial content.
 
 ## Steps
 
-1. **Try another direction** - A design case lets you try an idea without changing Main. (1 picture: drawn diagram)
-2. **Start from a saved version** - In History, select the version to start from. (2 pictures: real app capture)
-3. **Name the case** - Give the case a name. Why is optional. (1 picture: real app capture)
-4. **Each case has its own folder** - Main uses working/main. A case uses working/ followed by its name. (2 pictures: drawn diagram, real app capture)
-5. **Switch cases** - Pick a case in the Explorer. The page header shows the case you are in. (3 pictures: real app capture)
-6. **Histories stay separate** - Versions you save in a case do not change Main. (3 pictures: drawn diagram, real app capture)
+1. **See when a design case helps** - A case starts from a saved version and has its own folder and history. Main stays as it is.
+2. **Create a design case** - In History, select a version and click Create design case from this version. Why is optional.
+3. **Work in the folder of the case** - Main uses `working/main`; a case uses `working/<case name>`. Open the files from that folder.
+4. **Switch between cases** - Choose a case in the Explorer. Switching never moves files.
+5. **Save a version on the case** - The version belongs to the case. Compare with Main and Hide case are under Design cases.
 
-## Pictures
+## Scenes
 
-Pictures are in `public/tutorials/`. Real app captures use synthetic sample files on disposable in-memory folders; they are not valid CAD documents.
+The scenes are drawn in HTML and CSS with made-up names and files. The shared parts are in `src/tutorials/scenes/`.
 
-- Regenerate the app captures: `npm run build`, then `node tests/tutorial-capture.cjs`.
-- Check every pane at desktop and phone widths: `node tests/tutorial-check.cjs`.
-- Drawn pictures and diagrams are edited by hand.
+- Every app label a scene shows is listed in `src/tutorials/scenes/app-labels.ts`. `npm test` fails when the app no longer has one of them.
+- Check every action at desktop and phone widths, in dark mode and with reduced motion: `npm run build`, then `node tests/tutorial-check.cjs Explore`.

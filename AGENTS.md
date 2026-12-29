@@ -172,9 +172,9 @@ npm test                     # engine/history/knowledge/components/tutorials (~9
 npm run test:knowledge-lab   # 27 tests
 npm run build
 npm run test:ui              # Playwright; needs `npx playwright install chromium` or CADTREE_BROWSER_CHANNEL=chrome
-node tests/tutorial-capture.cjs   # regenerate tutorial screenshots (needs Google Chrome; run `npm run build` first);
-                                  # keep only PNGs whose content really changed (dates/layout drift otherwise)
-node tests/tutorial-check.cjs     # screenshot every tutorial pane at desktop and phone widths (after `npm run build`)
+node tests/tutorial-check.cjs     # check and screenshot every action of the drawn tutorial scenes at desktop and phone widths,
+                                  # in dark mode and with reduced motion (needs Google Chrome; run `npm run build` first);
+                                  # add the start of a title to check one tutorial, e.g. Compare
 ```
 
 **Environment notes**
@@ -202,7 +202,7 @@ Local checkout locations and the dev-server launcher are in the Project doc **cA
 - `USER_GUIDE.md`: the user-facing guide.
 - `docs/KNOWLEDGE_M1B1.md`, `docs/KNOWLEDGE_M2_1.md` and `tests/knowledge-lab/README.md`: the Knowledge Lab.
 - `docs/signup-integration.md`: authentication.
-- `docs/tutorial-*.md`: the tutorials.
+- `docs/tutorial-*.md`: the tutorials (drawn scenes in `src/tutorials/`, no pictures of the app).
 - Design notes for each item live in the claude.ai Project (e.g. `cAdtree_Item1_Readable_Folder_Names_Design_Note_2026-11-10`, `cAdtree_Item2_Path_Budget_Design_Note_2026-11-10`, `cAdtree_Remove_Restore_Copy_Design_Note_2026-11-11`).
 - **Historical, not current:** `docs/archive/` (`IMPLEMENTATION.md`, `MILESTONE2.md`, `MILESTONE3.md`, `USABILITY_REFINEMENTS.md` and `navigation-r*.md`) records earlier milestones (they still describe Restore copy, old IDs and old counts). Don't treat them as the current design.
 
