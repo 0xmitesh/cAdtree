@@ -1072,8 +1072,8 @@ export function buildReplacePlan(
       const targetId = state.components?.status === "available"
         ? state.components.revisions[target.revisionId]?.files.find((f) => f.path === path)?.componentId
         : undefined;
-      if (state.components?.status === "available") {
-        const liveRestores = (state.applicationOperations ?? []).flatMap((op) => {
+      if (diskPath !== path && state.components?.status === "available") {
+        const atDisk = (state.applicationOperations ?? []).find((op) => {
           const plan = op.record?.plan;
           const action = plan?.actions.find((a) => a.after);
           const current = action && workingFiles.get(action.path);
@@ -1081,32 +1081,44 @@ export function buildReplacePlan(
             op.destinationBranchId === branchId &&
             plan?.mode === "restore-file" &&
             plan.componentId &&
+            plan.componentId !== targetId &&
             plan.destinationRevisionId === baseline.revisionId &&
-            (notRead(action!.path) || (current && sameBytes(current, action!.after)))
-            ? [{ path: action!.path, id: plan.componentId }]
-            : [];
+            (action!.path === diskPath || action!.path === path) &&
+            (notRead(action!.path) || (current && sameBytes(current, action!.after)));
         });
-        const atDisk = liveRestores.find(
-          (r) => (r.path === diskPath || r.path === path) && r.id !== targetId,
-        );
         if (atDisk) {
-          if (notRead(atDisk.path)) {
+          const p = atDisk.record!.plan.actions.find((a) => a.after)!.path;
+          if (notRead(p)) {
             unread = true;
-            throw new Error(`Can't read ${atDisk.path}, which may already hold a different file.`);
+            throw new Error(`Can't read ${p}, which may already hold a different file.`);
           }
-          throw new Error(`A different file is already back at "${atDisk.path}". Save or discard that first.`);
+          throw new Error(`A different file is already back at "${p}". Save or discard that first.`);
         }
-        const elsewhere = targetId
-          ? liveRestores.filter((r) => r.id === targetId && r.path !== path && r.path !== diskPath)
-          : [];
-        if (elsewhere.length && notRead(elsewhere[0].path)) {
-          unread = true;
-          throw new Error(`Can't read ${elsewhere[0].path}, which may already hold this file.`);
-        }
-        if (elsewhere.length)
-          throw new Error(`This file is already back as ${elsewhere[0].path}. Save or discard that first.`);
       }
       componentId = restoredComponent(state, target.revisionId, baseline.revisionId, path, diskPath);
+      const elsewhere = componentId
+        ? (state.applicationOperations ?? []).flatMap((op) => {
+            const plan = op.record?.plan;
+            const action = plan?.actions.find((a) => a.after);
+            const current = action && workingFiles.get(action.path);
+            return op.status === "done" &&
+              op.destinationBranchId === branchId &&
+              plan?.mode === "restore-file" &&
+              plan.componentId === componentId &&
+              plan.destinationRevisionId === baseline.revisionId &&
+              action!.path !== path &&
+              action!.path !== diskPath &&
+              (notRead(action!.path) || (current && sameBytes(current, action!.after)))
+              ? [action!.path]
+              : [];
+          })
+        : [];
+      if (elsewhere.length && notRead(elsewhere[0])) {
+        unread = true;
+        throw new Error(`Can't read ${elsewhere[0]}, which may already hold this file.`);
+      }
+      if (elsewhere.length)
+        throw new Error(`This file is already back as ${elsewhere[0]}. Save or discard that first.`);
     }
     for (const path of [...new Set(paths)].sort()) {
       if (notRead(path)) continue;
@@ -1239,8 +1251,12 @@ export function buildReplacePlan(
         new Set(),
         (now, wanted) =>
           mode === "discard"
-            ? `To undo the change, rename it back to "${wanted}" in your file manager. To keep the new spelling, save a version.`
-            : workingDirs.has(now) && targetFiles.has(wanted)
+            ? `To undo the change, rename it back to "${wanted}" in your file manager. ${
+                state.components?.status === "available" && workingFiles.has(now) && targetFiles.has(wanted)
+                  ? `To keep "${now}", confirm the rename in Changes first if it is the same document (or use "Match to a new file..." if its contents changed), then save a version.`
+                  : "To keep the new spelling, save a version."
+              }`
+            : (workingDirs.has(now) && targetFiles.has(wanted)) || (workingFiles.has(now) && targetDirs.has(wanted))
               ? `Use "Export a copy" to get the older file.`
               : `Rename "${now}" to "${wanted}" in your file manager and try again, or use "Export a copy".`,
         mode === "discard" ? "was saved as" : "is spelled",

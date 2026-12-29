@@ -317,6 +317,44 @@ test("Copy files allows confirmed A-Z pair, respects unticked subset, keeps Main
   assert.equal(await f.main.readFileText(["other.txt"]), "o2");
 });
 
+test("Copy files allows confirmed A-Z pair in a deep folder and skips same-byte pair", async () => {
+  const f = await setupProject(memMaker, "Parts/Sub/Bracket.SLDPRT", "Parts/Sub/Bracket.SLDPRT", { sameBytes: true });
+  const side = await createDesignBranch({
+    vaultDir: f.vault,
+    destinationParent: new InMemoryFileSystemAdapter("Cases"),
+    workingFolders: f.folders,
+    sourceRevisionId: f.v1,
+    name: "DeepSide",
+    reason: "",
+  });
+  await replaceRename(side.workingDir, "Parts/Sub/Bracket.SLDPRT", "Parts/Sub/BRACKET.SLDPRT", "older bytes");
+  await write(side.workingDir, "other.txt", "side other");
+  const sState = await openExistingVault(f.vault);
+  const sScan = await scanBranchChanges(side.workingDir, side.branch.branchId, sState.revisions[0].manifest);
+  const sideRev = await captureRevision(side.workingDir, f.vault, {
+    branchId: side.branch.branchId,
+    summary: "Deep same-byte rename",
+    notes,
+    identityReview: createIdentityReview(sState, sScan, [{ from: "Parts/Sub/Bracket.SLDPRT", to: "Parts/Sub/BRACKET.SLDPRT" }], []),
+    workingFolders: { ...f.folders, [side.branch.branchId]: side.workingDir },
+  });
+  const prep = prepareApplyPreview(await openExistingVault(f.vault), sideRev.revision.manifest.revisionId, MAIN, "merge");
+  assert.equal(prep.status, "available");
+  const row = prep.context.rows.find((r) => r.path === "Parts/Sub/Bracket.SLDPRT");
+  assert.ok(row?.keptSpelling);
+  assert.equal(row.keptSpelling.sameBytes, true);
+  assert.equal(row.kind, "no-source-change");
+  const choices = { "other.txt": { selected: true, decision: "use-source" as const } };
+  const plan = buildApplyPreview(prep.context, choices, "copy other only");
+  assert.equal(plan.ready, true, plan.blockers.join(" "));
+  assert.deepEqual(plan.actions.map((a) => a.path), ["other.txt"]);
+  await applyAndSave(f.vault, applicationReview(plan, choices), {
+    workingFolders: { ...f.folders, [side.branch.branchId]: side.workingDir },
+  });
+  assert.equal(await f.main.readFileText(["Parts", "Sub", "Bracket.SLDPRT"]), "older bytes");
+  assert.equal(await f.main.readFileText(["other.txt"]), "side other");
+});
+
 test("guard: unrelated clash elsewhere stays blocked while allowed pair is paired", () => {
   const pairs = findAsciiFilePairs({
     onDiskFiles: ["BRACKET.SLDPRT", "parts/x.txt"],
@@ -401,7 +439,7 @@ test("still refused with clear reasons: folder, file in folder, duplicates, non-
   assert.match(uPlan.blockers.join(" "), /Can't read/);
 });
 
-test("guard: Drive restore holding two folders U+0141 and U+0142 is refused on import as on main", async () => {
+test("guard: importProject refuses U+0141 and U+0142 folders before Drive backup; healthy home restores", async () => {
   const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), "cadtree-drive-guard-"));
   try {
     const home = new InMemoryFileSystemAdapter("Home");
@@ -428,50 +466,32 @@ test("guard: Drive restore holding two folders U+0141 and U+0142 is refused on i
   }
 });
 
-test("interrupted operation and recovery for an allowed A-Z pair restores previous bytes under disk name", async () => {
-  const f = await setupProject(memMaker, "Bracket.SLDPRT", "BRACKET.SLDPRT", { confirmRename: true, sameBytes: false });
-  const prep = prepareApplyPreview(await openExistingVault(f.vault), f.v1, MAIN, "revert");
-  assert.equal(prep.status, "available");
-  const choices = makeAllChoices(prep.context);
-  const plan = buildApplyPreview(prep.context, choices, "interrupted");
-  const review = applicationReview(plan, choices);
-  const op = await withProjectWriterLock(plan.projectId, async (lock) => {
-    return (await applyUnderLock(f.vault, review, { workingFolders: f.folders }, lock)).op;
-  });
-  // Mark it unresolved (simulate crash before `applied` event) by creating an incomplete state check:
-  // Even better: directly simulate an edited file left on disk and check recovery on a real unresolved op.
-  assert.equal(op.status, "applied");
-  assert.equal(await f.main.readFileText(["BRACKET.SLDPRT"]), "older bytes");
-
-  // Unfinished case with staged `before` + `attempt` on BRACKET.SLDPRT:
+test("interrupted operation and recovery for an allowed A-Z pair restores previous bytes after write begins", async () => {
   const g = await setupProject(memMaker, "Bracket.SLDPRT", "BRACKET.SLDPRT", { confirmRename: true, sameBytes: false });
-  await write(g.main, "unsaved.txt", "keep me");
   const gPrep = prepareApplyPreview(await openExistingVault(g.vault), g.v1, MAIN, "revert");
   assert.equal(gPrep.status, "available");
   const gChoices = makeAllChoices(gPrep.context);
   const gPlan = buildApplyPreview(gPrep.context, gChoices, "recover");
   assert.equal(gPlan.ready, true);
-  // Interrupt after writing BRACKET.SLDPRT by cancelling inside write check
-  const ctrl = new AbortController();
-  const realWorking = g.main as InMemoryFileSystemAdapter;
-  await realWorking.removeEntry(["unsaved.txt"]);
+  let wroteBracket = false;
+  (g.main as InMemoryFileSystemAdapter).setHooks({
+    onAfterWrite: (fullPath) => {
+      if (fullPath.endsWith("BRACKET.SLDPRT")) {
+        wroteBracket = true;
+        throw new Error("Simulated crash right after writing BRACKET.SLDPRT");
+      }
+    },
+  });
   await assert.rejects(
     withProjectWriterLock(gPlan.projectId, (lock) =>
-      applyUnderLock(
-        g.vault,
-        applicationReview(gPlan, gChoices),
-        {
-          workingFolders: g.folders,
-          onProgress: (p) => {
-            if (p.phase === "restoring_files" && p.currentFile === "BRACKET.SLDPRT") ctrl.abort();
-          },
-          signal: ctrl.signal,
-        },
-        lock,
-      ),
+      applyUnderLock(g.vault, applicationReview(gPlan, gChoices), { workingFolders: g.folders }, lock),
     ),
+    /Simulated crash/,
   );
-  // Add an unrelated unsaved file on disk; recovery must keep it untouched
+  assert.equal(wroteBracket, true, "test must stop after BRACKET.SLDPRT was written");
+  (g.main as InMemoryFileSystemAdapter).setHooks({ onAfterWrite: undefined });
+  assert.equal(await g.main.readFileText(["BRACKET.SLDPRT"]), "older bytes");
+
   await write(g.main, "unsaved.txt", "keep me");
   const [pending] = branchApplications(await openExistingVault(g.vault), MAIN);
   assert.equal(pending.status, "unresolved");
@@ -483,7 +503,7 @@ test("interrupted operation and recovery for an allowed A-Z pair restores previo
   assert.equal(await g.main.readFileText(["unsaved.txt"]), "keep me");
 });
 
-test("hand rename: possibleRenames matches same-bytes A-Z rename and skips modified bytes", async () => {
+test("guard: hand rename: possibleRenames matches same-bytes A-Z rename and skips modified bytes", async () => {
   const f = await setupProject(memMaker, "Bracket.SLDPRT", "Bracket.SLDPRT", { sameBytes: true });
   const state = await openExistingVault(f.vault);
   const baseline = getBranchBaseline(state, MAIN)!;
@@ -524,36 +544,42 @@ test("real disposable NTFS folder: Bring back, Discard, and Get this version kee
     assert.ok(diskNames.includes("BRACKET.SLDPRT"), diskNames.join(", "));
     assert.equal(await fsp.readFile(path.join(tmp, "Project", "working", "main", "BRACKET.SLDPRT"), "utf8"), "older bytes");
 
-    // Get this version (from V2 back onto BRACKET.SLDPRT)
+    // Get this version with an ACTUAL A-Z pair: V1 has Bracket.SLDPRT, V3 has BRACKET.SLDPRT
     const state = await openExistingVault(f.vault);
+    await write(f.main, "BRACKET.SLDPRT", "edited on disk");
     const scan = await scanForReplace(f.main, MAIN, getBranchBaseline(state, MAIN)!);
-    const getPlan = buildReplacePlan(state, scan, f.v2, ["BRACKET.SLDPRT"], "restore-file");
+    const getPlan = buildReplacePlan(state, scan, f.v1, ["Bracket.SLDPRT"], "restore-file");
     assert.equal(getPlan.ready, true, getPlan.blockers.join(" "));
+    assert.deepEqual(getPlan.keptSpellings, [{ onDisk: "BRACKET.SLDPRT", wanted: "Bracket.SLDPRT", sameBytes: false }]);
     await replaceWorkingFiles(f.vault, f.project, {
       mode: "restore-file",
       projectId: state.project.projectId,
       branchId: MAIN,
-      targetRevisionId: f.v2,
-      paths: ["BRACKET.SLDPRT"],
+      targetRevisionId: f.v1,
+      paths: ["Bracket.SLDPRT"],
       expectedPlanHash: replacePlanHash(getPlan),
       workingFolders: f.folders,
     });
-    assert.equal(await fsp.readFile(path.join(tmp, "Project", "working", "main", "BRACKET.SLDPRT"), "utf8"), "newer bytes");
+    assert.equal(await f.main.readFileText(["BRACKET.SLDPRT"]), "older bytes");
 
-    // Discard on NTFS puts V3 ("older bytes") back into BRACKET.SLDPRT
+    // Discard with an ACTUAL A-Z pair on NTFS: disk has bracket.sldprt (unsaved rename + edit), V3 has BRACKET.SLDPRT
+    await replaceRename(f.main, "BRACKET.SLDPRT", "bracket.sldprt", "unsaved ntfs edit");
     const dScan = await scanForReplace(f.main, MAIN, getBranchBaseline(state, MAIN)!);
-    const dPlan = buildReplacePlan(state, dScan, getBranchBaseline(state, MAIN)!.revisionId, ["BRACKET.SLDPRT"]);
+    const dPlan = buildReplacePlan(state, dScan, getBranchBaseline(state, MAIN)!.revisionId, discardAllPaths(dScan, getBranchBaseline(state, MAIN)!));
     assert.equal(dPlan.ready, true, dPlan.blockers.join(" "));
+    assert.deepEqual(dPlan.keptSpellings, [{ onDisk: "bracket.sldprt", wanted: "BRACKET.SLDPRT", sameBytes: false }]);
     await replaceWorkingFiles(f.vault, f.project, {
       mode: "discard",
       projectId: state.project.projectId,
       branchId: MAIN,
       targetRevisionId: getBranchBaseline(state, MAIN)!.revisionId,
-      paths: ["BRACKET.SLDPRT"],
+      paths: discardAllPaths(dScan, getBranchBaseline(state, MAIN)!),
       expectedPlanHash: replacePlanHash(dPlan),
       workingFolders: f.folders,
     });
-    assert.equal(await fsp.readFile(path.join(tmp, "Project", "working", "main", "BRACKET.SLDPRT"), "utf8"), "older bytes");
+    const finalNames = await fsp.readdir(path.join(tmp, "Project", "working", "main"));
+    assert.ok(finalNames.includes("bracket.sldprt"), finalNames.join(", "));
+    assert.equal(await fsp.readFile(path.join(tmp, "Project", "working", "main", "bracket.sldprt"), "utf8"), "older bytes");
   } finally {
     await fsp.rm(tmp, { recursive: true, force: true });
   }

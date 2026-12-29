@@ -239,9 +239,12 @@ test("Discard refuses to undo a change of capital letters only and says how", as
     ];
     const plan = buildReplacePlan(state, scan, baseline.revisionId, paths);
     assert.equal(plan.ready, false, label);
+    const isFile = wanted.includes(".");
     assert.ok(
       plan.blockers.some((blocker) =>
-        /capital letters/.test(blocker),
+        isFile
+          ? /Only A-Z capital letters differ for ".+" \(saved as ".+"\)\. The contents match/.test(blocker)
+          : /was saved as ".+"\. cAdtree can only match a single file whose A-Z capital letters differ, not folders/.test(blocker),
       ),
       `${label}: ${plan.blockers.join(" ")}`,
     );
