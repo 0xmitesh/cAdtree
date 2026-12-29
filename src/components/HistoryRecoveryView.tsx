@@ -31,6 +31,8 @@ import { caseLabel, caseLifecycle } from "../engine/case-lifecycle";
 import { applyModeFor, type ApplyMode } from "../engine/apply-preview";
 import { CompareRevisionsDialog } from "./CompareRevisionsDialog";
 import { RevisionGraph } from "./RevisionGraph";
+import { HistorySearch } from "./HistorySearch";
+import type { HistorySearchHit } from "../history/history-search";
 import {
   CreateBranchDialog,
   type CreateBranchParams,
@@ -172,6 +174,27 @@ function ProjectHistoryRecoveryView(props: HistoryRecoveryViewProps) {
       setPreparing(false);
     }
   };
+  // A search result opens its version: the whole project's graph, the matching tab, then focus.
+  const openedHeading = useRef<HTMLHeadingElement>(null);
+  const [openedResult, setOpenedResult] = useState(0);
+  useEffect(() => {
+    if (!openedResult) return;
+    openedHeading.current?.focus({ preventScroll: true });
+    openedHeading.current?.closest(".revision-detail")?.scrollIntoView?.({ block: "nearest" });
+  }, [openedResult]);
+  const openSearchResult = (hit: HistorySearchHit) => {
+    const id = hit.revisionId;
+    if (!id) return;
+    if (!fullGraph.nodes.some((node) => node.id === id)) setShowHidden?.(true);
+    changeFile("");
+    setSelectedId(id);
+    setTab(
+      hit.kind === "version" && hit.matches.some((match) => match.label !== "Version name")
+        ? "notes"
+        : "changes",
+    );
+    setOpenedResult((count) => count + 1);
+  };
   const source = vaultState.revisions.find(
     (r) => r.manifest.revisionId === branchSource,
   );
@@ -281,6 +304,9 @@ function ProjectHistoryRecoveryView(props: HistoryRecoveryViewProps) {
           <div className="history-description">
             <span>A clear view of how your design evolved.</span>
             <FilePicker entries={fileEntries} value={filePath} onChange={changeFile} />
+            {vaultState.revisions.length ? (
+              <HistorySearch state={vaultState} onOpen={openSearchResult} />
+            ) : null}
           </div>
         </div>
         <div className="project-heading-controls">
@@ -400,7 +426,7 @@ function ProjectHistoryRecoveryView(props: HistoryRecoveryViewProps) {
                     <ArrowLeftRight size={14} /> Compare
                   </button>
                 </div>
-                <h2>{rev.manifest.summary}</h2>
+                <h2 ref={openedHeading} tabIndex={-1}>{rev.manifest.summary}</h2>
                 {filePath && fileRecord ? (
                   <section
                     className="selected-file-context"
