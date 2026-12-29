@@ -419,7 +419,7 @@ test("M8 + M5: switching homes aborts in-flight backup and clears result; progre
       home: activeHome,
       driveAuth: driveAuth.adapter,
       driveAdapter: drive,
-      onHomeRestored: async () => {},
+      onHomeRestored: async () => true,
     });
     latestHook = hook;
     return hook.modalOpen ? (
@@ -519,6 +519,7 @@ test("M6 + M9 + N4: failed restore tells user to choose a new empty folder, reme
       driveAdapter: drive,
       onHomeRestored: async (_h, _r, _a, notice) => {
         restoredNotices.push(notice);
+        return true;
       },
     });
     latestHook = hook;
@@ -579,6 +580,70 @@ test("M6 + M9 + N4: failed restore tells user to choose a new empty folder, reme
   assert.equal(restoredNotices.length, 1);
   assert.match(restoredNotices[0] ?? "", /remembered list/i);
 });
+
+for (const stage of ["cancel during address storage", "cancel during open", "busy app", "home switch"] as const) {
+  test(`Drive restore handles ${stage} after writing files`, async () => {
+    const { homeRoot } = await createSampleHomeOnDisk();
+    const drive = new InMemoryDriveAdapter();
+    await backupHomeToDrive({ homeRoot, drive });
+    const driveAuth = createTestDriveAuth(true);
+    const dest = new InMemoryFileSystemAdapter("Recovered");
+    Object.assign(window, { showDirectoryPicker: async () => nativeDirectory(dest) });
+    let hook!: ReturnType<typeof useDriveBackup>;
+    let attempted = false;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    function Harness({ home }: { home: HomeState | null }) {
+      hook = useDriveBackup({
+        authUser: DEFAULT_TEST_USER, signInAvailable: true, home,
+        driveAuth: driveAuth.adapter, driveAdapter: drive,
+        onHomeRestored: async () => {
+          attempted = true;
+          if (stage === "cancel during open") hook.cancelOperation();
+          if (stage === "home switch") await gate;
+          return false;
+        },
+      });
+      return null;
+    }
+    const ui = render(<Harness home={null} />);
+    await act(async () => hook.openBackupModal("restore"));
+    await waitFor(() => assert.equal(hook.backups?.length, 1));
+    await act(async () => {
+      await hook.pickRestoreFolder();
+      hook.setRestoreAddress("D:\\Recovered");
+    });
+    const open = indexedDB.open;
+    if (stage === "cancel during address storage") indexedDB.open = (...args) => {
+      hook.cancelOperation();
+      return open.apply(indexedDB, args);
+    };
+    try {
+      let restore!: Promise<void>;
+      await act(async () => { restore = hook.startRestore(); });
+      if (stage === "home switch") {
+        await waitFor(() => assert.ok(attempted));
+        ui.rerender(<Harness home={await openHome(homeRoot)} />);
+        release();
+      }
+      await act(async () => restore);
+    } finally {
+      indexedDB.open = open;
+    }
+    assert.ok(await dest.hasFile([".cadtree-home.json"]));
+    assert.equal(attempted, stage !== "cancel during address storage");
+    assert.equal(hook.modalOpen, stage !== "home switch");
+    if (stage === "home switch") assert.equal(hook.error, null);
+    else if (stage === "cancel during address storage")
+      assert.equal(hook.error, 'Restore cancelled. Some files may already be in "Recovered". Choose a new empty folder to try again.');
+    else {
+      assert.match(hook.error ?? "", /Restore finished.*"Recovered".*Add existing home/);
+      assert.doesNotMatch(hook.error!, /Some files may|cancelled/);
+    }
+    assert.equal(hook.restoreFolder, null);
+    assert.equal(hook.restoreAddress, "");
+  });
+}
 
 test("a restore list that fails to load stops saying it is looking", () => {
   const ui = render(modal({ activeTab: "restore", backups: null, error: "You are offline." }));
@@ -722,6 +787,7 @@ async function restoreThroughHook(drive: InMemoryDriveAdapter) {
       driveAdapter: drive,
       onHomeRestored: async (_h, _r, _a, message) => {
         messages.push(message);
+        return true;
       },
     });
     return null;

@@ -201,6 +201,47 @@ async function oldCopies() {
   return { ...f, id, review };
 }
 
+test("cleanup explains a damaged completion record at review", async () => {
+  const { vault, id, sourceSave } = await oldCopies();
+  await vault.writeFileText(["completed", "broken.done.json"], "{");
+  const report = await reviewCopies(vault, id);
+  assert.equal(report.copies.length, 0);
+  assert.match(report.kept.join(" "), /damaged.*broken.done.json/);
+  await vault.removeEntry(["completed", "broken.done.json"]);
+  await vault.removeEntry(["revisions", sourceSave.revision.manifest.revisionId + ".manifest.json"]);
+  const missing = await reviewCopies(vault, id);
+  assert.equal(missing.copies.length, 0);
+  assert.match(missing.kept.join(" "), /missing.*file list/);
+});
+
+test("cleanup keeps copies in a case with an older publication format", async () => {
+  const { vault, sourceSave, base, options } = await fixture();
+  const branch = sourceSave.revision.manifest.branchId;
+  const prepared = prepareApplyPreview(await openExistingVault(vault), base.revision.manifest.revisionId, branch, "revert");
+  assert.equal(prepared.status, "available");
+  const selection = { [part]: { selected: true, decision: "use-source" as const } };
+  const op = await applyReviewed(vault, applicationReview(buildApplyPreview(prepared.context, selection, ""), selection), options);
+  const id = op.record!.plan.projectId;
+  await abandonApplication(vault, id, branch, op.operationId);
+  await legacyApplication(vault, branchApplications(await openExistingVault(vault), branch).at(-1)!);
+  assert.equal((await reviewCopies(vault, id)).copies.length, 2);
+  const path = ["branches", branch + ".branch.json"];
+  await vault.writeFileText(["branches", branch + ".json"], await vault.readFileText(path));
+  await vault.removeEntry(path);
+  await vault.removeEntry(["branches", branch + ".ready.json"]);
+  const report = await reviewCopies(vault, id);
+  assert.equal(report.copies.length, 0);
+  assert.match(report.kept.join(" "), /older case format/);
+});
+
+test("cleanup reports cancellation during recheck only once", async () => {
+  const { vault, id, review } = await oldCopies();
+  const stop = new AbortController();
+  const result = await removeCopies(vault, id, review, stop.signal, () => stop.abort());
+  assert.deepEqual(result, { copies: [], kept: ["Cancelled before any copies were removed."] });
+  assert.deepEqual(await reviewCopies(vault, id), review);
+});
+
 test("cleanup refuses a whole operation if either copy, its saved object or its record changed", async () => {
   for (const damage of ["copy", "object", "plan"]) {
     const { vault, id, review, op } = await oldCopies();
@@ -231,6 +272,8 @@ test("missing source completion blocks only unfinished recovery, never a finishe
       await f.save(f.main, "branch-main", "Keep the edit");
     } else {
       assert.equal((await f.op()).status, "unavailable");
+      assert.match(block!, /could not verify/);
+      assert.doesNotMatch(block!, /details above|cannot be read/);
       assert.doesNotMatch(block!, /Put files back|unfinished/);
     }
   }
@@ -240,7 +283,7 @@ test("unreadable change records block saving without suggesting an unavailable a
   const f = await fixture();
   const op = await f.apply();
   await f.vault.writeFileText(applicationPlanPath("branch-main", op.operationId), "bad");
-  assert.match(applicationCaptureBlock(await openExistingVault(f.vault), "branch-main")!, /cannot be read/);
+  assert.match(applicationCaptureBlock(await openExistingVault(f.vault), "branch-main")!, /could not verify/);
 });
 
 test("cleanup reports progress and cancellation keeps the remaining copies", async () => {
