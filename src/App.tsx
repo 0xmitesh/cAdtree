@@ -387,7 +387,7 @@ export default function App({
     warning = "",
   ) => {
     const switchMemory = await switchHomeMemory(root);
-    if (!context.current() || context.signal.aborted) return;
+    if (!context.current() || context.signal.aborted) return false;
     const binding = {
       homeId: next.identity.homeId,
       name: next.identity.name,
@@ -405,7 +405,7 @@ export default function App({
       warning +=
         " Home access could not be remembered. Select the folder again after reopening.";
     }
-    if (!context.current() || context.signal.aborted) return;
+    if (!context.current() || context.signal.aborted) return false;
     refreshGuidesAfter({ homeRoot: root });
     switchMemory?.();
     leaveProject();
@@ -421,6 +421,7 @@ export default function App({
     setRememberedHome(binding);
     setBannerScope("workspace");
     setStatusBanner(warning ? { type: "info", message: warning } : null);
+    return true;
   };
   const connectHome = async (create: boolean, saved?: RememberedHome, resume?: "reload" | "continue") => {
     await perform(
@@ -1145,7 +1146,7 @@ export default function App({
     driveAuth,
     driveAdapter,
     onHomeRestored: async (restoredHome, root, address, message, signal) => {
-      await installHome(restoredHome, root, address, { signal, current: () => !operationRef.current }, undefined, message);
+      return installHome(restoredHome, root, address, { signal, current: () => !operationRef.current }, undefined, message);
     },
   });
   // Quiet refresh of the page on screen: on focus, and after Apply or Bring back (see useAutoRefresh).

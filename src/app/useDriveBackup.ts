@@ -9,7 +9,6 @@ import {
   type DriveBackupSummary,
   type HomeBackupPlan,
   type HomeBackupResult,
-  type HomeRestoreResult,
   NoProjectToBackUpError,
   UnsavedChangesBackupError,
   backupHomeToDrive,
@@ -26,6 +25,7 @@ import {
   isDriveAuthCancelled,
   resolveDriveAuthAdapter,
 } from "../backup/google-drive-auth";
+import { throwIfCancelled } from "../engine/copy-service";
 import { RealFileSystemAdapter } from "../engine/fs-adapter";
 import type { HomeState } from "../engine/home-service";
 import { rememberHome, type RememberedHome } from "../engine/idb-store";
@@ -50,7 +50,7 @@ export interface UseDriveBackupArgs {
     address: string,
     message: string,
     signal: AbortSignal,
-  ) => Promise<void>;
+  ) => Promise<boolean>;
 }
 
 export function useDriveBackup({
@@ -95,7 +95,6 @@ export function useDriveBackup({
   const [selectedBackupId, setSelectedBackupId] = useState<string | null>(null);
   const [restoreFolder, setRestoreFolder] = useState<RealFileSystemAdapter | null>(null);
   const [restoreAddress, setRestoreAddress] = useState("");
-  const [restoreResult, setRestoreResult] = useState<HomeRestoreResult | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
@@ -162,7 +161,6 @@ export function useDriveBackup({
     setSelectedBackupId(null);
     setRestoreFolder(null);
     setRestoreAddress("");
-    setRestoreResult(null);
     if (!nextUid) {
       setModalOpen(false);
     }
@@ -173,6 +171,11 @@ export function useDriveBackup({
     const nextHomeId = home?.identity.homeId ?? null;
     if (nextHomeId === prevHomeIdRef.current) return;
     prevHomeIdRef.current = nextHomeId;
+    if (activeTab === "restore") {
+      setModalOpen(false);
+      setRestoreFolder(null);
+      setRestoreAddress("");
+    }
     abortRef.current?.abort();
     abortRef.current = null;
     driveClient.clearResumableSessions?.();
@@ -183,7 +186,7 @@ export function useDriveBackup({
     setBackupResult(null);
     setNoProjects(null);
     setError(null);
-  }, [home, driveClient]);
+  }, [home, driveClient, activeTab]);
 
   const driveBackupAvailable = !driveAuth.unavailable && signInAvailable;
 
@@ -277,7 +280,6 @@ export function useDriveBackup({
     setTokenExpired(false);
     setBackupResult(null);
     setNoProjects(null);
-    setRestoreResult(null);
     setActiveTab(tab);
     setModalOpen(true);
     if (driveAuth.getState().connected) {
@@ -298,7 +300,6 @@ export function useDriveBackup({
     setError(null);
     setBackupResult(null);
     setNoProjects(null);
-    setRestoreResult(null);
     if (!driveAuth.getState().connected) return;
     if (tab === "backup" && home) void refreshPlan();
     if (tab === "restore") void loadBackups();
@@ -343,7 +344,6 @@ export function useDriveBackup({
     setBackups(null);
     setBackupResult(null);
     setNoProjects(null);
-    setRestoreResult(null);
   };
 
   const startBackup = async ({ withoutProjects = false } = {}) => {
@@ -422,7 +422,6 @@ export function useDriveBackup({
         );
       }
       setRestoreFolder(adapter);
-      setRestoreResult(null);
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
         setError("Folder selection was cancelled.");
@@ -460,7 +459,7 @@ export function useDriveBackup({
     const controller = beginAbortable();
     setBusy(true);
     setError(null);
-    setRestoreResult(null);
+    const current = () => mountedRef.current && abortRef.current === controller;
     try {
       restoreFolder.setAddress?.(normalizedAddress);
       const result = await restoreHomeFromDrive({
@@ -472,7 +471,7 @@ export function useDriveBackup({
         signal: controller.signal,
         onProgress: reportProgress,
       });
-      if (controller.signal.aborted) return;
+      throwIfCancelled(controller.signal);
 
       const whole = !result.unfinished && !result.statusUnreadable && result.leftOut.length === 0;
       const notes: string[] = [
@@ -509,37 +508,43 @@ export function useDriveBackup({
           name: result.homeState.identity.name,
           rootHandle: restoreFolder.handle,
         };
-        await rememberHome(binding);
+        if (!controller.signal.aborted) await rememberHome(binding);
       } catch {
         notes.push(
           "This browser could not save the restored home in your remembered list. Use \"Open my cAdtree home\" if needed later.",
         );
       }
 
-      if (!mountedRef.current || controller.signal.aborted) return;
-      setRestoreResult(result);
-      await onHomeRestored(
+      throwIfCancelled(controller.signal);
+      // The files are restored. A skipped or failed open must not suggest restoring again.
+      const opened = await onHomeRestored(
         result.homeState,
         restoreFolder,
         normalizedAddress,
         notes.join(" "),
         controller.signal,
-      );
-      if (mountedRef.current) {
-        setModalOpen(false);
+      ).catch(() => false);
+      if (!current()) return;
+      setRestoreFolder(null);
+      setRestoreAddress("");
+      if (opened) setModalOpen(false);
+      else {
+        const action = home ? "choose Switch home, then Add existing home" : "use Add existing home or Open my cAdtree home";
+        setError(`Restore finished in "${restoreFolder.name}", but the home did not open. Close this dialog, ${action} and select that folder.\n${notes.join(" ")}`);
       }
     } catch (err) {
-      applyError(err);
-      if (mountedRef.current) {
+      if (current()) {
         let nonEmpty = false;
         try {
           nonEmpty = !isEffectivelyEmpty(await restoreFolder.listEntries());
         } catch {
           nonEmpty = true;
         }
+        if (!current()) return;
+        applyError(err);
         if (nonEmpty) {
           const baseMessage =
-            err instanceof DOMException && err.name === "AbortError"
+            controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")
               ? "Restore cancelled."
               : err instanceof DriveTokenExpiredError || err instanceof DriveOfflineError
                 ? err.message
@@ -554,9 +559,9 @@ export function useDriveBackup({
         }
       }
     } finally {
-      if (abortRef.current === controller) abortRef.current = null;
-      clearProgressThrottle();
-      if (mountedRef.current) {
+      if (current()) {
+        abortRef.current = null;
+        clearProgressThrottle();
         setBusy(false);
         setProgress(null);
       }
@@ -587,7 +592,6 @@ export function useDriveBackup({
     restoreFolder,
     restoreAddress,
     setRestoreAddress,
-    restoreResult,
     openBackupModal,
     closeBackupModal,
     switchTab,
