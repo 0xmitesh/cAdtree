@@ -315,6 +315,7 @@ test("Fix2 P2-A: Get refusal drops 'or save first', names Match to a new file, a
   const msg = blocked.blockers.join(" ");
   assert.doesNotMatch(msg, /or save first/i);
   assert.match(msg, /Match to a new file/);
+  assert.match(msg, /get that version again/);
   assert.match(msg, /Rename "PART" back to "Part"/);
 
   // Follow route A: rename PART back to Part -> Get succeeds
@@ -448,4 +449,150 @@ test("Fix2 P3-1: Discard file-against-folder clash does not advise renaming it b
   assert.doesNotMatch(gdp.blockers.join(" "), /rename it back/i);
   assert.doesNotMatch(gdp.blockers.join(" "), /confirm the rename/i);
   assert.match(gdp.blockers.join(" "), /One is a file and the other is a folder/i);
+});
+
+test("Fix3 P2-1: Get state A and state B report true reason with Export-only advice (no dead-end routes)", async () => {
+  // State A (tracked): save Part (V1), delete and save (V2), new Part saved (V3), rename to PART (unsaved), Get V1 Part
+  const a = await makeProject();
+  await write(a.main, "Part", "v1");
+  await initializeProjectVault(a.main, a.vault, "Fix3-A");
+  const v1 = (await captureRevision(a.main, a.vault, { branchId: MAIN, summary: "V1", notes, workingFolders: a.folders })).revision.manifest.revisionId;
+  await a.main.removeEntry(["Part"]);
+  await write(a.main, "keep.txt", "k");
+  await captureRevision(a.main, a.vault, { branchId: MAIN, summary: "V2", notes, workingFolders: a.folders });
+  await write(a.main, "Part", "v3-new");
+  await captureRevision(a.main, a.vault, { branchId: MAIN, summary: "V3", notes, workingFolders: a.folders });
+  await a.main.removeEntry(["Part"]);
+  await write(a.main, "PART", "v3-unsaved");
+  const ast = await openExistingVault(a.vault);
+  const abl = getBranchBaseline(ast, MAIN)!;
+  const asc = await scanForReplace(a.main, MAIN, abl);
+  const ap = buildReplacePlan(ast, asc, v1, ["Part"], "restore-file");
+  assert.equal(ap.ready, false);
+  const amsg = ap.blockers.join(" ");
+  assert.match(amsg, /different file/i);
+  assert.match(amsg, /Export/);
+  assert.doesNotMatch(amsg, /Rename "PART" back/i);
+  assert.doesNotMatch(amsg, /confirm the rename/i);
+
+  // State B (tracked): save Part (V1), rename to Other and confirm (V2), create PART (unsaved), Get V1 Part
+  const b = await makeProject();
+  await write(b.main, "Part", "v1");
+  await initializeProjectVault(b.main, b.vault, "Fix3-B");
+  const bv1 = (await captureRevision(b.main, b.vault, { branchId: MAIN, summary: "V1", notes, workingFolders: b.folders })).revision.manifest.revisionId;
+  await b.main.removeEntry(["Part"]);
+  await write(b.main, "Other", "v1");
+  const bst1 = await openExistingVault(b.vault);
+  const bbl1 = getBranchBaseline(bst1, MAIN)!;
+  const bsc1 = await scanBranchChanges(b.main, MAIN, bbl1);
+  const brev = createIdentityReview(bst1, bsc1, [{ from: "Part", to: "Other" }], []);
+  await captureRevision(b.main, b.vault, { branchId: MAIN, summary: "V2", notes, workingFolders: b.folders, identityReview: brev });
+  await write(b.main, "PART", "new-unsaved");
+  const bst2 = await openExistingVault(b.vault);
+  const bbl2 = getBranchBaseline(bst2, MAIN)!;
+  const bsc2 = await scanForReplace(b.main, MAIN, bbl2);
+  const bp = buildReplacePlan(bst2, bsc2, bv1, ["Part"], "restore-file");
+  assert.equal(bp.ready, false);
+  const bmsg = bp.blockers.join(" ");
+  assert.match(bmsg, /renamed since that version/i);
+  assert.match(bmsg, /Export/);
+  assert.doesNotMatch(bmsg, /Rename "PART" back/i);
+  assert.doesNotMatch(bmsg, /confirm the rename/i);
+});
+
+test("Fix3 P2-2: Discard file-against-folder never says remove or blocks saving; both routes keep bytes", async () => {
+  for (const [label, savedFile, tracked] of [
+    ["saved file Parts vs unsaved folder parts (tracked)", true, true],
+    ["saved folder Parts vs unsaved file parts (tracked)", false, true],
+    ["saved file Parts vs unsaved folder parts (legacy)", true, false],
+    ["saved folder Parts vs unsaved file parts (legacy)", false, false],
+  ] as const) {
+    const f = await makeProject();
+    if (savedFile) await write(f.main, "Parts", "saved-file-bytes");
+    else await f.main.getDirectory(["Parts"], { create: true });
+    await initializeProjectVault(f.main, f.vault, `Fix3-P2-2-${label}`);
+    if (!tracked) await f.vault.removeEntry(["components"], { recursive: true });
+    await captureRevision(f.main, f.vault, { branchId: MAIN, summary: "V1", notes, workingFolders: f.folders });
+    await f.main.removeEntry(["Parts"], { recursive: true });
+    if (savedFile) await write(f.main, "parts/only-copy.txt", "precious");
+    else await write(f.main, "parts", "precious");
+
+    const st = await openExistingVault(f.vault);
+    const bl = getBranchBaseline(st, MAIN)!;
+    const sc = await scanForReplace(f.main, MAIN, bl);
+    const dp = buildReplacePlan(st, sc, bl.revisionId, ["Parts", "parts"]);
+    assert.equal(dp.ready, false, label);
+    const msg = dp.blockers.join(" ");
+    assert.doesNotMatch(msg, /remove|delete/i, label);
+    assert.doesNotMatch(msg, /before .*saving/i, label);
+    assert.match(msg, /unsaved work/i, label);
+    assert.match(msg, /save a version/i, label);
+    assert.match(msg, /move it out of the working folder/i, label);
+
+    // Route 1: move out of working folder, then discard -> bytes kept outside, Discard succeeds
+    const outside = new InMemoryFileSystemAdapter("Outside");
+    if (savedFile) await write(outside, "only-copy.txt", await f.main.readFileText(["parts", "only-copy.txt"]));
+    else await write(outside, "parts", await f.main.readFileText(["parts"]));
+    await f.main.removeEntry(["parts"], { recursive: true });
+    const scMoved = await scanForReplace(f.main, MAIN, bl);
+    const dpMoved = buildReplacePlan(st, scMoved, bl.revisionId, ["Parts"]);
+    assert.equal(dpMoved.ready, true, `${label}: ${dpMoved.blockers.join(" ")}`);
+    await replaceWorkingFiles(f.vault, f.project, {
+      mode: "discard",
+      projectId: st.project.projectId,
+      branchId: MAIN,
+      targetRevisionId: bl.revisionId,
+      paths: ["Parts"],
+      expectedPlanHash: replacePlanHash(dpMoved),
+      workingFolders: f.folders,
+    });
+    assert.equal(
+      await outside.readFileText(savedFile ? ["only-copy.txt"] : ["parts"]),
+      "precious",
+      label,
+    );
+
+    // Route 2: put unsaved work back and save a version -> succeeds and keeps bytes
+    if (savedFile) {
+      await f.main.removeEntry(["Parts"]);
+      await write(f.main, "parts/only-copy.txt", "precious");
+    } else {
+      await f.main.removeEntry(["Parts"], { recursive: true });
+      await write(f.main, "parts", "precious");
+    }
+    await captureRevision(f.main, f.vault, { branchId: MAIN, summary: "Keep unsaved", notes, workingFolders: f.folders });
+    assert.equal(
+      await f.main.readFileText(savedFile ? ["parts", "only-copy.txt"] : ["parts"]),
+      "precious",
+      label,
+    );
+  }
+});
+
+test("Fix3 P3-1: empty folder or folder with only new files does not say confirm renamed files", async () => {
+  for (const [label, withNewFile] of [
+    ["empty folder", false],
+    ["only new file", true],
+  ] as const) {
+    const f = await makeProject();
+    await f.main.getDirectory(["Parts"], { create: true });
+    await initializeProjectVault(f.main, f.vault, `Fix3-P3-1-${label}`);
+    await captureRevision(f.main, f.vault, { branchId: MAIN, summary: "V1", notes, workingFolders: f.folders });
+    await f.main.removeEntry(["Parts"]);
+    if (withNewFile) await write(f.main, "parts/new.txt", "new");
+    else await f.main.getDirectory(["parts"], { create: true });
+    const st = await openExistingVault(f.vault);
+    const bl = getBranchBaseline(st, MAIN)!;
+    const sc = await scanForReplace(f.main, MAIN, bl);
+    const dp = buildReplacePlan(st, sc, bl.revisionId, withNewFile ? ["Parts", "parts", "parts/new.txt"] : ["Parts", "parts"]);
+    assert.equal(dp.ready, false, label);
+    const msg = dp.blockers.join(" ");
+    assert.doesNotMatch(msg, /confirm the renamed files/i, label);
+    assert.match(msg, /save a version/i, label);
+    // Following advice works cleanly
+    await captureRevision(f.main, f.vault, { branchId: MAIN, summary: "V2", notes, workingFolders: f.folders });
+    const st2 = await openExistingVault(f.vault);
+    const sc2 = await scanForReplace(f.main, MAIN, getBranchBaseline(st2, MAIN)!);
+    assert.equal(sc2.hasChanges, false, label);
+  }
 });

@@ -481,7 +481,7 @@ export function ChangesCaptureView({
                 <span className="file-path">{onDisk}</span> back to{" "}
                 <span className="file-path">{wanted}</span> in your file manager
                 {vaultState.components?.status === "available"
-                  ? ". To keep it, click Confirm rename under Renamed files first if it is the same document (or use Match to a new file if its contents changed), then save a version."
+                  ? ". To keep it, click Confirm rename under Renamed files first if it is the same document, then save a version."
                   : (
                     <>
                       , or save a version to keep <span className="file-path">{onDisk}</span>.

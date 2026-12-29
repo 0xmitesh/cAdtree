@@ -1229,15 +1229,20 @@ export function buildReplacePlan(
             (workingFiles.has(now) && targetDirs.has(wanted));
           if (mode === "discard") {
             if (fileVsFolder)
-              return `One is a file and the other is a folder, so renaming it cannot resolve this clash. Move or remove the extra item in your file manager before discarding or saving.`;
+              return `One is a file and the other is a folder, so renaming it cannot resolve this clash. The item on disk ("${now}") may be unsaved work. Save a version to keep it, or move it out of the working folder and then discard.`;
             const tracked = state.components?.status === "available";
+            const mayHaveRenames =
+              workingDirs.has(now) &&
+              targetDirs.has(wanted) &&
+              [...targetFiles.keys()].some((f) => f.startsWith(`${wanted}/`)) &&
+              [...workingFiles.keys()].some((f) => f.startsWith(`${now}/`));
             const keepStep = !tracked
               ? "To keep the new spelling, save a version."
               : workingFiles.has(now) && targetFiles.has(wanted)
                 ? `To keep "${now}", confirm the rename in Changes first if it is the same document (or use "Match to a new file..." if its contents changed), then save a version.`
-                : workingDirs.has(now) && targetDirs.has(wanted)
+                : mayHaveRenames
                   ? `To keep "${now}", confirm the renamed files inside it in Changes first (use "Match to a new file..." if their contents changed), then save a version.`
-                  : "To keep the new spelling, save a version.";
+                  : `To keep "${now}", save a version.`;
             return `To undo the change, rename it back to "${wanted}" in your file manager. ${keepStep}`;
           }
           return fileVsFolder
@@ -1322,16 +1327,6 @@ function restoredComponent(
     throw new Error(
       "File records are unavailable for the latest saved version of this case. Export that version to get the older file.",
     );
-  if (diskPath !== path && !current.files.some((file) => file.path === diskPath)) {
-    const inBaseline = current.files.some((file) => file.path === path);
-    throw new Error(
-      `"${diskPath}" (spelled "${path}" in that version) is not in the latest saved version, so saving it would split file tracking. Rename "${diskPath}" back to "${path}" in your file manager and try again${
-        inBaseline
-          ? `, confirm the rename in Changes (use "Match to a new file..." if its contents changed) and then save`
-          : ""
-      }, or use "Export a copy".`,
-    );
-  }
   if (
     current.files.some(
       (file) => file.componentId === componentId && file.path !== path && file.path !== diskPath,
@@ -1349,6 +1344,14 @@ function restoredComponent(
         ? `"${diskPath}" (spelled "${path}" in that version) is tracked as a different file. Get this version cannot swap file identities yet. Export that version, or create a design case from it, to get the older file.`
         : "A different file now uses this name. Get this version cannot swap file identities yet. Export that version, or create a design case from it, to get the older file.",
     );
+  if (diskPath !== path && !current.files.some((file) => file.path === diskPath)) {
+    const confirmStep = current.files.some((file) => file.path === path)
+      ? ` Or confirm the rename in Changes (use "Match to a new file..." if its contents changed), save a version, and get that version again.`
+      : "";
+    throw new Error(
+      `"${diskPath}" (spelled "${path}" in that version) is not in the latest saved version, so saving it would split file tracking. Rename "${diskPath}" back to "${path}" in your file manager and try again.${confirmStep} Or use "Export a copy".`,
+    );
+  }
   return componentId;
 }
 
