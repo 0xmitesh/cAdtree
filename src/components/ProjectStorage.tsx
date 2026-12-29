@@ -47,7 +47,7 @@ export function ProjectStorage({ check }: { check: CheckCopies }) {
       </div>
       {error && <Notice type="error">{error}</Notice>}
       {(report || running) && (
-        <Modal title={finished ? "Storage cleanup" : "Review extra copies"} busy={busy} onClose={close}>
+        <Modal title={finished ? "Storage cleanup" : busy && report ? "Removing extra copies" : "Review extra copies"} busy={busy} onClose={close}>
           {running && (
             <>
               <p role="status"><strong>{progress}</strong></p>

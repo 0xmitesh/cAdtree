@@ -758,7 +758,7 @@ export function applicationCaptureBlock(
     (op) => op.status === "applied",
   );
   if (blocked.some(op => op.status === "unavailable"))
-    return "Saving is unavailable because records of a change cannot be read. Check the details above.";
+    return "Saving is unavailable because cAdtree could not verify the records of a change.";
   return blocked.length || pending.length > 1
     ? "An unfinished change to your files blocks saving. Choose Put files back as they were, or look at the kept copies, first."
     : undefined;
