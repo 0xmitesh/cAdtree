@@ -1069,32 +1069,6 @@ export function buildReplacePlan(
       if (!targetFiles.has(path))
         throw new Error(`That version has no file at ${path}.`);
       const diskPath = pairByWanted.get(path)?.onDisk ?? path;
-      const targetId = state.components?.status === "available"
-        ? state.components.revisions[target.revisionId]?.files.find((f) => f.path === path)?.componentId
-        : undefined;
-      if (diskPath !== path && state.components?.status === "available") {
-        const atDisk = (state.applicationOperations ?? []).find((op) => {
-          const plan = op.record?.plan;
-          const action = plan?.actions.find((a) => a.after);
-          const current = action && workingFiles.get(action.path);
-          return op.status === "done" &&
-            op.destinationBranchId === branchId &&
-            plan?.mode === "restore-file" &&
-            plan.componentId &&
-            plan.componentId !== targetId &&
-            plan.destinationRevisionId === baseline.revisionId &&
-            (action!.path === diskPath || action!.path === path) &&
-            (notRead(action!.path) || (current && sameBytes(current, action!.after)));
-        });
-        if (atDisk) {
-          const p = atDisk.record!.plan.actions.find((a) => a.after)!.path;
-          if (notRead(p)) {
-            unread = true;
-            throw new Error(`Can't read ${p}, which may already hold a different file.`);
-          }
-          throw new Error(`A different file is already back at "${p}". Save or discard that first.`);
-        }
-      }
       componentId = restoredComponent(state, target.revisionId, baseline.revisionId, path, diskPath);
       const elsewhere = componentId
         ? (state.applicationOperations ?? []).flatMap((op) => {
@@ -1249,16 +1223,27 @@ export function buildReplacePlan(
         [...workingDirs, ...targetDirs, ...baseline.directories, ...creates, ...removes],
         scan.errors.map((error) => error.path),
         new Set(),
-        (now, wanted) =>
-          mode === "discard"
-            ? `To undo the change, rename it back to "${wanted}" in your file manager. ${
-                state.components?.status === "available" && workingFiles.has(now) && targetFiles.has(wanted)
-                  ? `To keep "${now}", confirm the rename in Changes first if it is the same document (or use "Match to a new file..." if its contents changed), then save a version.`
-                  : "To keep the new spelling, save a version."
-              }`
-            : (workingDirs.has(now) && targetFiles.has(wanted)) || (workingFiles.has(now) && targetDirs.has(wanted))
-              ? `Use "Export a copy" to get the older file.`
-              : `Rename "${now}" to "${wanted}" in your file manager and try again, or use "Export a copy".`,
+        (now, wanted) => {
+          const fileVsFolder =
+            (workingDirs.has(now) && targetFiles.has(wanted)) ||
+            (workingFiles.has(now) && targetDirs.has(wanted));
+          if (mode === "discard") {
+            if (fileVsFolder)
+              return `One is a file and the other is a folder, so renaming it cannot resolve this clash. Move or remove the extra item in your file manager before discarding or saving.`;
+            const tracked = state.components?.status === "available";
+            const keepStep = !tracked
+              ? "To keep the new spelling, save a version."
+              : workingFiles.has(now) && targetFiles.has(wanted)
+                ? `To keep "${now}", confirm the rename in Changes first if it is the same document (or use "Match to a new file..." if its contents changed), then save a version.`
+                : workingDirs.has(now) && targetDirs.has(wanted)
+                  ? `To keep "${now}", confirm the renamed files inside it in Changes first (use "Match to a new file..." if their contents changed), then save a version.`
+                  : "To keep the new spelling, save a version.";
+            return `To undo the change, rename it back to "${wanted}" in your file manager. ${keepStep}`;
+          }
+          return fileVsFolder
+            ? `Use "Export a copy" to get the older file.`
+            : `Rename "${now}" to "${wanted}" in your file manager and try again, or use "Export a copy".`;
+        },
         mode === "discard" ? "was saved as" : "is spelled",
         mode === "discard" ? "" : " in that version",
       ),
@@ -1337,10 +1322,16 @@ function restoredComponent(
     throw new Error(
       "File records are unavailable for the latest saved version of this case. Export that version to get the older file.",
     );
-  if (diskPath !== path && !current.files.some((file) => file.path === diskPath))
+  if (diskPath !== path && !current.files.some((file) => file.path === diskPath)) {
+    const inBaseline = current.files.some((file) => file.path === path);
     throw new Error(
-      `"${diskPath}" (spelled "${path}" in that version) is not in the latest saved version, so saving it would lose file tracking. Confirm rename or save first, or use "Export a copy".`,
+      `"${diskPath}" (spelled "${path}" in that version) is not in the latest saved version, so saving it would split file tracking. Rename "${diskPath}" back to "${path}" in your file manager and try again${
+        inBaseline
+          ? `, confirm the rename in Changes (use "Match to a new file..." if its contents changed) and then save`
+          : ""
+      }, or use "Export a copy".`,
     );
+  }
   if (
     current.files.some(
       (file) => file.componentId === componentId && file.path !== path && file.path !== diskPath,

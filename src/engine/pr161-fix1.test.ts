@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { InMemoryFileSystemAdapter, type FileSystemDirectoryAdapter } from "./fs-adapter";
 import { initializeProjectVault, openExistingVault } from "./vault-service";
 import { captureRevision } from "./revision-service";
-import { enableComponentTracking } from "./component-identity";
+import { createIdentityReview, enableComponentTracking, possibleRenames } from "./component-identity";
 import { getBranchBaseline } from "./branch-state";
 import { scanBranchChanges } from "./scanner";
 import {
@@ -16,7 +16,6 @@ import {
 import { replaceWorkingFiles, scanForReplace } from "./application-service";
 import { branchApplications } from "./application-records";
 import { scenarioState } from "../../tests/history-data";
-import { createDesignBranch } from "./branch-service";
 
 const notes = { problem: "", modification: "Saved", observations: "" };
 const MAIN = "branch-main";
@@ -64,7 +63,7 @@ test("F1: second Get over an unsaved restored file with a different ID is refuse
   const sc2 = await scanForReplace(f.main, MAIN, b2);
   const p2 = buildReplacePlan(s2, sc2, v1, ["Part"], "restore-file");
   assert.equal(p2.ready, false, "second Get with different ID must be refused");
-  assert.match(p2.blockers.join(" "), /different file|already back/i);
+  assert.match(p2.blockers.join(" "), /not in the latest saved version|different file|already back/i);
 });
 
 test("F2: paired Get is refused when disk path is absent from baseline (would lose ID on save)", async () => {
@@ -200,7 +199,7 @@ test("F11: Get this version file-against-folder clash offers Export, not rename-
   assert.doesNotMatch(msg, /Rename "parts" to "Parts"/);
 });
 
-test("Size-answer P1/P2: ordinary same-name Gets match main behavior and message ordering", async () => {
+test("guard: Size-answer P1/P2: ordinary same-name Gets match main behavior and message ordering", async () => {
   const f = await makeProject();
   await write(f.main, "Part", "v1");
   await write(f.main, "keep.txt", "k");
@@ -252,7 +251,7 @@ test("Size-answer P3: Discard clash blocker names Confirm rename for tracked fil
   assert.equal(fp.ready, false);
   assert.match(fp.blockers.join(" "), /confirm the rename in Changes first/i);
 
-  // Tracked folder clash
+  // Tracked folder clash (P2-B: must advise confirming the renamed files inside it first, then saving)
   const d = await makeProject();
   await write(d.main, "Parts/a.txt", "1");
   await initializeProjectVault(d.main, d.vault, "TrackedFolder");
@@ -264,7 +263,8 @@ test("Size-answer P3: Discard clash blocker names Confirm rename for tracked fil
   const dsc = await scanForReplace(d.main, MAIN, dbl);
   const dp = buildReplacePlan(dst, dsc, dbl.revisionId, ["Parts", "parts", "Parts/a.txt", "parts/a.txt"]);
   assert.equal(dp.ready, false);
-  assert.doesNotMatch(dp.blockers.join(" "), /confirm the rename/i);
+  assert.match(dp.blockers.join(" "), /confirm the renamed files inside it in Changes first/i);
+  assert.match(dp.blockers.join(" "), /Match to a new file/i);
 
   // Legacy file clash
   const l = await makeProject();
@@ -297,4 +297,155 @@ test("Size-answer P4: reverse file-on-disk vs folder-in-target clash offers Expo
   const msg = plan.blockers.join(" ");
   assert.match(msg, /Export a copy/);
   assert.doesNotMatch(msg, /Rename "parts" to "Parts"/);
+});
+
+test("Fix2 P2-A: Get refusal drops 'or save first', names Match to a new file, and following every route works", async () => {
+  // Route 1: unsaved hand rename + edit (Part -> PART), tracked project
+  const f = await makeProject();
+  await write(f.main, "Part", "v1");
+  await initializeProjectVault(f.main, f.vault, "P2A");
+  const v1 = (await captureRevision(f.main, f.vault, { branchId: MAIN, summary: "V1", notes, workingFolders: f.folders })).revision.manifest.revisionId;
+  await f.main.removeEntry(["Part"]);
+  await write(f.main, "PART", "edited");
+  const st = await openExistingVault(f.vault);
+  const bl = getBranchBaseline(st, MAIN)!;
+  const sc = await scanForReplace(f.main, MAIN, bl);
+  const blocked = buildReplacePlan(st, sc, v1, ["Part"], "restore-file");
+  assert.equal(blocked.ready, false);
+  const msg = blocked.blockers.join(" ");
+  assert.doesNotMatch(msg, /or save first/i);
+  assert.match(msg, /Match to a new file/);
+  assert.match(msg, /Rename "PART" back to "Part"/);
+
+  // Follow route A: rename PART back to Part -> Get succeeds
+  await f.main.removeEntry(["PART"]);
+  await write(f.main, "Part", "edited");
+  const scBack = await scanForReplace(f.main, MAIN, bl);
+  const backPlan = buildReplacePlan(st, scBack, v1, ["Part"], "restore-file");
+  assert.equal(backPlan.ready, true, backPlan.blockers.join(" "));
+
+  // Follow route B: confirm rename (manual match because bytes changed), save V2 -> Get succeeds and keeps ID
+  await f.main.removeEntry(["Part"]);
+  await write(f.main, "PART", "edited");
+  const sScan = await scanBranchChanges(f.main, MAIN, bl);
+  assert.deepEqual(possibleRenames(sScan), [{ from: "Part", candidates: [] }]);
+  const idBefore = st.components!.revisions[v1].files.find((x) => x.path === "Part")!.componentId;
+  const rev = createIdentityReview(st, sScan, [{ from: "Part", to: "PART" }], []);
+  const v2 = (await captureRevision(f.main, f.vault, { branchId: MAIN, summary: "V2", notes, workingFolders: f.folders, identityReview: rev })).revision.manifest.revisionId;
+  const st2 = await openExistingVault(f.vault);
+  assert.equal(st2.components!.revisions[v2].files.find((x) => x.path === "PART")!.componentId, idBefore);
+  const sc2 = await scanForReplace(f.main, MAIN, getBranchBaseline(st2, MAIN)!);
+  const getAfter = buildReplacePlan(st2, sc2, v1, ["Part"], "restore-file");
+  assert.equal(getAfter.ready, true, getAfter.blockers.join(" "));
+
+  // Route 2: latest save has neither spelling -> must NOT promise Confirm rename
+  const g = await makeProject();
+  await write(g.main, "Part", "v1");
+  await initializeProjectVault(g.main, g.vault, "P2A-deleted");
+  const gv1 = (await captureRevision(g.main, g.vault, { branchId: MAIN, summary: "V1", notes, workingFolders: g.folders })).revision.manifest.revisionId;
+  await g.main.removeEntry(["Part"]);
+  await write(g.main, "other.txt", "o");
+  await captureRevision(g.main, g.vault, { branchId: MAIN, summary: "V2", notes, workingFolders: g.folders });
+  await write(g.main, "PART", "unsaved");
+  const gst = await openExistingVault(g.vault);
+  const gbl = getBranchBaseline(gst, MAIN)!;
+  const gsc = await scanForReplace(g.main, MAIN, gbl);
+  const gBlocked = buildReplacePlan(gst, gsc, gv1, ["Part"], "restore-file");
+  assert.equal(gBlocked.ready, false);
+  assert.doesNotMatch(gBlocked.blockers.join(" "), /confirm the rename/i);
+  assert.doesNotMatch(gBlocked.blockers.join(" "), /or save first/i);
+  assert.match(gBlocked.blockers.join(" "), /Rename "PART" back to "Part"/);
+  // Follow advice: rename back to Part -> Get succeeds
+  await g.main.removeEntry(["PART"]);
+  await write(g.main, "Part", "unsaved");
+  const gscBack = await scanForReplace(g.main, MAIN, gbl);
+  assert.equal(buildReplacePlan(gst, gscBack, gv1, ["Part"], "restore-file").ready, true);
+
+  // Legacy project: Get is ready directly
+  const lg = await makeProject();
+  await write(lg.main, "Part", "v1");
+  await initializeProjectVault(lg.main, lg.vault, "P2A-legacy");
+  await lg.vault.removeEntry(["components"], { recursive: true });
+  const lv1 = (await captureRevision(lg.main, lg.vault, { branchId: MAIN, summary: "V1", notes, workingFolders: lg.folders })).revision.manifest.revisionId;
+  await lg.main.removeEntry(["Part"]);
+  await write(lg.main, "PART", "edited");
+  const lst = await openExistingVault(lg.vault);
+  const lsc = await scanForReplace(lg.main, MAIN, getBranchBaseline(lst, MAIN)!);
+  assert.equal(buildReplacePlan(lst, lsc, lv1, ["Part"], "restore-file").ready, true);
+});
+
+test("Fix2 P2-B: tracked folder Discard advice route preserves file IDs; legacy has no Confirm rename", async () => {
+  // Tracked: Parts/a.txt -> parts/a.txt
+  const f = await makeProject();
+  await write(f.main, "Parts/a.txt", "1");
+  await initializeProjectVault(f.main, f.vault, "P2B-tracked");
+  const v1 = (await captureRevision(f.main, f.vault, { branchId: MAIN, summary: "V1", notes, workingFolders: f.folders })).revision.manifest.revisionId;
+  await f.main.removeEntry(["Parts"], { recursive: true });
+  await write(f.main, "parts/a.txt", "1");
+  const st = await openExistingVault(f.vault);
+  const bl = getBranchBaseline(st, MAIN)!;
+  const sc = await scanForReplace(f.main, MAIN, bl);
+  const dp = buildReplacePlan(st, sc, bl.revisionId, ["Parts", "parts", "Parts/a.txt", "parts/a.txt"]);
+  assert.equal(dp.ready, false);
+  assert.match(dp.blockers.join(" "), /confirm the renamed files inside it in Changes first/i);
+  const idBefore = st.components!.revisions[v1].files.find((x) => x.path === "Parts/a.txt")!.componentId;
+  const sScan = await scanBranchChanges(f.main, MAIN, bl);
+  const rev = createIdentityReview(st, sScan, [{ from: "Parts/a.txt", to: "parts/a.txt" }], []);
+  const v2 = (await captureRevision(f.main, f.vault, { branchId: MAIN, summary: "V2", notes, workingFolders: f.folders, identityReview: rev })).revision.manifest.revisionId;
+  const st2 = await openExistingVault(f.vault);
+  assert.equal(st2.components!.revisions[v2].files.find((x) => x.path === "parts/a.txt")!.componentId, idBefore);
+
+  // Legacy: Parts/a.txt -> parts/a.txt (no Confirm rename advice, saving works cleanly)
+  const lg = await makeProject();
+  await write(lg.main, "Parts/a.txt", "1");
+  await initializeProjectVault(lg.main, lg.vault, "P2B-legacy");
+  await lg.vault.removeEntry(["components"], { recursive: true });
+  await captureRevision(lg.main, lg.vault, { branchId: MAIN, summary: "V1", notes, workingFolders: lg.folders });
+  await lg.main.removeEntry(["Parts"], { recursive: true });
+  await write(lg.main, "parts/a.txt", "1");
+  const lst = await openExistingVault(lg.vault);
+  const lbl = getBranchBaseline(lst, MAIN)!;
+  const lsc = await scanForReplace(lg.main, MAIN, lbl);
+  const ldp = buildReplacePlan(lst, lsc, lbl.revisionId, ["Parts", "parts", "Parts/a.txt", "parts/a.txt"]);
+  assert.equal(ldp.ready, false);
+  assert.doesNotMatch(ldp.blockers.join(" "), /confirm the rename/i);
+  assert.match(ldp.blockers.join(" "), /To keep the new spelling, save a version/);
+  await captureRevision(lg.main, lg.vault, { branchId: MAIN, summary: "V2", notes, workingFolders: lg.folders });
+  const lst2 = await openExistingVault(lg.vault);
+  const lsc2 = await scanForReplace(lg.main, MAIN, getBranchBaseline(lst2, MAIN)!);
+  assert.equal(lsc2.hasChanges, false);
+});
+
+test("Fix2 P3-1: Discard file-against-folder clash does not advise renaming it back", async () => {
+  // Saved folder Parts, file parts on disk
+  const f = await makeProject();
+  await f.main.getDirectory(["Parts"], { create: true });
+  await initializeProjectVault(f.main, f.vault, "P3-1-a");
+  await captureRevision(f.main, f.vault, { branchId: MAIN, summary: "V1", notes, workingFolders: f.folders });
+  await f.main.removeEntry(["Parts"]);
+  await write(f.main, "parts", "file");
+  const st = await openExistingVault(f.vault);
+  const bl = getBranchBaseline(st, MAIN)!;
+  const sc = await scanForReplace(f.main, MAIN, bl);
+  const dp = buildReplacePlan(st, sc, bl.revisionId, ["Parts", "parts"]);
+  assert.equal(dp.ready, false);
+  assert.doesNotMatch(dp.blockers.join(" "), /rename it back/i);
+  assert.doesNotMatch(dp.blockers.join(" "), /confirm the rename/i);
+  assert.match(dp.blockers.join(" "), /One is a file and the other is a folder/i);
+
+  // Reverse: saved file Parts, folder parts on disk
+  const g = await makeProject();
+  await write(g.main, "Parts", "file");
+  await initializeProjectVault(g.main, g.vault, "P3-1-b");
+  await captureRevision(g.main, g.vault, { branchId: MAIN, summary: "V1", notes, workingFolders: g.folders });
+  await g.main.removeEntry(["Parts"]);
+  await g.main.getDirectory(["parts"], { create: true });
+  const gst = await openExistingVault(g.vault);
+  const gbl = getBranchBaseline(gst, MAIN)!;
+  const gsc = await scanForReplace(g.main, MAIN, gbl);
+  const gdp = buildReplacePlan(gst, gsc, gbl.revisionId, ["Parts", "parts"]);
+  assert.equal(gdp.ready, false);
+  assert.doesNotMatch(gdp.blockers.join(" "), /rename it back/i);
+  assert.doesNotMatch(gdp.blockers.join(" "), /confirm the rename/i);
+  assert.match(gdp.blockers.join(" "), /One is a file and the other is a folder/i);
 });
