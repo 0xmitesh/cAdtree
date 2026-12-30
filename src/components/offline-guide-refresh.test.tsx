@@ -119,7 +119,7 @@ test("creating a workspace and a project writes the home Index, and the project'
   await idle(ui);
   const root = (await openHome(home)).workspaces[0].workspace!.root as InMemoryFileSystemAdapter;
   const container = (await openWorkspace(root)).projects[0].containerPath.split("/");
-  await waitFor(async () => assert.match(await readText(root, [...container, MAP]), /Project: New design/));
+  await waitFor(async () => assert.match(await readText(root, [...container, MAP]), /cAdtree project map: New design/));
   await waitFor(async () => assert.match(await readText(home, [INDEX]), /New design/));
   assert.match(await readText(home, [INDEX]), /_MAP cAdtree\.txt/);
 });
@@ -212,7 +212,7 @@ test("bringing a workspace into the home rewrites the Maps its projects were cop
   await idle(ui);
   const copy = (await openHome(home)).workspaces[0].workspace!.root as InMemoryFileSystemAdapter;
   const copied = (await openWorkspace(copy)).projects[0].containerPath.split("/");
-  await waitFor(async () => assert.match(await readText(copy, [...copied, MAP]), /Project: Actuator/));
+  await waitFor(async () => assert.match(await readText(copy, [...copied, MAP]), /cAdtree project map: Actuator/));
   assert.doesNotMatch(await readText(copy, [...copied, MAP]), /STALE/);
   assert.match(await readText(original, [...container, MAP]), /STALE/, "the original is never touched");
 });

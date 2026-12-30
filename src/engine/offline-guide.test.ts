@@ -11,7 +11,7 @@ import { createReferenceReview } from './references';
 import { scanBranchChanges } from './scanner';
 import {
   OFFLINE_GUIDE_FORMAT_VERSION, buildFileHistoryCsv, buildProjectMap, buildRevisionListing, fileHistoryPath, projectMapPath,
-  refreshProjectGuide, versionChanges, versionFileNames, versionFilePath,
+  refreshProjectGuide, versionChanges, versionFileNames, versionFilePath, versionGraphLines,
 } from './offline-guide';
 import { INTERNAL_PATH_TEMPLATES, internalReserve } from './path-budget';
 import type { VaultState } from './types';
@@ -275,6 +275,7 @@ test('project map: an empty project, unfinished attempts, a damaged or unwritten
   const project = await createProject(root, 'New design');
   const empty = buildProjectMap({ generatedAt: GENERATED, projectName: 'New design', projectFolder: 'New design', state: project.vaultState, workingLeaves: { 'branch-main': 'main' } });
   assert.match(empty, /VERSIONS \(0, newest first\)\r\n {2}No saved versions yet\./);
+  assert.match(empty, /VERSION GRAPH [^\r]*\r\n {2}No saved versions yet\./);
   assert.match(empty, /Main {3}\(no saved versions yet\)/);
   assert.match(empty, /FILE HISTORY \(0 files: [^\r]*\)\r\n {2}\(none\)/);
 
@@ -287,6 +288,44 @@ test('project map: an empty project, unfinished attempts, a damaged or unwritten
   assert.match(text, /This version record is damaged, so it has no version file\./);
   assert.match(text, /_VERSIONS cAdtree\/V2\.txt could not be written this time\./);
   assert.match(text, /Lighter collar {3}not found/);
+});
+
+test('version graph: one column per case, newest at the top, a design case joins the version it started from', async () => {
+  const f = await fixture();
+  const state = structuredClone(f.project.vaultState);
+  const revisions = [...state.revisions].sort((a, b) => a.manifest.captureCompletedAt.localeCompare(b.manifest.captureCompletedAt));
+  const summary = revisions[1]!.manifest.summary;
+  const first = versionGraphLines(state, revisions);
+  assert.deepEqual(first.slice(0, 3), ['Main', '|  Lighter collar [hidden]', '|  |']);
+  assert.match(first[3]!, /^\*  \|   V2   Lighter collar with a very/);
+  assert.ok(first[3]!.endsWith('…') && first[3]!.length <= 98, first[3]);
+  assert.equal(first[4], "*--'   V1   Base");
+  assert.ok(summary.length > 0);
+
+  // A third case also started from V1: both join V1 on the same row.
+  const second = structuredClone(revisions[1]!);
+  Object.assign(second.manifest, {
+    revisionId: '20991231-000000-zzzzzz', branchId: '20991231-000000-yyyyyy', displayNumber: 3, summary: 'Wider jaw',
+    parentRevisionId: f.revisionIds[0], captureCompletedAt: '2099-12-31T00:00:00.000Z',
+  });
+  state.revisions.push(second);
+  state.branches.push({ ...state.branches.find((b) => b.branchId === f.caseId)!, branchId: '20991231-000000-yyyyyy', name: 'Wider jaw', startingRevisionId: f.revisionIds[0]!, createdAt: '2099-12-30T00:00:00.000Z' });
+  const lines = versionGraphLines(state, [...revisions, second]);
+  assert.deepEqual(lines.slice(0, 4), ['Main', '|  Lighter collar [hidden]', '|  |  Wider jaw', '|  |  |']);
+  assert.equal(lines[4], '|  |  *   V3   Wider jaw');
+  assert.match(lines[5]!, /^\*  \|  \|   V2   /);
+  assert.equal(lines[6], "*--'--'   V1   Base");
+  // In the Map, the graph comes before the cases.
+  const map = buildProjectMap({ generatedAt: GENERATED, projectName: 'P', projectFolder: 'P', state, workingLeaves: {} });
+  assert.ok(map.indexOf('VERSION GRAPH') > 0 && map.indexOf('VERSION GRAPH') < map.indexOf('\r\nCASES'));
+  assert.ok(map.includes("\r\n  *--'--'   V1   Base\r\n"));
+  // Started from V2 instead, its fork crosses the hidden case's line.
+  state.branches.at(-1)!.startingRevisionId = f.revisionIds[1]!;
+  second.manifest.parentRevisionId = f.revisionIds[1]!;
+  const crossing = versionGraphLines(state, [...revisions, second]);
+  assert.match(crossing[5]!, /^\*--\+--'   V2   /);
+  assert.equal(crossing[6], "*--'      V1   Base");
+  assert.ok(map.split('\r\n').every((l) => l.length <= 100));
 });
 
 test('version file names: V<number>.txt, a clash gets (2), damaged records get none', async () => {

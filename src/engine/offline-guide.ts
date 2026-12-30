@@ -438,6 +438,10 @@ export function buildProjectMap(input: ProjectMapInput): string {
   doc.section('LATEST FILES (ordinary folders: copy one and open it in the app you use)');
   for (const branch of branches) doc.line(`${fit(branch.name, caseWidth)}   ${workingPath(branch.branchId)}`, 2);
 
+  doc.section('VERSION GRAPH (newest at the top; * is a saved version, --\' is where a case started)');
+  if (!revisions.length) doc.line('No saved versions yet.', 2);
+  else for (const line of versionGraphLines(state, revisions)) doc.line(line, 2);
+
   doc.section('CASES (versions in the order they were saved)');
   for (const branch of branches) {
     const lifecycle = caseLifecycle(state, branch.branchId);
@@ -519,6 +523,81 @@ export function buildProjectMap(input: ProjectMapInput): string {
   for (const bullet of bullets) doc.para(bullet, 2, '- ');
   doc.line(`The full guide is ${HOME_README_FILENAME} in the cAdtree home folder.`, 2);
   return doc.text();
+}
+
+/**
+ * VERSION GRAPH: one column per case (Main first), versions newest at the top, ASCII only so it reads in any
+ * editor. `*` is a saved version, `|` a case's line, and `--'` where a design case started from a version on
+ * another case. The Map is rewritten after every save and case change, so the graph follows by itself.
+ */
+export function versionGraphLines(state: VaultState, revisions: ReconstructedRevision[], width = WRAP - 2): string[] {
+  const rows = [...revisions].reverse();
+  const caseOrder = [...state.branches].sort(
+    (a, b) => Number(b.isMain) - Number(a.isMain) || compare(a.createdAt, b.createdAt) || compare(a.branchId, b.branchId),
+  );
+  const laneIds = caseOrder.map((branch) => branch.branchId);
+  for (const revision of rows) if (!laneIds.includes(revision.manifest.branchId)) laneIds.push(revision.manifest.branchId);
+  const rowOf = new Map(rows.map((revision, index) => [revision.manifest.revisionId, index]));
+
+  const lanes = laneIds.map((branchId) => {
+    const branch = state.branches.find((candidate) => candidate.branchId === branchId);
+    const own = rows.flatMap((revision, index) => (revision.manifest.branchId === branchId ? [index] : []));
+    const start = branch?.startingRevisionId ?? null;
+    const forkRow = start !== null ? rowOf.get(start) : undefined;
+    const forkFrom = forkRow !== undefined ? laneIds.indexOf(rows[forkRow]!.manifest.branchId) : -1;
+    const lifecycle = branch ? caseLifecycle(state, branchId) : undefined;
+    const marks = [
+      lifecycle?.status === 'archived' ? '[hidden]' : '',
+      start !== null && forkRow === undefined ? `[from ${start}, not found]` : '',
+      !own.length && forkRow === undefined ? '(no versions yet)' : '',
+    ].filter(Boolean);
+    return {
+      name: [branch ? oneLine(branch.name) : 'Unknown case', ...marks].join(' '),
+      own: new Set(own),
+      /** Last row (from the top) the line runs down to: the fork, else its oldest version, else none. */
+      bottom: forkRow !== undefined && forkFrom >= 0 ? forkRow : own.length ? Math.max(...own) : -1,
+      forkRow: forkFrom >= 0 ? forkRow : undefined,
+      forkFrom,
+    };
+  });
+
+  const cell = (lane: number, row: number): string => {
+    const info = lanes[lane]!;
+    if (info.own.has(row)) return '*';
+    if (row === info.forkRow) return "'";
+    return row < info.bottom ? '|' : ' ';
+  };
+  const graphWidth = lanes.length * 3 - 2;
+  const render = (cells: string[], links: boolean[]): string =>
+    cells.map((char, index) => (index < cells.length - 1 ? char + (links[index] ? '--' : '  ') : char)).join('');
+
+  const out: string[] = [];
+  // Staggered labels: each case's name sits above its column, with the lines of the cases before it.
+  lanes.forEach((lane, index) => {
+    const before = lanes.slice(0, index).map((other) => (other.bottom >= 0 ? '|' : ' '));
+    out.push(`${before.map((char) => `${char}  `).join('')}${lane.name}`);
+  });
+  out.push(render(lanes.map((lane) => (lane.bottom >= 0 ? '|' : ' ')), []).trimEnd());
+
+  rows.forEach((revision, row) => {
+    const cells = lanes.map((_, lane) => cell(lane, row));
+    const links = lanes.map(() => false);
+    lanes.forEach((lane, index) => {
+      if (lane.forkRow !== row) return;
+      const [from, to] = [Math.min(lane.forkFrom, index), Math.max(lane.forkFrom, index)];
+      for (let column = from; column < to; column++) links[column] = true;
+      for (let column = from + 1; column < to; column++) {
+        if (cells[column] === '|') cells[column] = '+';
+        else if (cells[column] === ' ') cells[column] = '-';
+      }
+    });
+    const graph = render(cells, links).padEnd(graphWidth);
+    const label = `${versionName(revision)}`;
+    const room = width - graphWidth - 3 - widthOf(label) - 3;
+    const summary = room >= 12 ? `   ${truncate(revision.manifest.summary, room) || NONE}` : '';
+    out.push(`${graph}   ${label}${summary}`.trimEnd());
+  });
+  return out;
 }
 
 /** FILE HISTORY: every file path ever saved, then the versions where it was new, changed or removed. */
@@ -701,7 +780,7 @@ export function buildHomeReadme(input: HomeReadmeInput): string {
     ['    .cadtree-workspace.json', "the workspace's identity record (leave alone)"],
     ['    projects/', ''],
     ['      <Project>/', 'one project'],
-    ['        _MAP cAdtree.txt', "the project's Map: cases, versions, file history"],
+    ['        _MAP cAdtree.txt', "the project's Map: version graph, file history"],
     ['        _VERSIONS cAdtree/V3.txt', 'one version in full: changes, notes, every file'],
     ['        _FILE HISTORY cAdtree.csv', 'every file change, for a spreadsheet'],
     ['        _RESTORE cAdtree.html', 'restores files or a version (use Chrome or Edge)'],
@@ -717,7 +796,8 @@ export function buildHomeReadme(input: HomeReadmeInput): string {
   doc.line().para(
     'Folder names are the readable names chosen in cAdtree. cAdtree identifies workspaces and projects by IDs stored ' +
       'in their records, not by their folder names. Each project also has its own short guide: the Map (_MAP ' +
-      'cAdtree.txt) lists its cases, every version, the versions where each file changed and its references, and ' +
+      'cAdtree.txt) draws a graph of its cases and versions, lists every version, the versions where each file ' +
+      'changed and its references, and ' +
       'repeats how to recover without cAdtree. Each version has its own file in _VERSIONS cAdtree, named by its number. ' +
       'The restore page (_RESTORE cAdtree.html) does the recovery for you in a web browser.',
   );
