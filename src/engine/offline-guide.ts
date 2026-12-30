@@ -249,7 +249,66 @@ export function versionFileNames(state: VaultState): Map<string, string> {
   return names;
 }
 
-const READ_ONLY_NOTE = 'cAdtree writes this file for reading only. If it disagrees with the vault, the vault is right.';
+const READ_ONLY_NOTE = 'The vault is the true record: if this file ever disagrees with it, the vault is right.';
+/** Width of the section rules; narrower than WRAP so the boxes fit a default Notepad window. */
+const RULE = 80;
+/** Labels of key/value lines in the guide are padded to this width, so the values line up. */
+const LABEL = 18;
+
+/** A field: `Label:` padded, then the value; multi-line values continue under the value column. */
+function field(doc: Doc, label: string, value: string, indent = 2): void {
+  const parts = splitLines(value);
+  const empty = parts.every((part) => !part.trim());
+  const room = WRAP - indent - LABEL;
+  // Each line of the value is wrapped at word boundaries to fit beside the label column.
+  const wrapped = (empty ? [NONE] : parts).flatMap((part) => {
+    const out: string[] = [];
+    let current = '';
+    for (const word of part.split(' ')) {
+      if (current && widthOf(current) + 1 + widthOf(word) > room) {
+        out.push(current);
+        current = word;
+      } else {
+        current = current ? `${current} ${word}` : word;
+      }
+    }
+    out.push(current);
+    return out;
+  });
+  const [first, ...rest] = wrapped;
+  doc.line(`${`${label}:`.padEnd(LABEL)}${first}`, indent);
+  for (const part of rest) doc.line(part, indent + LABEL);
+}
+
+/** A numbered section: a blank line, a rule of `=`, the title, another rule. */
+function sectionBox(doc: Doc, title: string): void {
+  const shown = title.toUpperCase().replace(/CADTREE/g, 'cAdtree');
+  doc.line().line('='.repeat(RULE)).line(` ${shown}`).line('='.repeat(RULE));
+}
+
+/** One entry inside a section (a version, a case): a blank line, the title, a rule of `-`. */
+function entryHeading(doc: Doc, title: string): void {
+  doc.line().line(title, 2).line('-'.repeat(Math.min(RULE - 2, Math.max(20, widthOf(title)))), 2);
+}
+
+/** The big title box at the top of a guide file. */
+function titleBox(doc: Doc, title: string): void {
+  doc.line('#'.repeat(RULE)).line(`#  ${title}`).line('#'.repeat(RULE));
+}
+
+/** The contents list under the title, so the reader sees every section before scrolling. */
+function contents(doc: Doc, titles: string[]): void {
+  doc.line().line('CONTENTS');
+  titles.forEach((title, index) => doc.line(`${index + 1}. ${title}`, 2));
+}
+
+const CHANGE_LIST_LIMIT = 12;
+
+/** Changed files as `changed   path` lines, at most CHANGE_LIST_LIMIT, then how many more. */
+function changeList(doc: Doc, changes: FileChange[], indent: number, more: string): void {
+  for (const change of changes.slice(0, CHANGE_LIST_LIMIT)) doc.line(`${change.kind.padEnd(10)}${change.path}`, indent);
+  if (changes.length > CHANGE_LIST_LIMIT) doc.line(`... and ${changes.length - CHANGE_LIST_LIMIT} more: ${more}`, indent);
+}
 
 export interface RevisionListingInput {
   projectName: string;
@@ -257,31 +316,40 @@ export interface RevisionListingInput {
   revision: ReconstructedRevision;
 }
 
+const VERSION_FILE_SECTIONS = ['What changed and why', 'Changed files', 'Reference documents', 'Every folder and file', 'Rebuild this version'];
+
 /** Text of `_VERSIONS cAdtree/V<n>.txt`. Pure and deterministic; it depends only on the saved records, so it never changes. */
 export function buildRevisionListing(input: RevisionListingInput): string {
   const { state, revision } = input;
   const manifest = revision.manifest;
   const changes = versionChanges(state, revision);
   const parentText = !manifest.parentRevisionId
-    ? 'the first version of the project'
+    ? 'nothing: this is the first version of the project'
     : changes.parent
-      ? `after ${versionName(changes.parent)}${changes.parent.manifest.branchId !== manifest.branchId ? ` (${caseTitle(state, changes.parent.manifest.branchId)})` : ''}`
-      : `after version ${manifest.parentRevisionId} (not found in the vault)`;
+      ? `${versionName(changes.parent)} (${caseTitle(state, changes.parent.manifest.branchId)}), saved ${shortTime(changes.parent.manifest.captureCompletedAt)}`
+      : `version ${manifest.parentRevisionId} (not found in the vault)`;
 
   const doc = new Doc();
-  doc.line(`cAdtree version ${versionName(revision)}: ${oneLine(input.projectName)}`);
-  doc.line(`Saved ${shortTime(manifest.captureCompletedAt)} on ${caseTitle(state, manifest.branchId)}, ${parentText}.`);
-  doc.line(`Version ID ${manifest.revisionId}. Guide format ${OFFLINE_GUIDE_FORMAT_VERSION}.`);
+  titleBox(doc, `cAdtree VERSION ${versionName(revision)}  |  ${oneLine(input.projectName)}`);
+  doc.line();
+  field(doc, 'Version', `${versionName(revision)}: ${oneLine(manifest.summary) || NONE}`, 0);
+  field(doc, 'Case', caseTitle(state, manifest.branchId), 0);
+  field(doc, 'Saved', shortTime(manifest.captureCompletedAt), 0);
+  field(doc, 'Came after', parentText, 0);
+  field(doc, 'Files', `${plural(manifest.files.length, 'file')} in ${plural(manifest.directories.length, 'folder')}; ${changeCounts(changes)}`, 0);
+  field(doc, 'Version ID', manifest.revisionId, 0);
+  field(doc, 'Guide format', String(OFFLINE_GUIDE_FORMAT_VERSION), 0);
+  doc.line();
   doc.line(READ_ONLY_NOTE);
   doc.line(`Paths are relative to the project folder (the folder that holds ${PROJECT_VERSIONS_FOLDER}).`);
+  contents(doc, VERSION_FILE_SECTIONS);
 
-  doc.section('WHAT CHANGED');
-  const summary = oneLine(manifest.summary);
-  doc.line(summary || NONE, 2);
-  const notes: [string, string][] = [
-    ['Description', manifest.notes.modification], ['Why', manifest.notes.problem], ['What you noticed', manifest.notes.observations],
-  ];
-  for (const [label, value] of notes) if (value?.trim()) doc.kv(label, value, 2);
+  sectionBox(doc, `1. ${VERSION_FILE_SECTIONS[0]}`);
+  doc.line();
+  field(doc, 'What changed', manifest.summary);
+  field(doc, 'Description', manifest.notes.modification);
+  field(doc, 'Why', manifest.notes.problem);
+  field(doc, 'What you noticed', manifest.notes.observations);
 
   const fileNotes = new Map((manifest.fileNotes ?? []).map((note) => [note.path, note]));
   const noteLines = (path: string, indent: number) => {
@@ -292,15 +360,14 @@ export function buildRevisionListing(input: RevisionListingInput): string {
     }
   };
 
+  sectionBox(doc, `2. ${VERSION_FILE_SECTIONS[1]}${changes.parent ? ` (compared with ${versionName(changes.parent)})` : ''}`);
+  doc.line();
   const listed = new Set<string>();
   if (!manifest.parentRevisionId) {
-    doc.section('CHANGED FILES');
-    doc.line(`First version: all ${plural(manifest.files.length, 'file')} below are new.`, 2);
+    doc.line(`First version: all ${plural(manifest.files.length, 'file')} in section 4 are new.`, 2);
   } else if (!changes.changes) {
-    doc.section('CHANGED FILES');
-    doc.line('Not known: the earlier version is not in the vault. Every file is listed under ALL FILES.', 2);
+    doc.line('Not known: the earlier version is not in the vault. Every file is listed in section 4.', 2);
   } else {
-    doc.section(`CHANGED FILES (compared with ${changes.parent ? versionName(changes.parent) : 'the earlier version'})`);
     if (!changes.changes.length) doc.line('No file changes.', 2);
     for (const change of changes.changes) {
       doc.line(`${change.kind.padEnd(10)}${change.path}`, 2);
@@ -313,16 +380,19 @@ export function buildRevisionListing(input: RevisionListingInput): string {
   // Notes on files not listed above (every note of a first version, or a note on an unchanged file).
   const otherNotes = [...fileNotes.keys()].filter((path) => !listed.has(path)).sort(compare);
   if (otherNotes.length) {
-    doc.section(listed.size ? 'NOTES ON OTHER FILES' : 'NOTES ON FILES');
+    doc.line().line(listed.size ? 'Notes on other files:' : 'Notes on files:', 2);
     for (const path of otherNotes) {
-      doc.line(path, 2);
-      noteLines(path, 6);
+      doc.line(path, 4);
+      noteLines(path, 8);
     }
   }
 
+  sectionBox(doc, `3. ${VERSION_FILE_SECTIONS[2]}`);
+  doc.line();
   referenceLines(doc, state, manifest.revisionId);
 
-  doc.section(`ALL FILES (${plural(manifest.files.length, 'file')}, ${plural(manifest.directories.length, 'folder')})`);
+  sectionBox(doc, `4. ${VERSION_FILE_SECTIONS[3]} (${plural(manifest.files.length, 'file')}, ${plural(manifest.directories.length, 'folder')})`);
+  doc.line();
   doc.para("Folders end in /. Under each file is the vault object that holds its bytes; the object's name is the file's SHA-256 checksum.", 2);
   doc.line();
   const entries = [
@@ -339,7 +409,8 @@ export function buildRevisionListing(input: RevisionListingInput): string {
     doc.line(objectPath(entry.file.sha256), 6);
   }
 
-  doc.section('REBUILD THIS VERSION');
+  sectionBox(doc, `5. ${VERSION_FILE_SECTIONS[4]}`);
+  doc.line();
   doc.para(
     `Easiest: open ${PROJECT_RESTORE_PAGE_FILENAME} in the project folder with Google Chrome or Microsoft Edge, choose ` +
       `"Rebuild a whole version" and pick ${versionName(revision)}. It rebuilds every folder and file and checks each one.`,
@@ -349,7 +420,7 @@ export function buildRevisionListing(input: RevisionListingInput): string {
   doc.line('By hand:', 2);
   doc.line('1. On Windows, turn on View > Show > File name extensions in File Explorer.', 2);
   doc.line('2. Make a new, empty folder outside the project folder.', 2);
-  doc.line('3. In it, create every folder listed above (the lines ending in /).', 2);
+  doc.line('3. In it, create every folder listed in section 4 (the lines ending in /).', 2);
   doc.para("Copy each file's object into place and rename the copy to the file's name (it must not end in .bin).", 2, '4. ');
   doc.line('5. Check each copy. The result must equal the object\'s name without .bin:', 2);
   doc.line('Windows:  certutil -hashfile "<file>" SHA256', 7);
@@ -362,14 +433,13 @@ export function buildRevisionListing(input: RevisionListingInput): string {
 
 function referenceLines(doc: Doc, state: VaultState, revisionId: string): void {
   const context = state.references?.contexts[revisionId];
-  doc.section('REFERENCES');
   if (context?.status === 'unavailable') {
     doc.line('Reference records could not be read when this file was written.', 2);
     return;
   }
   const links = context?.status === 'available' && context.record ? context.record.links : [];
   if (!links.length) {
-    doc.line(NONE, 2);
+    doc.line('None for this version.', 2);
     return;
   }
   const captured = capturedReferenceLibrary(state, revisionId);
@@ -407,10 +477,16 @@ export interface ProjectMapInput {
   failedListings?: readonly string[];
 }
 
+const MAP_SECTIONS = [
+  'Your latest files', 'Version graph', 'Design cases', 'Versions, newest first', 'File history',
+  'Reference documents', 'Problems found', 'Get your files back without cAdtree',
+];
+
 /** Text of `projects/<P>/_MAP cAdtree.txt`. Pure and deterministic. */
 export function buildProjectMap(input: ProjectMapInput): string {
   const { state } = input;
   const revisions = orderedRevisions(state);
+  const latest = revisions.at(-1);
   const fileNames = versionFileNames(state);
   const changesById = new Map(revisions.map((revision) => [revision.manifest.revisionId, versionChanges(state, revision)]));
   const byId = new Map(revisions.map((revision) => [revision.manifest.revisionId, revision]));
@@ -418,14 +494,10 @@ export function buildProjectMap(input: ProjectMapInput): string {
     const found = revisionId ? byId.get(revisionId) : undefined;
     return found ? versionName(found) : revisionId ? `${revisionId} (not found)` : '';
   };
-
-  const doc = new Doc();
-  doc.line(`cAdtree project map: ${oneLine(input.projectName)}`);
-  doc.line(`Written ${shortTime(input.generatedAt)}. Guide format ${OFFLINE_GUIDE_FORMAT_VERSION}. Project folder: ${oneLine(input.projectFolder)}.`);
-  doc.line(READ_ONLY_NOTE);
-  doc.line('Paths are relative to this folder. Never change anything inside vault/ or .cadtree/:');
-  doc.line('copy files out first.');
-
+  const withCase = (revisionId: string): string => {
+    const found = byId.get(revisionId);
+    return found ? `${versionName(found)} (${caseTitle(state, found.manifest.branchId)})` : `${revisionId} (not found in the vault)`;
+  };
   const branches = [...state.branches].sort(
     (a, b) => Number(b.isMain) - Number(a.isMain) || compare(a.createdAt, b.createdAt) || compare(a.branchId, b.branchId),
   );
@@ -433,62 +505,115 @@ export function buildProjectMap(input: ProjectMapInput): string {
     const leaf = input.workingLeaves[branchId] ?? (branchId === MAIN_BRANCH_ID ? 'main' : undefined);
     return leaf ? `working/${leaf}` : 'not found';
   };
+  const lifecycleText = (branchId: string): string => {
+    const status = caseLifecycle(state, branchId).status;
+    return status === 'unavailable' ? 'unknown (cAdtree could not read whether it is hidden)' : status === 'archived' ? 'hidden' : 'active';
+  };
+  const hiddenCount = branches.filter((branch) => caseLifecycle(state, branch.branchId).status === 'archived').length;
+  const trackedFiles = new Set(revisions.flatMap((revision) => revision.manifest.files.map((file) => file.path)));
+  const damaged = revisions.filter((revision) => revision.integrityStatus === 'corrupted');
+  const problemCount = damaged.length + state.incompleteAttempts.length + (input.failedListings?.length ?? 0);
+  const referenceCount = state.references?.library.length ?? 0;
+
+  const doc = new Doc();
+  titleBox(doc, `cAdtree PROJECT MAP  |  ${oneLine(input.projectName)}`);
+  doc.line();
+  doc.para('A plain-text map of this project: where its files are, every saved version and what changed in it, so you can find and recover any file without cAdtree.');
+  doc.line();
+  field(doc, 'Project', oneLine(input.projectName), 0);
+  field(doc, 'Project folder', oneLine(input.projectFolder), 0);
+  field(doc, 'Project ID', state.project.projectId, 0);
+  field(doc, 'Written', `${shortTime(input.generatedAt)} (cAdtree rewrites it after every save and case change)`, 0);
+  field(doc, 'Covers up to', latest ? `${versionName(latest)}, saved ${shortTime(latest.manifest.captureCompletedAt)}` : 'no saved versions yet', 0);
+  field(doc, 'Guide format', String(OFFLINE_GUIDE_FORMAT_VERSION), 0);
+  doc.line();
+  doc.line(READ_ONLY_NOTE);
+  doc.line('Paths are relative to this folder. Never change anything inside vault/ or .cadtree/:');
+  doc.line('copy files out first.');
+
+  doc.line().line('AT A GLANCE');
+  field(doc, 'Versions saved', revisions.length ? `${revisions.length} (newest ${versionName(latest!)})` : 'none yet');
+  field(doc, 'Design cases', `${branches.length}${hiddenCount ? ` (${hiddenCount} hidden)` : ''}: ${branches.map((branch) => oneLine(branch.name)).join(', ')}`);
+  field(doc, 'Files tracked', String(trackedFiles.size));
+  field(doc, 'Reference docs', String(referenceCount));
+  field(doc, 'Problems found', problemCount ? `${problemCount}, see section 7` : 'none');
+  field(doc, 'No cAdtree?', 'see section 8');
+  contents(doc, MAP_SECTIONS);
+
+  // 1. Latest files
+  sectionBox(doc, `1. ${MAP_SECTIONS[0]}`);
+  doc.line();
+  doc.para('Each case keeps its newest files in an ordinary folder, including edits not yet saved as a version. Copy the whole folder and open it in the app you use.', 2);
+  doc.line();
   const caseWidth = Math.min(24, Math.max(4, ...branches.map((branch) => widthOf(oneLine(branch.name)))));
-
-  doc.section('LATEST FILES (ordinary folders: copy one and open it in the app you use)');
-  for (const branch of branches) doc.line(`${fit(branch.name, caseWidth)}   ${workingPath(branch.branchId)}`, 2);
-
-  doc.section('VERSION GRAPH (newest at the top; * is a saved version, --\' is where a case started)');
-  if (!revisions.length) doc.line('No saved versions yet.', 2);
-  else for (const line of versionGraphLines(state, revisions)) doc.line(line, 2);
-
-  doc.section('CASES (versions in the order they were saved)');
   for (const branch of branches) {
-    const lifecycle = caseLifecycle(state, branch.branchId);
-    const status = lifecycle.status === 'unavailable' ? ' [hidden or not: could not be read]' : lifecycle.status === 'archived' ? ' [hidden]' : '';
-    const own = revisions.filter((revision) => revision.manifest.branchId === branch.branchId).map(versionName);
-    const start = branch.isMain ? '' : branch.startingRevisionId ? `from ${nameOf(branch.startingRevisionId)} > ` : 'from the start > ';
-    const lane = `${start}${own.length ? own.join(' > ') : '(no saved versions yet)'}${status}`;
-    doc.line(`${fit(branch.name, caseWidth)}   ${lane}`, 2);
-    if (!branch.isMain && branch.reason.trim()) doc.line(`Why: ${oneLine(branch.reason)}`, caseWidth + 5);
+    const hidden = caseLifecycle(state, branch.branchId).status === 'archived' ? '   [hidden]' : '';
+    doc.line(`${fit(branch.name, caseWidth)}   ${workingPath(branch.branchId)}${hidden}`, 2);
   }
 
-  doc.section(`VERSIONS (${revisions.length}, newest first)`);
+  // 2. Graph
+  sectionBox(doc, `2. ${MAP_SECTIONS[1]}`);
+  doc.line();
   if (!revisions.length) doc.line('No saved versions yet.', 2);
-  else doc.line(`Every file of a version, with notes and rebuild steps: ${PROJECT_VERSIONS_FOLDER}/V<number>.txt`, 2).line();
-  const numberWidth = Math.max(2, ...revisions.map((revision) => widthOf(versionName(revision))));
-  const counts = new Map(revisions.map((revision) => [revision.manifest.revisionId, changeCounts(changesById.get(revision.manifest.revisionId)!)]));
-  const countWidth = Math.max(0, ...[...counts.values()].map(widthOf));
-  const afterText = (revision: ReconstructedRevision): string => {
-    const parentId = revision.manifest.parentRevisionId;
-    if (!parentId) return 'first';
-    const parent = byId.get(parentId);
-    return parent ? `after ${versionName(parent)}` : 'after ?';
-  };
-  const afterWidth = Math.max(5, ...revisions.map((revision) => widthOf(afterText(revision))));
+  else {
+    doc.line("Newest at the top. One column per case. * is a saved version; --' is where a case started.", 2).line();
+    for (const line of versionGraphLines(state, revisions)) doc.line(line, 2);
+  }
+
+  // 3. Cases
+  sectionBox(doc, `3. ${MAP_SECTIONS[2]} (${branches.length})`);
+  for (const branch of branches) {
+    const own = revisions.filter((revision) => revision.manifest.branchId === branch.branchId).map(versionName);
+    entryHeading(doc, `${oneLine(branch.name)}${branch.isMain ? ' (the main design)' : ''}`);
+    field(doc, 'Working folder', workingPath(branch.branchId));
+    field(doc, 'Status', lifecycleText(branch.branchId));
+    field(doc, 'Started from', branch.isMain ? 'the start of the project' : branch.startingRevisionId ? withCase(branch.startingRevisionId) : 'the start of the project');
+    field(doc, 'Created', shortTime(branch.createdAt));
+    if (!branch.isMain) field(doc, 'Why', branch.reason);
+    field(doc, 'Versions', own.length ? `${own.join(' > ')}  (${plural(own.length, 'version')})` : 'none saved yet');
+    field(doc, 'Case ID', branch.branchId);
+  }
+
+  // 4. Versions
+  sectionBox(doc, `4. ${MAP_SECTIONS[3]} (${revisions.length})`);
+  doc.line();
+  if (!revisions.length) doc.line('No saved versions yet.', 2);
+  else doc.line(`Every file of a version, with its notes and rebuild steps: ${PROJECT_VERSIONS_FOLDER}/V<number>.txt`, 2);
   for (const revision of [...revisions].reverse()) {
     const manifest = revision.manifest;
-    const left = [
-      versionName(revision).padEnd(numberWidth),
-      shortTime(manifest.captureCompletedAt),
-      fit(caseTitle(state, manifest.branchId), caseWidth),
-      afterText(revision).padEnd(afterWidth),
-      counts.get(manifest.revisionId)!.padEnd(countWidth),
-    ].join('   ');
-    const room = WRAP - 2 - widthOf(left) - 3;
-    // A narrow summary column is hard to read: then the summary gets its own line under the row.
-    if (room >= 24) doc.line(`${left}   ${truncate(manifest.summary, room) || NONE}`, 2);
-    else doc.line(left, 2).line(truncate(manifest.summary, WRAP - numberWidth - 5) || NONE, numberWidth + 5);
+    const changes = changesById.get(manifest.revisionId)!;
+    entryHeading(doc, `${versionName(revision)}  |  ${caseTitle(state, manifest.branchId)}  |  ${shortTime(manifest.captureCompletedAt)}`);
+    field(doc, 'What changed', manifest.summary);
+    if (manifest.notes.problem.trim()) field(doc, 'Why', manifest.notes.problem);
+    field(doc, 'Came after', manifest.parentRevisionId ? withCase(manifest.parentRevisionId) : 'nothing (first version)');
+    field(doc, 'Files changed', changeCounts(changes));
+    if (changes.changes?.length && manifest.parentRevisionId) changeList(doc, changes.changes, 2 + LABEL, 'see the version file');
     const file = fileNames.get(manifest.revisionId);
-    if (revision.integrityStatus === 'corrupted') doc.line('This version record is damaged, so it has no version file.', numberWidth + 5);
-    else if (!file) doc.line('No version file: its number does not fit a file name.', numberWidth + 5);
-    else if (input.failedListings?.includes(manifest.revisionId)) doc.line(`${file} could not be written this time.`, numberWidth + 5);
-    else if (file !== versionFilePath(manifest.displayNumber).join('/')) doc.line(`Version file: ${file} (another version has the same number)`, numberWidth + 5);
+    const fileText =
+      revision.integrityStatus === 'corrupted' ? 'none: this version record is damaged (see section 7)'
+        : !file ? 'none: its number does not fit a file name'
+          : input.failedListings?.includes(manifest.revisionId) ? `${file} (could not be written this time)`
+            : file !== versionFilePath(manifest.displayNumber).join('/') ? `${file} (another version has the same number)`
+              : file;
+    field(doc, 'Version file', fileText);
+    field(doc, 'Version ID', manifest.revisionId);
   }
 
-  fileHistoryLines(doc, state, revisions, changesById);
+  // 5. File history
+  const paths = fileHistoryPaths(state, revisions, changesById);
+  sectionBox(doc, `5. ${MAP_SECTIONS[4]} (${plural(paths.size, 'file')})`);
+  doc.line();
+  if (!paths.size) doc.line(NONE, 2);
+  else {
+    doc.para('Every file ever saved, and the versions where it was new, changed or removed. Versions on a design case name the case; a renamed file shows as removed and new.', 2);
+    doc.line(`The same list as a spreadsheet: ${PROJECT_FILE_HISTORY_FILENAME}`, 2);
+    doc.line();
+    fileHistoryLines(doc, paths);
+  }
 
-  doc.section('REFERENCES');
+  // 6. References
+  sectionBox(doc, `6. ${MAP_SECTIONS[5]} (${referenceCount})`);
+  doc.line();
   const evidence = state.references;
   if (evidence && !['available', 'legacy'].includes(evidence.status)) {
     doc.line('Reference records could not be read when this file was written.', 2);
@@ -504,23 +629,31 @@ export function buildProjectMap(input: ProjectMapInput): string {
     }
   }
 
-  // Damaged or read-only projects are never written, so only leftovers of interrupted attempts can appear here.
-  if (state.incompleteAttempts.length) {
-    doc.section('UNFINISHED ATTEMPTS (left over from an interrupted save or case; nothing in them is a version)');
-    for (const attempt of state.incompleteAttempts) doc.line(attempt.path, 2).kv('Detail', attempt.detail, 6);
+  // 7. Problems. Damaged or read-only projects are never written, so only these can appear here.
+  sectionBox(doc, `7. ${MAP_SECTIONS[6]}`);
+  doc.line();
+  if (!problemCount) doc.line('None found when this file was written.', 2);
+  for (const revision of damaged) doc.line(`${versionName(revision)} (${revision.manifest.revisionId}): its record is damaged, so it has no version file.`, 2);
+  for (const id of input.failedListings ?? []) doc.line(`${withCase(id)}: its version file could not be written this time.`, 2);
+  for (const attempt of state.incompleteAttempts) {
+    doc.line(`Unfinished attempt (an interrupted save or case; nothing in it is a version): ${attempt.path}`, 2);
+    doc.kv('Detail', attempt.detail, 6);
   }
 
-  doc.section('GET FILES BACK WITHOUT cAdtree');
-  const bullets = [
-    'Latest files: copy a folder listed under LATEST FILES.',
+  // 8. Recovery
+  sectionBox(doc, `8. ${MAP_SECTIONS[7]}`);
+  doc.line();
+  const steps: string[] = [
+    'Latest files: copy a folder listed in section 1.',
     `A saved version: open ${PROJECT_RESTORE_PAGE_FILENAME} (next to this file) in Chrome or Edge and choose "Rebuild a ` +
-      'whole version". Without it, follow the steps at the end of that version\'s file (see VERSIONS).',
-    "One file from an older version: find the version under FILE HISTORY, open its version file and copy that file's " +
+      'whole version". Without it, follow the steps at the end of that version\'s file (section 4 names it).',
+    "One file from an older version: find the version in section 5, open its version file and copy that file's " +
       'object (or drag the object onto the restore page to get it back under its name).',
     `Discarded changes: each Discarded/<date time>/ folder has ${DISCARDED_NOTE_FILENAME}, which explains it.`,
     `Every file change as a spreadsheet: ${PROJECT_FILE_HISTORY_FILENAME} (opens in Excel or a text editor).`,
   ];
-  for (const bullet of bullets) doc.para(bullet, 2, '- ');
+  steps.forEach((step, index) => doc.para(step, 2, `${index + 1}. `));
+  doc.line();
   doc.line(`The full guide is ${HOME_README_FILENAME} in the cAdtree home folder.`, 2);
   return doc.text();
 }
@@ -600,13 +733,12 @@ export function versionGraphLines(state: VaultState, revisions: ReconstructedRev
   return out;
 }
 
-/** FILE HISTORY: every file path ever saved, then the versions where it was new, changed or removed. */
-function fileHistoryLines(
-  doc: Doc,
+/** Every file path ever saved, mapped to the versions where it was new, changed or removed ("V3 changed (Case)"). */
+function fileHistoryPaths(
   state: VaultState,
   revisions: ReconstructedRevision[],
   changesById: Map<string, VersionChanges>,
-): void {
+): Map<string, string[]> {
   const history = new Map<string, string[]>();
   for (const revision of revisions) {
     if (revision.integrityStatus === 'corrupted') continue;
@@ -619,13 +751,12 @@ function fileHistoryLines(
       history.set(change.path, entry);
     }
   }
-  const paths = [...history.keys()].sort(compare);
-  doc.section(`FILE HISTORY (${plural(paths.length, 'file')}: the versions where each one was new, changed or removed)`);
-  if (!paths.length) {
-    doc.line(NONE, 2);
-    return;
-  }
-  doc.line('Versions on a design case name the case. A renamed file shows as removed and new.', 2).line();
+  return new Map([...history.entries()].sort(([a], [b]) => compare(a, b)));
+}
+
+/** FILE HISTORY lines: the path in a column, then its versions, wrapped under that column. */
+function fileHistoryLines(doc: Doc, history: Map<string, string[]>): void {
+  const paths = [...history.keys()];
   const column = Math.min(40, Math.max(...paths.map(widthOf))) + 3;
   for (const path of paths) {
     const fitsColumn = widthOf(path) + 3 <= column;
@@ -828,11 +959,11 @@ export function buildHomeReadme(input: HomeReadmeInput): string {
   );
   steps(doc, 'Rebuild a version by hand (if the restore page is not available)', [
     'On Windows, turn on View → Show → File name extensions in File Explorer first; the renamed copy must not end in .bin.',
-    "Open the project's Map, _MAP cAdtree.txt. Under VERSIONS, find the version by its number, date and summary " +
-      '(or, under FILE HISTORY, the version where the file you need changed). ' +
+    "Open the project's Map, _MAP cAdtree.txt. In section 4, Versions, find the version by its number, date and " +
+      'summary (or, in section 5, File history, the version where the file you need changed). ' +
       "Version numbers count across the whole project and all of its design cases, so one case's versions can skip numbers. Each " +
       'version names its case (Main or a design case).',
-    'Open that version\'s file: _VERSIONS cAdtree/V<number>.txt in the project folder. Under ALL FILES it lists ' +
+    'Open that version\'s file: _VERSIONS cAdtree/V<number>.txt in the project folder. In section 4, Every folder and file, it lists ' +
       'every folder (ending in /) and every file of the version with its size and the object file that holds its ' +
       'bytes (vault/objects/<first two characters of the checksum>/<checksum>.bin). The object file\'s name is the ' +
       'SHA-256 checksum of the file.',
@@ -857,12 +988,13 @@ export function buildHomeReadme(input: HomeReadmeInput): string {
 
   doc.heading('6. Notes and references');
   doc.para(
-    "Notes: each version's file shows its summary and notes under WHAT CHANGED (Description, Why, What you " +
-      'noticed), and the note on each file under CHANGED FILES. The Map shows a one-line summary of every version.',
+    "Notes: each version's file shows its summary and notes in section 1, What changed and why (Description, Why, " +
+      'What you noticed), and the note on each file in section 2, Changed files. The Map shows every version\'s ' +
+      'summary and Why in its section 4.',
   );
   doc.line().para(
     "Reference documents: the Map's REFERENCES section lists every reference document with its original file name " +
-      'and the object file that holds it. Each version\'s file has a section REFERENCES ' +
+      'and the object file that holds it. Each version\'s file has a section Reference documents ' +
       'with the explanation that was written for it. Reference files are stored under their checksum like every ' +
       'other saved file, so drag the object file onto the restore page, or copy it and rename the copy to its recorded ' +
       'original file name (with Windows file name extensions turned on). A checksum ' +

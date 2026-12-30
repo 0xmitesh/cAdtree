@@ -119,7 +119,7 @@ test("creating a workspace and a project writes the home Index, and the project'
   await idle(ui);
   const root = (await openHome(home)).workspaces[0].workspace!.root as InMemoryFileSystemAdapter;
   const container = (await openWorkspace(root)).projects[0].containerPath.split("/");
-  await waitFor(async () => assert.match(await readText(root, [...container, MAP]), /cAdtree project map: New design/));
+  await waitFor(async () => assert.match(await readText(root, [...container, MAP]), /cAdtree PROJECT MAP {2}\| {2}New design/));
   await waitFor(async () => assert.match(await readText(home, [INDEX]), /New design/));
   assert.match(await readText(home, [INDEX]), /_MAP cAdtree\.txt/);
 });
@@ -149,10 +149,10 @@ test("saving a version refreshes the Map and writes the version files; a failed 
   const revisions = (await openExistingVault(f.project.vaultDir)).revisions;
   await waitFor(async () => assert.match(await readText(f.root, f.mapPath), /Main draft/));
   const map = await readText(f.root, f.mapPath);
-  assert.match(map, /Main {2,}V1 > V2/);
+  assert.match(map, /Versions: +V1 > V2/);
   for (const revision of revisions) {
     const listing = await readText(f.root, [...f.container, "_VERSIONS cAdtree", `V${revision.manifest.displayNumber}.txt`]);
-    assert.match(listing, new RegExp(`Version ID ${revision.manifest.revisionId}`));
+    assert.match(listing, new RegExp(`Version ID: +${revision.manifest.revisionId}`));
     assert.match(listing, /SHA-256/i);
   }
   assert.match(await readText(f.root, [...f.container, "_FILE HISTORY cAdtree.csv"]), /"Part\.SLDPRT"/);
@@ -175,7 +175,7 @@ test("creating a design case and hiding it refresh the Map", async () => {
   await waitFor(async () => assert.match(await readText(f.root, f.mapPath), /Lighter collar/));
   const map = await readText(f.root, f.mapPath);
   assert.match(map, /Lighter collar {3}working\/Lighter collar/);
-  assert.match(map, /Why: Save weight/);
+  assert.match(map, /Why: +Save weight/);
   assert.doesNotMatch(map, /\[hidden\]/);
 
   // The new case is the working case: switch back to Main, then hide it.
@@ -212,7 +212,7 @@ test("bringing a workspace into the home rewrites the Maps its projects were cop
   await idle(ui);
   const copy = (await openHome(home)).workspaces[0].workspace!.root as InMemoryFileSystemAdapter;
   const copied = (await openWorkspace(copy)).projects[0].containerPath.split("/");
-  await waitFor(async () => assert.match(await readText(copy, [...copied, MAP]), /cAdtree project map: Actuator/));
+  await waitFor(async () => assert.match(await readText(copy, [...copied, MAP]), /cAdtree PROJECT MAP {2}\| {2}Actuator/));
   assert.doesNotMatch(await readText(copy, [...copied, MAP]), /STALE/);
   assert.match(await readText(original, [...container, MAP]), /STALE/, "the original is never touched");
 });

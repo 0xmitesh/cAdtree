@@ -115,53 +115,59 @@ function assertPlainText(text: string) {
 // Builders
 // ---------------------------------------------------------------------------
 
-test('version file: header, what changed, changed files with notes, references, every file and rebuild steps', async () => {
+test('version file: title box, summary fields, contents, numbered sections, changed files with notes, every file and rebuild steps', async () => {
   const f = await fixture();
   const state = f.project.vaultState;
   const text = listing(f, state, 1);
   const lines = text.split('\r\n');
   const manifest = state.revisions.find((r) => r.manifest.revisionId === f.revisionIds[1])!.manifest;
-  const saved = manifest.captureCompletedAt.replace(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}).*$/, '$1 $2 UTC');
-  assert.deepEqual(lines.slice(0, 5), [
-    'cAdtree version V2: Packaging Gripper',
-    `Saved ${saved} on Main, after V1.`,
-    `Version ID ${f.revisionIds[1]}. Guide format ${OFFLINE_GUIDE_FORMAT_VERSION}.`,
-    'cAdtree writes this file for reading only. If it disagrees with the vault, the vault is right.',
-    'Paths are relative to the project folder (the folder that holds _VERSIONS cAdtree).',
-  ]);
+  const first = state.revisions.find((r) => r.manifest.revisionId === f.revisionIds[0])!.manifest;
+  const short = (iso: string) => iso.replace(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}).*$/, '$1 $2 UTC');
+  assert.deepEqual(lines.slice(0, 3), ['#'.repeat(80), '#  cAdtree VERSION V2  |  Packaging Gripper', '#'.repeat(80)]);
+  assert.ok(lines.includes('Version:          V2: Lighter collar with a very long summary that goes on and on and on past the'));
+  assert.ok(lines.includes('                  eighty character limit'), 'a long value wraps under the value column');
+  assert.ok(lines.includes('Case:             Main'));
+  assert.ok(lines.includes(`Saved:            ${short(manifest.captureCompletedAt)}`));
+  assert.ok(lines.includes(`Came after:       V1 (Main), saved ${short(first.captureCompletedAt)}`));
+  assert.ok(lines.includes('Files:            2 files in 2 folders; 1 changed'));
+  assert.ok(lines.includes(`Version ID:       ${f.revisionIds[1]}`));
+  assert.ok(lines.includes(`Guide format:     ${OFFLINE_GUIDE_FORMAT_VERSION}`));
   assert.equal(OFFLINE_GUIDE_FORMAT_VERSION, 3);
   assert.ok(!/Generated|Written/.test(text), 'a version file carries no generation time');
   assertPlainText(text);
-  // What changed: the summary, then the non-empty notes (multi-line values continue indented).
-  const what = lines.indexOf('WHAT CHANGED');
-  assert.equal(lines[what + 1], '  Lighter collar with a very long summary that goes on and on and on past the eighty character limit');
-  assert.ok(lines.includes('  Description: Lighter collar'));
-  assert.ok(lines.includes('  Why: Grip too heavy'));
+  // Contents, then the five numbered sections in that order, each in a box.
+  const contents = lines.indexOf('CONTENTS');
+  assert.deepEqual(lines.slice(contents + 1, contents + 6), [
+    '  1. What changed and why', '  2. Changed files', '  3. Reference documents', '  4. Every folder and file', '  5. Rebuild this version',
+  ]);
+  const titles = [' 1. WHAT CHANGED AND WHY', ' 2. CHANGED FILES (COMPARED WITH V1)', ' 3. REFERENCE DOCUMENTS', ' 4. EVERY FOLDER AND FILE (2 FILES, 2 FOLDERS)', ' 5. REBUILD THIS VERSION'];
+  const at = titles.map((title) => lines.indexOf(title));
+  assert.ok(at.every((index, i) => index > 0 && (i === 0 || index > at[i - 1]!)), JSON.stringify(at));
+  for (const index of at) assert.ok(lines[index - 1] === '='.repeat(80) && lines[index + 1] === '='.repeat(80));
+  // 1: summary and every note field, empty ones as (none).
+  assert.ok(lines.includes('  Description:      Lighter collar'));
+  assert.ok(lines.includes('  Why:              Grip too heavy'));
   assert.ok(lines.includes('  What you noticed: Synthetic only'));
-  assert.ok(lines.includes('      second line'));
-  // Changed files compared with the parent, each with its own note; empty note fields are left out.
-  assert.ok(lines.includes('CHANGED FILES (compared with V1)'));
+  assert.ok(lines.includes('                    second line'));
+  // 2: changed files compared with the parent, each with its own note; empty note fields are left out.
   assert.ok(lines.includes('  changed   Parts/Collar.SLDPRT'));
   assert.ok(lines.includes('            Note: Thinner wall'));
   assert.ok(lines.includes('            Why: Too thick'));
-  assert.ok(!lines.some((l) => l.includes('What you noticed: (none)')));
   assert.ok(!lines.some((l) => l.includes('Assembly.SLDASM') && l.startsWith('  changed')), 'unchanged files are not listed as changed');
-  // Every folder (ending in /) and file, in path order, each file with its object.
-  assert.deepEqual(manifest.directories.slice().sort(), ['Empty folder', 'Parts']);
-  assert.ok(lines.includes('ALL FILES (2 files, 2 folders)'));
-  const collar = manifest.files.find((file) => file.path === 'Parts/Collar.SLDPRT')!;
-  const all = lines.slice(lines.indexOf('ALL FILES (2 files, 2 folders)'));
-  const at = (line: string) => all.indexOf(line);
-  assert.ok(at('  Empty folder/') > 0 && at('  Parts/') > at('  Empty folder/'));
-  assert.ok(at(`  Parts/Collar.SLDPRT   (${collar.size} bytes)`) > at('  Parts/'));
-  assert.equal(all[at(`  Parts/Collar.SLDPRT   (${collar.size} bytes)`) + 1], `      vault/objects/${collar.sha256.slice(0, 2)}/${collar.sha256}.bin`);
-  // References.
-  const refText = lines.slice(lines.indexOf('REFERENCES')).join('\n');
+  // 3: references.
+  const refText = lines.slice(at[2]).join('\n');
   assert.match(refText, /1\. Load requirement\.pdf \(version 1\), added for this version/);
   assert.match(refText, /File "Load requirement\.pdf", stored as:\n {7}vault\/objects\/[0-9a-f]{2}\/[0-9a-f]{64}\.bin/);
   assert.match(refText, /Explanation: Max load 40 N/);
-  // Rebuild: the restore page first, then the manual steps, which begin with the Windows file name extension tip.
-  const rebuild = text.slice(text.indexOf('REBUILD THIS VERSION'));
+  // 4: every folder (ending in /) and file, in path order, each file with its object.
+  const collar = manifest.files.find((file) => file.path === 'Parts/Collar.SLDPRT')!;
+  const all = lines.slice(at[3]);
+  const pos = (line: string) => all.indexOf(line);
+  assert.ok(pos('  Empty folder/') > 0 && pos('  Parts/') > pos('  Empty folder/'));
+  assert.ok(pos(`  Parts/Collar.SLDPRT   (${collar.size} bytes)`) > pos('  Parts/'));
+  assert.equal(all[pos(`  Parts/Collar.SLDPRT   (${collar.size} bytes)`) + 1], `      vault/objects/${collar.sha256.slice(0, 2)}/${collar.sha256}.bin`);
+  // 5: the restore page first, then the manual steps, which begin with the Windows file name extension tip.
+  const rebuild = text.slice(text.indexOf(' 5. REBUILD THIS VERSION'));
   assert.ok(rebuild.indexOf('Easiest: open _RESTORE cAdtree.html') >= 0 && rebuild.indexOf('Easiest') < rebuild.indexOf('By hand:'));
   assert.match(rebuild, /pick V2\./);
   assert.ok(rebuild.indexOf('1. On Windows, turn on View > Show > File name extensions') < rebuild.indexOf('2. Make a new, empty folder'));
@@ -172,15 +178,17 @@ test('version file: header, what changed, changed files with notes, references, 
   assert.ok(lines.every((l) => l.length <= 100), 'no line is wider than 100 characters');
 });
 
-test('version file: a first version says every file is new; empty notes and no references read "(none)"', async () => {
+test('version file: a first version says every file is new; empty notes and no references say so', async () => {
   const f = await fixture();
   const text = listing(f, f.project.vaultState, 0);
   const lines = text.split('\r\n');
-  assert.match(lines[1]!, /on Main, the first version of the project\.$/);
-  assert.equal(lines[lines.indexOf('WHAT CHANGED') + 1], '  Base');
-  assert.equal(lines[lines.indexOf('CHANGED FILES') + 1], '  First version: all 2 files below are new.');
-  assert.equal(lines[lines.indexOf('REFERENCES') + 1], '  (none)');
-  assert.ok(!lines.includes('NOTES ON FILES'));
+  assert.ok(lines.includes('Came after:       nothing: this is the first version of the project'));
+  assert.ok(lines.includes('Files:            2 files in 2 folders; 2 new'));
+  assert.ok(lines.includes('  What changed:     Base'));
+  assert.ok(lines.includes('  Why:              (none)'));
+  assert.ok(lines.includes(' 2. CHANGED FILES'));
+  assert.ok(lines.includes('  First version: all 2 files in section 4 are new.'));
+  assert.ok(lines.includes('  None for this version.'));
   assertPlainText(text);
 });
 
@@ -197,13 +205,14 @@ test('version changes: new, changed and removed by path; a missing parent is unk
   const text = buildRevisionListing({ projectName: 'P', state, revision: second });
   assert.ok(text.includes('\r\n  removed   Assembly.SLDASM\r\n'));
   assert.ok(text.includes('\r\n  new       Parts/Jaw.SLDPRT\r\n'));
+  assert.ok(text.includes('Files:            2 files in 2 folders; 1 changed, 1 new, 1 removed\r\n'));
   second.manifest.parentRevisionId = '20200101-000000-zzzzzz';
   assert.deepEqual(versionChanges(state, second), { parentMissing: true });
   const orphan = buildRevisionListing({ projectName: 'P', state, revision: second });
-  assert.match(orphan, /after version 20200101-000000-zzzzzz \(not found in the vault\)\./);
+  assert.match(orphan, /Came after: {7}version 20200101-000000-zzzzzz \(not found in the vault\)\r\n/);
   assert.match(orphan, /Not known: the earlier version is not in the vault\./);
-  // Its file notes still appear, under NOTES ON FILES.
-  assert.match(orphan, /NOTES ON FILES\r\n {2}Parts\/Collar\.SLDPRT\r\n {6}Note: Thinner wall/);
+  // Its file notes still appear.
+  assert.match(orphan, /Notes on files:\r\n {4}Parts\/Collar\.SLDPRT\r\n {8}Note: Thinner wall/);
 });
 
 test('builders are deterministic and normalise line endings, BOMs and trailing spaces in user text', async () => {
@@ -215,8 +224,9 @@ test('builders are deterministic and normalise line endings, BOMs and trailing s
   revision.manifest.notes.problem = 'a\r\n\r\nb\t';
   const text = buildRevisionListing({ projectName: 'P', state, revision });
   assertPlainText(text);
-  assert.ok(text.includes('WHAT CHANGED\r\n  First second third\r\n'));
-  assert.ok(text.includes('  Why: a\r\n\r\n      b\r\n'));
+  assert.ok(text.includes('Version:          V2: First second third\r\n'));
+  assert.ok(text.includes('  What changed:     First\r\n                    second\r\n                    third\r\n'));
+  assert.ok(text.includes('  Why:              a\r\n\r\n                    b\r\n'));
   assert.equal(
     buildProjectMap({ generatedAt: GENERATED, projectName: 'P', projectFolder: 'P', state, workingLeaves: {} }),
     buildProjectMap({ generatedAt: GENERATED, projectName: 'P', projectFolder: 'P', state, workingLeaves: {} }),
@@ -224,44 +234,82 @@ test('builders are deterministic and normalise line endings, BOMs and trailing s
   assert.equal(buildFileHistoryCsv({ state }), buildFileHistoryCsv({ state }));
 });
 
-test('project map: header, latest files, cases, versions newest first, file history, references and recovery', async () => {
+const MAP_TITLES = [
+  ' 1. YOUR LATEST FILES', ' 2. VERSION GRAPH', ' 3. DESIGN CASES (2)', ' 4. VERSIONS, NEWEST FIRST (2)', ' 5. FILE HISTORY (2 FILES)',
+  ' 6. REFERENCE DOCUMENTS (1)', ' 7. PROBLEMS FOUND', ' 8. GET YOUR FILES BACK WITHOUT cAdtree',
+];
+
+test('project map: title, summary fields, at a glance, contents and eight numbered sections in order', async () => {
   const f = await fixture();
   const state = f.project.vaultState;
   const leaves = Object.fromEntries(Object.entries(f.project.workingPaths).map(([id, path]) => [id, path.split('/').pop()!]));
   const text = buildProjectMap({ generatedAt: GENERATED, projectName: 'Packaging Gripper', projectFolder: 'Packaging Gripper', state, workingLeaves: leaves });
   assertPlainText(text);
   const lines = text.split('\r\n');
-  assert.deepEqual(lines.slice(0, 4), [
-    'cAdtree project map: Packaging Gripper',
-    `Written 2026-11-16 09:30 UTC. Guide format ${OFFLINE_GUIDE_FORMAT_VERSION}. Project folder: Packaging Gripper.`,
-    'cAdtree writes this file for reading only. If it disagrees with the vault, the vault is right.',
-    'Paths are relative to this folder. Never change anything inside vault/ or .cadtree/:',
+  const latest = state.revisions.find((r) => r.manifest.revisionId === f.revisionIds[1])!.manifest;
+  const short = (iso: string) => iso.replace(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}).*$/, '$1 $2 UTC');
+  assert.deepEqual(lines.slice(0, 3), ['#'.repeat(80), '#  cAdtree PROJECT MAP  |  Packaging Gripper', '#'.repeat(80)]);
+  assert.ok(lines.includes('Project:          Packaging Gripper'));
+  assert.ok(lines.includes('Project folder:   Packaging Gripper'));
+  assert.ok(lines.includes(`Project ID:       ${f.project.record.projectId}`));
+  assert.ok(lines.includes('Written:          2026-11-16 09:30 UTC (cAdtree rewrites it after every save and case change)'));
+  assert.ok(lines.includes(`Covers up to:     V2, saved ${short(latest.captureCompletedAt)}`));
+  assert.ok(lines.includes(`Guide format:     ${OFFLINE_GUIDE_FORMAT_VERSION}`));
+  // At a glance.
+  const glance = lines.indexOf('AT A GLANCE');
+  assert.deepEqual(lines.slice(glance + 1, glance + 7), [
+    '  Versions saved:   2 (newest V2)',
+    '  Design cases:     2 (1 hidden): Main, Lighter collar',
+    '  Files tracked:    2',
+    '  Reference docs:   1',
+    '  Problems found:   none',
+    '  No cAdtree?:      see section 8',
   ]);
-  // Latest files, Main first.
-  const latest = lines.indexOf('LATEST FILES (ordinary folders: copy one and open it in the app you use)');
-  assert.equal(lines[latest + 1], '  Main             working/main');
-  assert.equal(lines[latest + 2], '  Lighter collar   working/Lighter collar');
-  // Cases as lanes of versions; a hidden case says so, with its reason.
-  assert.ok(lines.includes('  Main             V1 > V2'));
-  assert.ok(lines.includes('  Lighter collar   from V1 > (no saved versions yet) [hidden]'));
-  assert.ok(lines.includes('                   Why: Reduce mass'));
-  // Versions: newest first, with case, parent, change counts and the summary cut to fit 100 columns.
-  const v2 = lines.find((l) => l.startsWith('  V2   '))!;
-  const v1 = lines.find((l) => l.startsWith('  V1   '))!;
-  assert.ok(lines.indexOf(v2) < lines.indexOf(v1));
-  assert.match(v2, /^ {2}V2 {3}\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC {3}Main {13}after V1 {3}1 changed {3}Lighter collar with a very /);
-  assert.ok(v2.endsWith('…') && v2.length === 100, v2);
-  assert.match(v1, /Main {13}first {6}2 new {7}Base$/);
-  assert.ok(lines.includes('  Every file of a version, with notes and rebuild steps: _VERSIONS cAdtree/V<number>.txt'));
-  // File history: every path and the versions where it changed.
-  assert.ok(lines.includes('FILE HISTORY (2 files: the versions where each one was new, changed or removed)'));
+  // Contents lists the eight sections, which follow in order, each in a box.
+  const contents = lines.indexOf('CONTENTS');
+  assert.equal(lines[contents + 1], '  1. Your latest files');
+  assert.equal(lines[contents + 8], '  8. Get your files back without cAdtree');
+  const at = MAP_TITLES.map((title) => lines.indexOf(title));
+  assert.ok(at.every((index, i) => index > 0 && (i === 0 || index > at[i - 1]!)), JSON.stringify(at));
+  for (const index of at) assert.ok(lines[index - 1] === '='.repeat(80) && lines[index + 1] === '='.repeat(80));
+  // 1: latest files, Main first; the hidden case is marked.
+  assert.ok(lines.includes('  Main             working/main'));
+  assert.ok(lines.includes('  Lighter collar   working/Lighter collar   [hidden]'));
+  // 3: one block per case.
+  const cases = lines.slice(at[2], at[3]);
+  assert.ok(cases.includes('  Main (the main design)'));
+  assert.ok(cases.includes('  Versions:         V1 > V2  (2 versions)'));
+  assert.ok(cases.includes('  Lighter collar'));
+  assert.ok(cases.includes('  Status:           hidden'));
+  assert.ok(cases.includes('  Started from:     V1 (Main)'));
+  assert.ok(cases.includes('  Why:              Reduce mass'));
+  assert.ok(cases.includes('  Versions:         none saved yet'));
+  assert.ok(cases.includes(`  Case ID:          ${f.caseId}`));
+  // 4: one block per version, newest first, with the full summary, notes, changed files and its version file.
+  const versions = lines.slice(at[3], at[4]);
+  const v2 = versions.findIndex((l) => l.startsWith('  V2  |  Main  |  '));
+  const v1 = versions.findIndex((l) => l.startsWith('  V1  |  Main  |  '));
+  assert.ok(v2 > 0 && v1 > v2);
+  assert.equal(versions[v2], `  V2  |  Main  |  ${short(latest.captureCompletedAt)}`);
+  assert.ok(versions.includes('  What changed:     Lighter collar with a very long summary that goes on and on and on past the'));
+  assert.ok(versions.includes('                    eighty character limit'));
+  assert.ok(versions.includes('  Why:              Grip too heavy'));
+  assert.ok(versions.includes('  Came after:       V1 (Main)'));
+  assert.ok(versions.includes('  Files changed:    1 changed'));
+  assert.ok(versions.includes('                    changed   Parts/Collar.SLDPRT'));
+  assert.ok(versions.includes('  Version file:     _VERSIONS cAdtree/V2.txt'));
+  assert.ok(versions.includes(`  Version ID:       ${f.revisionIds[1]}`));
+  assert.ok(versions.includes('  Came after:       nothing (first version)'));
+  assert.ok(versions.includes('  Files changed:    2 new'));
+  // 5: file history.
   assert.ok(lines.includes('  Assembly.SLDASM       V1 new'));
   assert.ok(lines.includes('  Parts/Collar.SLDPRT   V1 new, V2 changed'));
-  // References.
-  assert.match(text, /REFERENCES\r\n {2}Load requirement\.pdf\r\n {6}version 1, \d{4}-\d{2}-\d{2}, "Load requirement\.pdf"\r\n {8}vault\/objects\/[0-9a-f]{2}\/[0-9a-f]{64}\.bin/);
-  // No unfinished attempts: no section for them.
-  assert.doesNotMatch(text, /UNFINISHED ATTEMPTS/);
-  const recover = text.slice(text.indexOf('GET FILES BACK WITHOUT cAdtree'));
+  assert.ok(lines.includes('  The same list as a spreadsheet: _FILE HISTORY cAdtree.csv'));
+  // 6: references.
+  assert.match(text, /REFERENCE DOCUMENTS \(1\)\r\n=+\r\n\r\n {2}Load requirement\.pdf\r\n {6}version 1, \d{4}-\d{2}-\d{2}, "Load requirement\.pdf"\r\n {8}vault\/objects\/[0-9a-f]{2}\/[0-9a-f]{64}\.bin/);
+  // 7 and 8.
+  assert.equal(lines[at[6] + 3], '  None found when this file was written.');
+  const recover = text.slice(text.indexOf(' 8. GET YOUR FILES BACK WITHOUT cAdtree'));
   assert.match(recover, /_RESTORE cAdtree\.html \(next to this file\) in Chrome or Edge/);
   assert.match(recover, /_DISCARDED cAdtree\.txt/);
   assert.match(recover, /_FILE HISTORY cAdtree\.csv/);
@@ -274,33 +322,36 @@ test('project map: an empty project, unfinished attempts, a damaged or unwritten
   await createWorkspace(root);
   const project = await createProject(root, 'New design');
   const empty = buildProjectMap({ generatedAt: GENERATED, projectName: 'New design', projectFolder: 'New design', state: project.vaultState, workingLeaves: { 'branch-main': 'main' } });
-  assert.match(empty, /VERSIONS \(0, newest first\)\r\n {2}No saved versions yet\./);
-  assert.match(empty, /VERSION GRAPH [^\r]*\r\n {2}No saved versions yet\./);
-  assert.match(empty, /Main {3}\(no saved versions yet\)/);
-  assert.match(empty, /FILE HISTORY \(0 files: [^\r]*\)\r\n {2}\(none\)/);
+  assert.match(empty, /Covers up to: {5}no saved versions yet/);
+  assert.match(empty, /Versions saved: {3}none yet/);
+  assert.match(empty, / 4\. VERSIONS, NEWEST FIRST \(0\)\r\n=+\r\n\r\n {2}No saved versions yet\./);
+  assert.match(empty, / 2\. VERSION GRAPH\r\n=+\r\n\r\n {2}No saved versions yet\./);
+  assert.match(empty, / 5\. FILE HISTORY \(0 FILES\)\r\n=+\r\n\r\n {2}\(none\)/);
+  assert.match(empty, /Versions: {9}none saved yet/);
 
   const f = await fixture();
   const state = structuredClone(f.project.vaultState);
   state.incompleteAttempts.push({ id: 'a', kind: 'staging_artifact', path: 'staging/a', detail: 'Interrupted write' });
   state.revisions.find((r) => r.manifest.revisionId === f.revisionIds[0])!.integrityStatus = 'corrupted';
   const text = buildProjectMap({ generatedAt: GENERATED, projectName: 'P', projectFolder: 'P', state, workingLeaves: {}, failedListings: [f.revisionIds[1]!] });
-  assert.match(text, /UNFINISHED ATTEMPTS[^\r]*\r\n {2}staging\/a\r\n {6}Detail: Interrupted write/);
-  assert.match(text, /This version record is damaged, so it has no version file\./);
-  assert.match(text, /_VERSIONS cAdtree\/V2\.txt could not be written this time\./);
-  assert.match(text, /Lighter collar {3}not found/);
+  assert.match(text, /Problems found: {3}3, see section 7/);
+  assert.match(text, /Unfinished attempt \(an interrupted save or case; nothing in it is a version\): staging\/a\r\n {6}Detail: Interrupted write/);
+  assert.match(text, new RegExp(`V1 \\(${f.revisionIds[0]}\\): its record is damaged, so it has no version file\\.`));
+  assert.match(text, /V2 \(Main\): its version file could not be written this time\./);
+  assert.match(text, /Version file: {5}none: this version record is damaged \(see section 7\)/);
+  assert.match(text, /Version file: {5}_VERSIONS cAdtree\/V2\.txt \(could not be written this time\)/);
+  assert.match(text, /Working folder: {3}not found/);
 });
 
 test('version graph: one column per case, newest at the top, a design case joins the version it started from', async () => {
   const f = await fixture();
   const state = structuredClone(f.project.vaultState);
   const revisions = [...state.revisions].sort((a, b) => a.manifest.captureCompletedAt.localeCompare(b.manifest.captureCompletedAt));
-  const summary = revisions[1]!.manifest.summary;
   const first = versionGraphLines(state, revisions);
   assert.deepEqual(first.slice(0, 3), ['Main', '|  Lighter collar [hidden]', '|  |']);
   assert.match(first[3]!, /^\*  \|   V2   Lighter collar with a very/);
   assert.ok(first[3]!.endsWith('…') && first[3]!.length <= 98, first[3]);
   assert.equal(first[4], "*--'   V1   Base");
-  assert.ok(summary.length > 0);
 
   // A third case also started from V1: both join V1 on the same row.
   const second = structuredClone(revisions[1]!);
@@ -315,17 +366,17 @@ test('version graph: one column per case, newest at the top, a design case joins
   assert.equal(lines[4], '|  |  *   V3   Wider jaw');
   assert.match(lines[5]!, /^\*  \|  \|   V2   /);
   assert.equal(lines[6], "*--'--'   V1   Base");
-  // In the Map, the graph comes before the cases.
+  // In the Map, the graph is section 2, before the cases.
   const map = buildProjectMap({ generatedAt: GENERATED, projectName: 'P', projectFolder: 'P', state, workingLeaves: {} });
-  assert.ok(map.indexOf('VERSION GRAPH') > 0 && map.indexOf('VERSION GRAPH') < map.indexOf('\r\nCASES'));
+  assert.ok(map.indexOf(' 2. VERSION GRAPH') > 0 && map.indexOf(' 2. VERSION GRAPH') < map.indexOf(' 3. DESIGN CASES'));
   assert.ok(map.includes("\r\n  *--'--'   V1   Base\r\n"));
+  assert.ok(map.split('\r\n').every((l) => l.length <= 100));
   // Started from V2 instead, its fork crosses the hidden case's line.
   state.branches.at(-1)!.startingRevisionId = f.revisionIds[1]!;
   second.manifest.parentRevisionId = f.revisionIds[1]!;
   const crossing = versionGraphLines(state, [...revisions, second]);
   assert.match(crossing[5]!, /^\*--\+--'   V2   /);
   assert.equal(crossing[6], "*--'      V1   Base");
-  assert.ok(map.split('\r\n').every((l) => l.length <= 100));
 });
 
 test('version file names: V<number>.txt, a clash gets (2), damaged records get none', async () => {
@@ -335,7 +386,7 @@ test('version file names: V<number>.txt, a clash gets (2), damaged records get n
   state.revisions.find((r) => r.manifest.revisionId === f.revisionIds[1])!.manifest.displayNumber = 1;
   assert.deepEqual([...versionFileNames(state).values()], [versionFile(1), `${VERSIONS}/V1 (2).txt`]);
   const map = buildProjectMap({ generatedAt: GENERATED, projectName: 'P', projectFolder: 'P', state, workingLeaves: {} });
-  assert.match(map, /Version file: _VERSIONS cAdtree\/V1 \(2\)\.txt \(another version has the same number\)/);
+  assert.match(map, /Version file: {5}_VERSIONS cAdtree\/V1 \(2\)\.txt \(another version has the same number\)/);
   state.revisions[0]!.integrityStatus = 'corrupted';
   assert.equal(versionFileNames(state).size, 1);
 });
@@ -391,13 +442,13 @@ test('refresh writes the Map, one file per version and the file history; a secon
   assert.deepEqual(first.failed, []);
   assert.deepEqual([...first.written].sort(), [MAP, RESTORE, HISTORY, versionFile(1), versionFile(2)].sort());
   const map = await readText(f, [MAP]);
-  assert.match(map, /Written 2026-11-16 10:00 UTC\./);
-  assert.match(map, /\[hidden\]/);
-  assert.match(map, /Lighter collar {3}working\/Lighter collar/);
+  assert.match(map, /Written: {10}2026-11-16 10:00 UTC/);
+  assert.match(map, /Status: {11}hidden/);
+  assert.match(map, /Lighter collar {3}working\/Lighter collar {3}\[hidden\]/);
   for (const [index, id] of f.revisionIds.entries()) {
     const text = await readText(f, [VERSIONS, `V${index + 1}.txt`]);
-    assert.match(text, new RegExp(`Version ID ${id}\\.`));
-    assert.match(text, /\r\nALL FILES \(/);
+    assert.match(text, new RegExp(`Version ID: {7}${id}\r\n`));
+    assert.match(text, /\r\n 4\. EVERY FOLDER AND FILE \(/);
     assertPlainText(text);
   }
   // The CSV is stored with its BOM.
@@ -414,7 +465,7 @@ test('refresh writes the Map, one file per version and the file history; a secon
   // Neither the version files, the file history nor the restore page are rewritten for a new time alone.
   assert.deepEqual(second.written, [MAP]);
   assert.deepEqual(guideWrites(f).map((w) => w.split('/').pop()), [MAP]);
-  assert.match(await readText(f, [MAP]), /Written 2026-11-16 11:00 UTC\./);
+  assert.match(await readText(f, [MAP]), /Written: {10}2026-11-16 11:00 UTC/);
 });
 
 test('refresh never writes outside the Map, the restore page, the file history and _VERSIONS cAdtree', async () => {
@@ -487,8 +538,9 @@ test('a failing write yields partial, never throws, and the other files are stil
   assert.equal(await container.hasFile([VERSIONS, 'V1.txt']), false);
   // The Map says so next to the version whose file is missing, and only there.
   const map = await readText(f, [MAP]);
-  assert.ok(map.includes(`${versionFile(1)} could not be written this time.`));
-  assert.ok(!map.includes(`${versionFile(2)} could not be written`));
+  assert.ok(map.includes(`Version file:     ${versionFile(1)} (could not be written this time)`));
+  assert.ok(map.includes('V1 (Main): its version file could not be written this time.'));
+  assert.ok(!map.includes(`${versionFile(2)} (could not be written`));
   // The project still opens identically.
   const state = await openExistingVault(f.project.vaultDir);
   assert.deepEqual(state.corruptedRecords, []);
