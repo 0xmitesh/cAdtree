@@ -4,8 +4,10 @@ import { refreshHomeGuide, refreshProjectGuide, type GuideRefreshResult } from "
 import {
   HOME_INDEX_FILENAME,
   HOME_README_FILENAME,
+  PROJECT_FILE_HISTORY_FILENAME,
   PROJECT_MAP_FILENAME,
   PROJECT_RESTORE_PAGE_FILENAME,
+  PROJECT_VERSIONS_FOLDER,
 } from "../engine/offline-guide-paths";
 import type { ManagedProject, WorkspaceState } from "../engine/workspace-service";
 
@@ -59,7 +61,8 @@ const fileLabel = (path: string): string => {
   if (path.endsWith(PROJECT_RESTORE_PAGE_FILENAME)) return "the restore page";
   if (path.endsWith(HOME_README_FILENAME)) return "the home readme";
   if (path.endsWith(HOME_INDEX_FILENAME)) return "the home index";
-  if (path.includes("revisions/")) return "a version listing";
+  if (path.endsWith(PROJECT_FILE_HISTORY_FILENAME)) return "the file history";
+  if (path.startsWith(`${PROJECT_VERSIONS_FOLDER}/`)) return "a version file";
   return "a guide file";
 };
 

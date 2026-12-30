@@ -27,7 +27,9 @@ import { branchAttemptPath, branchReadyPath, branchRecordPath } from './branch-s
 import { RECOVERY_MARKER_FILENAME as CASE_INCOMPLETE_MARKER } from './recovery-service';
 import { revisionCompletionPath, revisionManifestPath } from './revision-service';
 import { componentRecordPath } from './component-identity';
-import { projectMapPath, restorePagePath, revisionListingPath } from './offline-guide-paths';
+import {
+  VERSION_FILE_MAX_CLASH, VERSION_FILE_MAX_NUMBER, fileHistoryPath, projectMapPath, restorePagePath, versionFilePath,
+} from './offline-guide-paths';
 import {
   DISCARDED_MAX_COUNTER, DISCARDED_NOTE_FALLBACK, DISCARDED_NOTE_FILENAME, discardedFolderPath, discardedNotePath,
 } from './discarded-paths';
@@ -104,6 +106,7 @@ export const PATH_TOKENS: Record<string, string> = {
   uuid: '[0-9a-f-]{36}',
   discardName: '[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}\\.[0-9]{2}(?: \\([2-9]\\))?',
   leaf: '[^/]+',
+  versionFile: 'V[1-9][0-9]{0,5}(?: \\([2-9]\\))?',
 };
 
 const below = (prefix: string, segments: string[]) => [prefix, ...segments];
@@ -127,6 +130,8 @@ export const INTERNAL_PATH_TEMPLATES: readonly InternalPathTemplate[] = [
   // Offline guide (derived plain-text files, never read by cAdtree).
   template('project offline map', 'file', projectMapPath(), '_MAP cAdtree.txt'),
   template('project offline restore page', 'file', restorePagePath(), '_RESTORE cAdtree.html'),
+  template('project offline file history', 'file', fileHistoryPath(), '_FILE HISTORY cAdtree.csv'),
+  template('project offline version file', 'file', versionFilePath(VERSION_FILE_MAX_NUMBER, VERSION_FILE_MAX_CLASH), '_VERSIONS cAdtree/{versionFile}.txt'),
   template('main working folder', 'dir', ['working', 'main'], 'working/main'),
   // Discard keeps readable copies; files below the folder are user paths (like working/<case>/).
   template('discarded copy folder', 'dir', discardedFolderPath(DISCARDED_NAME), 'Discarded/{discardName}'),
@@ -142,7 +147,6 @@ export const INTERNAL_PATH_TEMPLATES: readonly InternalPathTemplate[] = [
   template('vault branch ready marker', 'file', below(V, branchReadyPath(CASE_ID)), 'vault/branches/{caseId}.ready.json'),
   template('vault version manifest', 'file', below(V, revisionManifestPath(REV)), 'vault/revisions/{rev}.manifest.json'),
   template('vault version completion marker', 'file', below(V, revisionCompletionPath(REV)), 'vault/completed/{recordId}.done.json'),
-  template('vault version listing', 'file', below(V, revisionListingPath(REV)), 'vault/revisions/{rev}.txt'),
   template('vault cache index', 'file', [V, 'cache', 'index.json'], 'vault/cache/index.json'),
   template('vault content check record', 'file', [V, 'cache', 'content-check.json'], 'vault/cache/content-check.json'),
   template('vault content object', 'file', below(V, getObjectPathSegments(SHA)), 'vault/objects/{sha2}/{sha}.bin'),

@@ -115,7 +115,8 @@ test('home Readme: header, every section, the checksum commands and the format r
   assert.match(flat, /Deleting guide files is harmless/);
   // The folder diagram names every part of the layout.
   for (const part of [README, INDEX, '.cadtree-home.json', '.cadtree-home/workspaces/', '.cadtree-workspace.json', '_MAP cAdtree.txt', '_RESTORE cAdtree.html',
-    'working/', 'main/', '<Design case>/', 'vault/', 'objects/<xx>/<sha256>.bin', 'revisions/<id>.txt', '.cadtree/']) {
+    '_VERSIONS cAdtree/V3.txt', '_FILE HISTORY cAdtree.csv', 'working/', 'main/', '<Design case>/', 'vault/', 'objects/<xx>/<sha256>.bin',
+    'revisions/<id>.manifest.json', '.cadtree/']) {
     assert.ok(text.includes(part), `layout mentions ${part}`);
   }
   // The storage format reference lists every record.
@@ -324,7 +325,7 @@ test('a deleted or hand-edited guide file is written again; a correct one is lef
   assert.equal(await read(f, README), readme);
   assert.equal(await read(f, INDEX), index);
   // A Readme that differs (an older format) is replaced.
-  await f.home.writeFileText([README], readme.replace('Guide format: 2', 'Guide format: 0'));
+  await f.home.writeFileText([README], readme.replace(`Guide format: ${OFFLINE_GUIDE_FORMAT_VERSION}`, 'Guide format: 0'));
   f.writes.length = 0;
   assert.deepEqual((await refreshHomeGuide(f.home)).written, [README]);
   assert.equal(await read(f, README), readme);

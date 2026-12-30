@@ -94,7 +94,7 @@ test("creating a home writes its Readme and Index; opening a writable home does 
   await idle(ui);
   await settle();
   assert.equal(await hasFile(f.root, f.mapPath), false, "opening and browsing a project writes no Map");
-  assert.equal(await hasFile(f.root, [...f.container, "vault", "revisions", `${f.first.revision.manifest.revisionId}.txt`]), false);
+  assert.equal(await hasFile(f.root, [...f.container, "_VERSIONS cAdtree", "V1.txt"]), false);
 });
 
 test("creating a workspace and a project writes the home Index, and the project's Map", async () => {
@@ -119,12 +119,12 @@ test("creating a workspace and a project writes the home Index, and the project'
   await idle(ui);
   const root = (await openHome(home)).workspaces[0].workspace!.root as InMemoryFileSystemAdapter;
   const container = (await openWorkspace(root)).projects[0].containerPath.split("/");
-  await waitFor(async () => assert.match(await readText(root, [...container, MAP]), /Project: New design/));
+  await waitFor(async () => assert.match(await readText(root, [...container, MAP]), /cAdtree PROJECT MAP {2}\| {2}New design/));
   await waitFor(async () => assert.match(await readText(home, [INDEX]), /New design/));
   assert.match(await readText(home, [INDEX]), /_MAP cAdtree\.txt/);
 });
 
-test("saving a version refreshes the Map and writes the version listing; a failed save does neither", async () => {
+test("saving a version refreshes the Map and writes the version files; a failed save does neither", async () => {
   const f = await seeded();
   const ui = render(<App />);
   await openProject(ui, f.home);
@@ -139,7 +139,7 @@ test("saving a version refreshes the Map and writes the version listing; a faile
   await settle();
   assert.equal((await openExistingVault(f.project.vaultDir)).revisions.length, 1);
   assert.equal(await hasFile(f.root, f.mapPath), false, "a failed save does not refresh the guide");
-  assert.equal(await hasFile(f.root, [...f.container, "vault", "revisions", `${f.first.revision.manifest.revisionId}.txt`]), false);
+  assert.equal(await hasFile(f.root, [...f.container, "_VERSIONS cAdtree", "V1.txt"]), false);
 
   // Confirm the new file set and save for real.
   fireEvent.click(ui.getByRole("button", { name: "confirm this file set" }));
@@ -147,15 +147,15 @@ test("saving a version refreshes the Map and writes the version listing; a faile
   await waitFor(async () => assert.equal((await openExistingVault(f.project.vaultDir)).revisions.length, 2));
   await idle(ui);
   const revisions = (await openExistingVault(f.project.vaultDir)).revisions;
-  const second = revisions[1].manifest.revisionId;
   await waitFor(async () => assert.match(await readText(f.root, f.mapPath), /Main draft/));
   const map = await readText(f.root, f.mapPath);
-  assert.match(map, new RegExp(revisions[0].manifest.revisionId));
-  assert.match(map, new RegExp(second));
+  assert.match(map, /Versions: +V1 > V2/);
   for (const revision of revisions) {
-    const listing = await readText(f.root, [...f.container, "vault", "revisions", `${revision.manifest.revisionId}.txt`]);
+    const listing = await readText(f.root, [...f.container, "_VERSIONS cAdtree", `V${revision.manifest.displayNumber}.txt`]);
+    assert.match(listing, new RegExp(`Version ID: +${revision.manifest.revisionId}`));
     assert.match(listing, /SHA-256/i);
   }
+  assert.match(await readText(f.root, [...f.container, "_FILE HISTORY cAdtree.csv"]), /"Part\.SLDPRT"/);
 });
 
 test("creating a design case and hiding it refresh the Map", async () => {
@@ -174,9 +174,9 @@ test("creating a design case and hiding it refresh the Map", async () => {
   await idle(ui);
   await waitFor(async () => assert.match(await readText(f.root, f.mapPath), /Lighter collar/));
   const map = await readText(f.root, f.mapPath);
-  assert.match(map, /Working folder: working\/Lighter collar/);
-  assert.match(map, /Status: active/);
-  assert.doesNotMatch(map, /Status: hidden/);
+  assert.match(map, /Lighter collar {3}working\/Lighter collar/);
+  assert.match(map, /Why: +Save weight/);
+  assert.doesNotMatch(map, /\[hidden\]/);
 
   // The new case is the working case: switch back to Main, then hide it.
   const branch = (await openExistingVault(f.project.vaultDir)).branches.find((b) => b.name === "Lighter collar")!;
@@ -186,7 +186,7 @@ test("creating a design case and hiding it refresh the Map", async () => {
   fireEvent.click(ui.container.querySelector(".history-design-cases > summary")!);
   fireEvent.click(ui.getByRole("button", { name: "Hide case Lighter collar" }));
   fireEvent.click(within(ui.getByRole("dialog", { name: "Hide design case" })).getByRole("button", { name: "Hide case" }));
-  await waitFor(async () => assert.match(await readText(f.root, f.mapPath), /Status: hidden/));
+  await waitFor(async () => assert.match(await readText(f.root, f.mapPath), /\[hidden\]/));
   await idle(ui);
 });
 
@@ -212,7 +212,7 @@ test("bringing a workspace into the home rewrites the Maps its projects were cop
   await idle(ui);
   const copy = (await openHome(home)).workspaces[0].workspace!.root as InMemoryFileSystemAdapter;
   const copied = (await openWorkspace(copy)).projects[0].containerPath.split("/");
-  await waitFor(async () => assert.match(await readText(copy, [...copied, MAP]), /Project: Actuator/));
+  await waitFor(async () => assert.match(await readText(copy, [...copied, MAP]), /cAdtree PROJECT MAP {2}\| {2}Actuator/));
   assert.doesNotMatch(await readText(copy, [...copied, MAP]), /STALE/);
   assert.match(await readText(original, [...container, MAP]), /STALE/, "the original is never touched");
 });

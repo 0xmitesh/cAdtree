@@ -283,7 +283,7 @@ test('a new saved file changes the page', async () => {
   assert.ok(embeddedData(after).files[sha256Of('pin')]);
 });
 
-test('a failing page write yields partial, never throws, and the Map and listings are still written', async () => {
+test('a failing page write yields partial, never throws, and the Map, version files and file history are still written', async () => {
   const f = await fixture();
   f.root.setHooks({ onBeforeWrite: (full) => { if (full.endsWith(RESTORE)) throw new Error('disk full'); } });
   const realWarn = console.warn;
@@ -297,7 +297,7 @@ test('a failing page write yields partial, never throws, and the Map and listing
   assert.equal(result.status, 'partial');
   assert.deepEqual(result.failed.map((item) => item.path), [RESTORE]);
   assert.match(result.failed[0]!.error, /disk full/);
-  assert.equal(result.written.length, 3, 'the Map and both listings');
+  assert.equal(result.written.length, 4, 'the Map, both version files and the file history');
   const container = await f.root.getDirectory(f.containerPath.split('/'));
   assert.equal(await container.hasFile(restorePagePath()), false);
   assert.equal(await container.hasFile(['_MAP cAdtree.txt']), true);
