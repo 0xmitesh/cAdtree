@@ -7,3 +7,5 @@ export const isHomeGuideFile = (path: string): boolean => path === "_README cAdt
 // Anchored so a file with these names inside working/… is still counted as the user's data.
 export const isProjectGuideFile = (path: string): boolean =>
   /^[^/]+\/projects\/[^/]+\/(_MAP cAdtree\.txt|_RESTORE cAdtree\.html|_FILE HISTORY cAdtree\.csv|_VERSIONS cAdtree\/V\d+(?: \(\d\))?\.txt|vault\/revisions\/[^/]+\.txt)$/.test(path);
+// The folder that holds the version files (guide format 3): created by the first guide refresh of a project with versions.
+export const isProjectGuideFolder = (path: string): boolean => /^[^/]+\/projects\/[^/]+\/_VERSIONS cAdtree$/.test(path);
