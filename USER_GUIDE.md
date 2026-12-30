@@ -66,7 +66,9 @@ Typical layout, relative to the selected workspace:
 .cadtree-workspace.json
 projects/Packaging Gripper/
   .cadtree/                      portable project and case locations
-  _MAP cAdtree.txt               offline guide: cases, versions and how to recover
+  _MAP cAdtree.txt               offline guide: cases, versions, file history, how to recover
+  _VERSIONS cAdtree/V3.txt       one file per version: what changed and every file
+  _FILE HISTORY cAdtree.csv      every file change, for a spreadsheet
   _RESTORE cAdtree.html          offline restore page (open it in Chrome or Edge)
   vault/                         shared immutable version history and objects
   working/main/                  Main's editable CAD files
@@ -413,11 +415,12 @@ Your files stay yours. If the internet is down, the hosted app is gone, or cAdtr
 
 - **`_README cAdtree.txt`** in the home folder: what cAdtree is, how the folders are laid out, how to recover the latest files or any older version by hand, how to check a file with `certutil -hashfile <file> SHA256` (Windows) or `shasum -a 256 <file>` (Mac), and a description of the on-disk records.
 - **`_INDEX cAdtree.txt`** in the home folder: your workspaces and projects, with their folders and the path to each project's Map.
-- **`_MAP cAdtree.txt`** in each project folder: the project's design cases, Main included (with their working folders and whether they are active or hidden), every version (number, date, summary, parent), references, any interrupted attempts, and a short "how to recover" section, so a project folder copied on its own still explains itself.
-- **`<version ID>.txt`** in the project's `vault/revisions/` folder, next to that version's `.manifest.json`: one version in full, with every folder and file, its size, SHA-256 and the object file to copy.
+- **`_MAP cAdtree.txt`** in each project folder: the latest files of each case, every case as a line of its versions (`Main   V1 > V2 > V5`, hidden cases marked), every version newest first (number, date, case, which version it came after, how many files changed, summary), a **file history** that shows, for every file, the versions where it was new, changed or removed, references, any interrupted attempts, and a short "get files back" section, so a project folder copied on its own still explains itself.
+- **`_VERSIONS cAdtree/V3.txt`** in each project folder, one per version and named by its number: the summary and notes, the files that changed since the version before (with their notes), the references, every folder and file with its size and the vault object that holds it, and the steps to rebuild it by hand.
+- **`_FILE HISTORY cAdtree.csv`** in each project folder: the same file history as a spreadsheet, one row per file change (path, change, version, case, date, size, SHA-256, object file, version file, summary). Open it in Excel or any text editor and filter by file name.
 - **`_RESTORE cAdtree.html`** in each project folder, next to the Map: double-click it to open it in Chrome or Edge (no internet or install needed). It rebuilds a whole version into an empty folder, or saves single files from `vault/objects` under their original names, and checks every checksum. It is a guide only: it reads the vault and never changes it. If it ever disagrees with the vault, the vault is correct.
 
-The newest files are ordinary folders (`working/main`, `working/<case>`). Older versions live in `vault/objects` under hash names; the restore page rebuilds them for you, and the version listing tells you which object is which file if you prefer to do it by hand (on Windows, turn on File name extensions first, so the renamed copy does not end in `.bin`). Rebuild the whole folder tree of a version, not single files, because assemblies and drawings find their parts by name and relative path.
+The newest files are ordinary folders (`working/main`, `working/<case>`). Older versions live in `vault/objects` under hash names; the restore page rebuilds them for you, and the version's file in `_VERSIONS cAdtree` tells you which object is which file if you prefer to do it by hand (on Windows, turn on File name extensions first, so the renamed copy does not end in `.bin`). Rebuild the whole folder tree of a version, not single files, because assemblies and drawings find their parts by name and relative path.
 
 cAdtree refreshes these files after a version is saved, a design case is created, hidden or unhidden, a project is created, imported or adopted, and a workspace is created or brought in. It also writes the home files when a writable home is opened. Opening or browsing a project never writes to it, so an older project gets its Map after its next save or other change. A read-only project or home, or a duplicated project, is not written. If a guide file can't be written, **Settings** says "The offline guide couldn’t be updated" with the reason, and cAdtree tries again after your next save; the notice goes away once the guide is updated. Each file shows when it was generated. If a guide file ever disagrees with the records in the vault, the vault is correct. Never edit anything in the vault by hand. You can delete the guide files at any time; cAdtree writes them again after the next change, and never reads them back.
 

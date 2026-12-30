@@ -75,8 +75,8 @@ test("a refresh that is skipped for a normal reason is not a failure", () => {
   assert.equal(guideFailureReason({ status: "written", written: [], failed: [] }), null);
   assert.match(guideFailureReason({ ...skipped, error: "Not allowed." })!, /^the folder couldn.t be read$/);
   assert.match(
-    guideFailureReason({ status: "partial", written: [], failed: [{ path: "vault/revisions/a.txt", error: "x" }, { path: "_RESTORE cAdtree.html", error: "y" }] })!,
-    /^a version listing and the restore page couldn.t be written$/,
+    guideFailureReason({ status: "partial", written: [], failed: [{ path: "_VERSIONS cAdtree/V1.txt", error: "x" }, { path: "_RESTORE cAdtree.html", error: "y" }] })!,
+    /^a version file and the restore page couldn.t be written$/,
   );
 });
 

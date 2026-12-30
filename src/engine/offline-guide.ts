@@ -4,9 +4,13 @@
  *
  *   _README cAdtree.txt                     (home root) how to find and recover files without cAdtree
  *   _INDEX cAdtree.txt                      (home root) the home's workspaces and projects and their folders
- *   projects/<P>/_MAP cAdtree.txt           the project's Map (branches, revisions, references, integrity)
+ *   projects/<P>/_MAP cAdtree.txt           the project's Map: latest files, cases, versions, file history, references
+ *   projects/<P>/_VERSIONS cAdtree/V3.txt   one version in full: what changed, notes, every file and its vault object
+ *   projects/<P>/_FILE HISTORY cAdtree.csv  one row per file change, for a spreadsheet or a script
  *   projects/<P>/_RESTORE cAdtree.html      a self-contained page that restores files or a whole revision (offline-restore-page.ts)
- *   projects/<P>/vault/revisions/<id>.txt   one revision in full (every file, size, SHA-256, object path)
+ *
+ * Guide format 2 wrote version listings to vault/revisions/<id>.txt. Format 3 no longer writes them and leaves
+ * any that exist in place (they are harmless and still correct).
  *
  * Derived, never authoritative: cAdtree never reads these files to decide anything, and they can be deleted
  * and rebuilt at any time. The builders are pure (no I/O, no clock): the same inputs give the same text.
@@ -14,7 +18,7 @@
  * can't fail an operation (AGENTS.md §3: nothing here touches staging/, components/, references/,
  * case-lifecycle/ or applications/).
  *
- * Text format: UTF-8, no BOM, CRLF line endings, no trailing whitespace, ends with a single CRLF.
+ * Text format: UTF-8, no BOM (the CSV has one, for Excel), CRLF line endings, no trailing whitespace, ends with a single CRLF.
  * Never claims that geometry changed and never mentions format conversion.
  */
 import { DISCARDED_NOTE_FILENAME } from './discarded-paths';
@@ -23,32 +27,24 @@ import { withProjectWriterLock } from './locks';
 import { getObjectPathSegments } from './object-store';
 import { caseLifecycle } from './case-lifecycle';
 import { capturedReferenceLibrary, type ProjectReference, type ReferenceVersion } from './references';
-import type { ReconstructedRevision, VaultState } from './types';
+import type { FileEntry, ReconstructedRevision, VaultState } from './types';
 import { MAIN_BRANCH_ID } from './types';
 import { formatRevisionNumber } from './vault-service';
 import { openWorkspace, resolveManagedProject, type ManagedProject } from './workspace-service';
 import { openHome, type HomeWorkspaceEntry } from './home-service';
 import {
-  OFFLINE_GUIDE_FORMAT_VERSION, PROJECT_MAP_FILENAME, PROJECT_RESTORE_PAGE_FILENAME, homeIndexPath, homeReadmePath, projectMapPath, restorePagePath,
-  revisionListingPath,
+  HOME_README_FILENAME, OFFLINE_GUIDE_FORMAT_VERSION, PROJECT_FILE_HISTORY_FILENAME, PROJECT_MAP_FILENAME, PROJECT_RESTORE_PAGE_FILENAME,
+  PROJECT_VERSIONS_FOLDER, VERSION_FILE_MAX_CLASH, VERSION_FILE_MAX_NUMBER, fileHistoryPath, homeIndexPath, homeReadmePath, projectMapPath,
+  restorePagePath, versionFilePath,
 } from './offline-guide-paths';
 import { buildRestorePage, restorePageWithoutGenerated } from './offline-restore-page';
 
-export { OFFLINE_GUIDE_FORMAT_VERSION, homeIndexPath, homeReadmePath, projectMapPath, restorePagePath, revisionListingPath };
+export { OFFLINE_GUIDE_FORMAT_VERSION, fileHistoryPath, homeIndexPath, homeReadmePath, projectMapPath, restorePagePath, versionFilePath };
 
 const EOL = '\r\n';
-const SUMMARY_LIMIT = 80;
 /** Prose is wrapped at this many columns. */
 const WRAP = 100;
 const NONE = '(none)';
-
-/** Writes the non-empty note fields; the main text is "Description" overall and "Note" per file. */
-function noteFields(doc: Doc, notes: { problem: string; modification: string; observations: string }, indent: number, mainLabel: string): void {
-  const fields: [string, string][] = [[mainLabel, notes.modification], ['Why', notes.problem], ['What you noticed', notes.observations]];
-  const present = fields.filter(([, value]) => value?.trim());
-  if (!present.length) { doc.line(NONE, indent); return; }
-  for (const [label, value] of present) doc.kv(label, value, indent);
-}
 
 // ---------------------------------------------------------------------------
 // Text helpers
@@ -143,14 +139,6 @@ function header(kind: string, timeLine?: string): Doc {
 /** Object file of a content hash, relative to the project folder ("/"-separated). */
 const objectPath = (sha256: string): string => ['vault', ...getObjectPathSegments(sha256)].join('/');
 
-const listingPathText = (revisionId: string): string => ['vault', ...revisionListingPath(revisionId)].join('/');
-
-function checkInstructions(doc: Doc, indent = 0): void {
-  doc.line('Check a file against its listed SHA-256 (the result must be identical):', indent);
-  doc.line('Windows:  certutil -hashfile "<file>" SHA256', indent + 4);
-  doc.line('Mac:      shasum -a 256 "<file>"', indent + 4);
-}
-
 const byTimeThenId = (a: ReconstructedRevision, b: ReconstructedRevision): number =>
   compare(a.manifest.captureCompletedAt, b.manifest.captureCompletedAt) || compare(a.manifest.revisionId, b.manifest.revisionId);
 
@@ -159,95 +147,229 @@ function orderedRevisions(state: VaultState): ReconstructedRevision[] {
   return [...state.revisions].sort(byTimeThenId);
 }
 
-const branchName = (state: VaultState, branchId: string): string =>
-  state.branches.find((branch) => branch.branchId === branchId)?.name ?? 'Unknown case';
-
-function revisionLabel(state: VaultState, revisionId: string): string {
-  const found = state.revisions.find((revision) => revision.manifest.revisionId === revisionId);
-  return found
-    ? `${formatRevisionNumber(found.manifest.displayNumber)} (${revisionId})`
-    : `${revisionId} (not found in the vault)`;
-}
-
 function versionNumber(reference: ProjectReference, version: ReferenceVersion): number {
   return reference.versions.findIndex((candidate) => candidate.versionId === version.versionId) + 1;
 }
 
 // ---------------------------------------------------------------------------
-// Revision listing
+// Revision listing (one version's file: _VERSIONS cAdtree/V3.txt)
 // ---------------------------------------------------------------------------
 
+/** "2026-12-30 13:41 UTC" from an ISO time; anything else is shown as it is. */
+function shortTime(iso: string): string {
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?Z$/.exec(iso ?? '');
+  return match ? `${match[1]} ${match[2]} UTC` : oneLine(iso);
+}
+
+const shortDate = (iso: string): string => /^\d{4}-\d{2}-\d{2}/.exec(iso ?? '')?.[0] ?? oneLine(iso);
+
+/** "1,234,567 bytes". */
+const sizeText = (size: number): string => `${Math.max(0, Math.trunc(size)).toLocaleString('en-US')} ${size === 1 ? 'byte' : 'bytes'}`;
+
+const plural = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;
+
+/** `text` padded to `width` columns (code points); cut with an ellipsis when longer. */
+function fit(text: string, width: number): string {
+  const chars = Array.from(oneLine(text));
+  if (chars.length > width) return `${chars.slice(0, Math.max(1, width - 1)).join('')}…`;
+  return chars.join('') + ' '.repeat(width - chars.length);
+}
+
+const widthOf = (text: string): number => Array.from(text).length;
+
+export type FileChangeKind = 'new' | 'changed' | 'removed';
+
+export interface FileChange {
+  path: string;
+  kind: FileChangeKind;
+  /** The file as saved in this version; for a removed file, as it was in the parent. */
+  file: FileEntry;
+}
+
+/** What one version changed compared with its parent, by path. A renamed file shows as removed plus new. */
+export interface VersionChanges {
+  /** Undefined for the first version, or when the parent is not in the vault (then `changes` is undefined too). */
+  parent?: ReconstructedRevision;
+  parentMissing: boolean;
+  changes?: FileChange[];
+}
+
+export function versionChanges(state: VaultState, revision: ReconstructedRevision): VersionChanges {
+  const parentId = revision.manifest.parentRevisionId;
+  const files = revision.manifest.files;
+  if (!parentId) return { parentMissing: false, changes: files.map((file) => ({ path: file.path, kind: 'new' as const, file })) };
+  const parent = state.revisions.find((candidate) => candidate.manifest.revisionId === parentId);
+  if (!parent) return { parentMissing: true };
+  const before = new Map(parent.manifest.files.map((file) => [file.path, file]));
+  const now = new Set(files.map((file) => file.path));
+  const changes: FileChange[] = [];
+  for (const file of files) {
+    const old = before.get(file.path);
+    if (!old) changes.push({ path: file.path, kind: 'new', file });
+    else if (old.sha256 !== file.sha256) changes.push({ path: file.path, kind: 'changed', file });
+  }
+  for (const file of parent.manifest.files) if (!now.has(file.path)) changes.push({ path: file.path, kind: 'removed', file });
+  changes.sort((a, b) => compare(a.path, b.path));
+  return { parent, parentMissing: false, changes };
+}
+
+/** "1 changed, 2 new", "no file changes", "unknown (earlier version not found)". */
+function changeCounts(changes: VersionChanges): string {
+  if (!changes.changes) return 'unknown';
+  const counts = (['changed', 'new', 'removed'] as const)
+    .map((kind) => [kind, changes.changes!.filter((change) => change.kind === kind).length] as const)
+    .filter(([, count]) => count > 0)
+    .map(([kind, count]) => `${count} ${kind}`);
+  return counts.length ? counts.join(', ') : 'no file changes';
+}
+
+const caseTitle = (state: VaultState, branchId: string): string => {
+  const branch = state.branches.find((candidate) => candidate.branchId === branchId);
+  return branch ? oneLine(branch.name) : 'Unknown case';
+};
+
+const versionName = (revision: ReconstructedRevision): string => formatRevisionNumber(revision.manifest.displayNumber);
+
+/**
+ * Where each completed, undamaged version's file goes, relative to the project folder ("/"-separated). Same
+ * number twice (only after a damaged save was put back) → "V3 (2).txt" for the later one. Versions whose
+ * file name would not fit the path-budget template are left out.
+ */
+export function versionFileNames(state: VaultState): Map<string, string> {
+  const names = new Map<string, string>();
+  const seen = new Map<number, number>();
+  for (const revision of orderedRevisions(state)) {
+    if (revision.integrityStatus === 'corrupted') continue;
+    const number = revision.manifest.displayNumber;
+    const clash = (seen.get(number) ?? 0) + 1;
+    seen.set(number, clash);
+    if (!Number.isInteger(number) || number < 1 || number > VERSION_FILE_MAX_NUMBER || clash > VERSION_FILE_MAX_CLASH) continue;
+    names.set(revision.manifest.revisionId, versionFilePath(number, clash).join('/'));
+  }
+  return names;
+}
+
+const READ_ONLY_NOTE = 'cAdtree writes this file for reading only. If it disagrees with the vault, the vault is right.';
+
 export interface RevisionListingInput {
-  /** Written into the header as "Describes revision saved at". cAdtree passes the revision's own captureCompletedAt so a listing never changes. */
-  generatedAt: string;
   projectName: string;
   state: VaultState;
   revision: ReconstructedRevision;
 }
 
-/** Text of `vault/revisions/<revisionId>.txt`. Pure and deterministic. */
+/** Text of `_VERSIONS cAdtree/V<n>.txt`. Pure and deterministic; it depends only on the saved records, so it never changes. */
 export function buildRevisionListing(input: RevisionListingInput): string {
   const { state, revision } = input;
   const manifest = revision.manifest;
-  const doc = header('version listing', `Describes version saved at: ${input.generatedAt}`);
-  doc.line().kv('Project', input.projectName).kv('Version', formatRevisionNumber(manifest.displayNumber)).kv('Version ID', manifest.revisionId);
-  doc.kv('Case', `${branchName(state, manifest.branchId)} (case ID: ${manifest.branchId})`);
-  doc.kv('Parent version', manifest.parentRevisionId ? revisionLabel(state, manifest.parentRevisionId) : 'none');
-  doc.kv('Saved', manifest.captureCompletedAt).kv('Summary', manifest.summary);
+  const changes = versionChanges(state, revision);
+  const parentText = !manifest.parentRevisionId
+    ? 'the first version of the project'
+    : changes.parent
+      ? `after ${versionName(changes.parent)}${changes.parent.manifest.branchId !== manifest.branchId ? ` (${caseTitle(state, changes.parent.manifest.branchId)})` : ''}`
+      : `after version ${manifest.parentRevisionId} (not found in the vault)`;
 
-  doc.section('NOTES');
-  noteFields(doc, manifest.notes, 4, 'Description');
+  const doc = new Doc();
+  doc.line(`cAdtree version ${versionName(revision)}: ${oneLine(input.projectName)}`);
+  doc.line(`Saved ${shortTime(manifest.captureCompletedAt)} on ${caseTitle(state, manifest.branchId)}, ${parentText}.`);
+  doc.line(`Version ID ${manifest.revisionId}. Guide format ${OFFLINE_GUIDE_FORMAT_VERSION}.`);
+  doc.line(READ_ONLY_NOTE);
+  doc.line(`Paths are relative to the project folder (the folder that holds ${PROJECT_VERSIONS_FOLDER}).`);
 
-  doc.section('NOTES ON INDIVIDUAL FILES');
-  const fileNotes = manifest.fileNotes ?? [];
-  if (!fileNotes.length) doc.line(NONE, 4);
-  for (const note of fileNotes) {
-    doc.line(note.path, 4);
-    noteFields(doc, note, 8, 'Note');
+  doc.section('WHAT CHANGED');
+  const summary = oneLine(manifest.summary);
+  doc.line(summary || NONE, 2);
+  const notes: [string, string][] = [
+    ['Description', manifest.notes.modification], ['Why', manifest.notes.problem], ['What you noticed', manifest.notes.observations],
+  ];
+  for (const [label, value] of notes) if (value?.trim()) doc.kv(label, value, 2);
+
+  const fileNotes = new Map((manifest.fileNotes ?? []).map((note) => [note.path, note]));
+  const noteLines = (path: string, indent: number) => {
+    const note = fileNotes.get(path);
+    if (!note) return;
+    for (const [label, value] of [['Note', note.modification], ['Why', note.problem], ['What you noticed', note.observations]] as const) {
+      if (value?.trim()) doc.kv(label, value, indent);
+    }
+  };
+
+  const listed = new Set<string>();
+  if (!manifest.parentRevisionId) {
+    doc.section('CHANGED FILES');
+    doc.line(`First version: all ${plural(manifest.files.length, 'file')} below are new.`, 2);
+  } else if (!changes.changes) {
+    doc.section('CHANGED FILES');
+    doc.line('Not known: the earlier version is not in the vault. Every file is listed under ALL FILES.', 2);
+  } else {
+    doc.section(`CHANGED FILES (compared with ${changes.parent ? versionName(changes.parent) : 'the earlier version'})`);
+    if (!changes.changes.length) doc.line('No file changes.', 2);
+    for (const change of changes.changes) {
+      doc.line(`${change.kind.padEnd(10)}${change.path}`, 2);
+      if (change.kind !== 'removed') {
+        noteLines(change.path, 12);
+        listed.add(change.path);
+      }
+    }
   }
-
-  doc.section(`FOLDERS (${manifest.directories.length})`);
-  if (!manifest.directories.length) doc.line(NONE, 4);
-  for (const directory of manifest.directories) doc.line(directory, 4);
-
-  doc.section(`FILES (${manifest.files.length})`);
-  if (!manifest.files.length) doc.line(NONE, 4);
-  for (const file of manifest.files) {
-    doc.line(file.path, 4);
-    doc.kv('Size', `${file.size} bytes`, 8).kv('SHA-256', file.sha256, 8).kv('Object file', objectPath(file.sha256), 8);
+  // Notes on files not listed above (every note of a first version, or a note on an unchanged file).
+  const otherNotes = [...fileNotes.keys()].filter((path) => !listed.has(path)).sort(compare);
+  if (otherNotes.length) {
+    doc.section(listed.size ? 'NOTES ON OTHER FILES' : 'NOTES ON FILES');
+    for (const path of otherNotes) {
+      doc.line(path, 2);
+      noteLines(path, 6);
+    }
   }
 
   referenceLines(doc, state, manifest.revisionId);
 
-  doc.section('HOW TO REBUILD THIS VERSION');
-  doc.line(`Easiest: open ${PROJECT_RESTORE_PAGE_FILENAME} in the project folder (the folder that contains "vault") in Google`, 4);
-  doc.line('Chrome or Microsoft Edge, choose "Rebuild a whole version" and pick this version. It rebuilds every', 4);
-  doc.line('folder and file and checks each one.', 4);
+  doc.section(`ALL FILES (${plural(manifest.files.length, 'file')}, ${plural(manifest.directories.length, 'folder')})`);
+  doc.para("Folders end in /. Under each file is the vault object that holds its bytes; the object's name is the file's SHA-256 checksum.", 2);
   doc.line();
-  doc.line('By hand (without the page): object file paths above are relative to the project folder.', 4);
-  doc.line('1. On Windows, turn on View → Show → File name extensions first; the renamed copy must not end in .bin.', 4);
-  doc.line('2. Make an empty folder somewhere outside the vault.', 4);
-  doc.line('3. Inside it, create every folder listed under FOLDERS.', 4);
-  doc.line('4. For each file under FILES, copy its object file to the listed relative path in your new folder,', 4);
-  doc.line('   then rename the copy to the file name in that path.', 4);
-  doc.line('5. Check each file:', 4);
-  checkInstructions(doc, 7);
-  doc.line('   If a result differs from the listed SHA-256, do not use that file.', 4);
-  doc.line('6. Rebuild the whole folder tree, not single files: assemblies and drawings find their parts by name', 4);
-  doc.line('   and relative path.', 4);
+  const entries = [
+    ...manifest.directories.map((path) => ({ path, file: undefined as FileEntry | undefined })),
+    ...manifest.files.map((file) => ({ path: file.path, file })),
+  ].sort((a, b) => compare(a.path, b.path));
+  if (!entries.length) doc.line(NONE, 2);
+  for (const entry of entries) {
+    if (!entry.file) {
+      doc.line(`${entry.path}/`, 2);
+      continue;
+    }
+    doc.line(`${entry.path}   (${sizeText(entry.file.size)})`, 2);
+    doc.line(objectPath(entry.file.sha256), 6);
+  }
+
+  doc.section('REBUILD THIS VERSION');
+  doc.para(
+    `Easiest: open ${PROJECT_RESTORE_PAGE_FILENAME} in the project folder with Google Chrome or Microsoft Edge, choose ` +
+      `"Rebuild a whole version" and pick ${versionName(revision)}. It rebuilds every folder and file and checks each one.`,
+    2,
+  );
+  doc.line();
+  doc.line('By hand:', 2);
+  doc.line('1. On Windows, turn on View > Show > File name extensions in File Explorer.', 2);
+  doc.line('2. Make a new, empty folder outside the project folder.', 2);
+  doc.line('3. In it, create every folder listed above (the lines ending in /).', 2);
+  doc.para("Copy each file's object into place and rename the copy to the file's name (it must not end in .bin).", 2, '4. ');
+  doc.line('5. Check each copy. The result must equal the object\'s name without .bin:', 2);
+  doc.line('Windows:  certutil -hashfile "<file>" SHA256', 7);
+  doc.line('Mac:      shasum -a 256 "<file>"', 7);
+  doc.line('If it differs, do not use that file.', 5);
+  doc.line('Rebuild the whole tree, not single files: assemblies and drawings find their parts by name and', 2);
+  doc.line('relative path.', 2);
   return doc.text();
 }
 
 function referenceLines(doc: Doc, state: VaultState, revisionId: string): void {
   const context = state.references?.contexts[revisionId];
-  doc.section('REFERENCES CAPTURED WITH THIS VERSION');
+  doc.section('REFERENCES');
   if (context?.status === 'unavailable') {
-    doc.line('Reference records could not be read when this file was written.', 4);
+    doc.line('Reference records could not be read when this file was written.', 2);
     return;
   }
   const links = context?.status === 'available' && context.record ? context.record.links : [];
   if (!links.length) {
-    doc.line(NONE, 4);
+    doc.line(NONE, 2);
     return;
   }
   const captured = capturedReferenceLibrary(state, revisionId);
@@ -255,17 +377,17 @@ function referenceLines(doc: Doc, state: VaultState, revisionId: string): void {
   links.forEach((link, index) => {
     const reference = captured.find((item) => item.referenceId === link.referenceId) ?? library.find((item) => item.referenceId === link.referenceId);
     const version = reference?.versions.find((item) => item.versionId === link.versionId);
+    const scope = link.origin === 'project' ? 'project-wide' : 'added for this version';
     if (!reference || !version) {
-      doc.line(`${index + 1}. Reference ${link.referenceId}, version ${link.versionId} (details not available)`, 4);
+      doc.line(`${index + 1}. Reference ${link.referenceId}, version ${link.versionId} (details not available), ${scope}`, 2);
     } else {
-      doc.line(`${index + 1}. ${oneLine(reference.title)}`, 4);
-      doc.kv('Original file', version.originalFilename, 8).kv('Object file', objectPath(version.sha256), 8);
-      doc.kv('Version', `${versionNumber(reference, version)} (imported ${version.importedAt})`, 8);
+      doc.line(`${index + 1}. ${oneLine(reference.title)} (version ${versionNumber(reference, version)}), ${scope}`, 2);
+      doc.line(`File "${oneLine(version.originalFilename)}", stored as:`, 5);
+      doc.line(objectPath(version.sha256), 7);
     }
-    doc.kv('Added', link.origin === 'project' ? 'as a project-wide reference' : 'for this version', 8);
-    if (link.componentPath) doc.kv('Applies to', link.componentPath, 8);
-    if (link.locator.trim()) doc.kv('Where in the document', link.locator, 8);
-    if (link.explanation.trim()) doc.kv('Explanation', link.explanation, 8);
+    if (link.componentPath) doc.kv('Applies to', link.componentPath, 5);
+    if (link.locator.trim()) doc.kv('Where in the document', link.locator, 5);
+    if (link.explanation.trim()) doc.kv('Explanation', link.explanation, 5);
   });
 }
 
@@ -281,7 +403,7 @@ export interface ProjectMapInput {
   state: VaultState;
   /** Branch ID to the leaf name of its folder under `working/`. A missing branch reads "not found". */
   workingLeaves: Record<string, string>;
-  /** Revisions whose listing could not be written during this refresh; the Map says so next to their listing path. */
+  /** Revisions whose version file could not be written during this refresh; the Map says so next to them. */
   failedListings?: readonly string[];
 }
 
@@ -289,17 +411,20 @@ export interface ProjectMapInput {
 export function buildProjectMap(input: ProjectMapInput): string {
   const { state } = input;
   const revisions = orderedRevisions(state);
-  const latest = revisions.at(-1);
-  const doc = header('project map', `Generated: ${input.generatedAt}`);
-  doc.line();
-  doc.kv('Project', input.projectName).kv('Project ID', state.project.projectId).kv('Project folder', input.projectFolder);
-  doc.kv(
-    'Covers up to',
-    latest
-      ? `${formatRevisionNumber(latest.manifest.displayNumber)} (${latest.manifest.revisionId}), saved ${latest.manifest.captureCompletedAt}`
-      : 'no saved versions yet',
-  );
-  doc.line('Paths in this file are relative to the project folder (the folder that contains this file).');
+  const fileNames = versionFileNames(state);
+  const changesById = new Map(revisions.map((revision) => [revision.manifest.revisionId, versionChanges(state, revision)]));
+  const byId = new Map(revisions.map((revision) => [revision.manifest.revisionId, revision]));
+  const nameOf = (revisionId: string | null | undefined): string => {
+    const found = revisionId ? byId.get(revisionId) : undefined;
+    return found ? versionName(found) : revisionId ? `${revisionId} (not found)` : '';
+  };
+
+  const doc = new Doc();
+  doc.line(`cAdtree project map: ${oneLine(input.projectName)}`);
+  doc.line(`Written ${shortTime(input.generatedAt)}. Guide format ${OFFLINE_GUIDE_FORMAT_VERSION}. Project folder: ${oneLine(input.projectFolder)}.`);
+  doc.line(READ_ONLY_NOTE);
+  doc.line('Paths are relative to this folder. Never change anything inside vault/ or .cadtree/:');
+  doc.line('copy files out first.');
 
   const branches = [...state.branches].sort(
     (a, b) => Number(b.isMain) - Number(a.isMain) || compare(a.createdAt, b.createdAt) || compare(a.branchId, b.branchId),
@@ -308,84 +433,199 @@ export function buildProjectMap(input: ProjectMapInput): string {
     const leaf = input.workingLeaves[branchId] ?? (branchId === MAIN_BRANCH_ID ? 'main' : undefined);
     return leaf ? `working/${leaf}` : 'not found';
   };
+  const caseWidth = Math.min(24, Math.max(4, ...branches.map((branch) => widthOf(oneLine(branch.name)))));
 
-  doc.section('YOUR LATEST FILES');
-  doc.line('The newest files are ordinary folders. Open them in Explorer or Finder and copy what you need.');
-  for (const branch of branches) doc.line(`${oneLine(branch.name)}${branch.isMain ? ' (Main)' : ''}: ${workingPath(branch.branchId)}`, 4);
+  doc.section('LATEST FILES (ordinary folders: copy one and open it in the app you use)');
+  for (const branch of branches) doc.line(`${fit(branch.name, caseWidth)}   ${workingPath(branch.branchId)}`, 2);
 
-  doc.section('DESIGN CASES');
+  doc.section('CASES (versions in the order they were saved)');
   for (const branch of branches) {
     const lifecycle = caseLifecycle(state, branch.branchId);
-    doc.line(`${oneLine(branch.name)}${branch.isMain ? ' (Main)' : ''}`);
-    doc.kv('Case ID', branch.branchId, 4).kv('Working folder', workingPath(branch.branchId), 4);
-    doc.kv('Status', lifecycle.status === 'unavailable' ? 'unavailable (cAdtree could not read whether it is hidden)' : lifecycle.status === 'archived' ? 'hidden' : lifecycle.status, 4);
-    doc.kv('Started from', branch.startingRevisionId ? revisionLabel(state, branch.startingRevisionId) : 'the start of the project', 4);
-    doc.kv('Created', branch.createdAt, 4).kv('Reason', branch.reason, 4);
+    const status = lifecycle.status === 'unavailable' ? ' [hidden or not: could not be read]' : lifecycle.status === 'archived' ? ' [hidden]' : '';
+    const own = revisions.filter((revision) => revision.manifest.branchId === branch.branchId).map(versionName);
+    const start = branch.isMain ? '' : branch.startingRevisionId ? `from ${nameOf(branch.startingRevisionId)} > ` : 'from the start > ';
+    const lane = `${start}${own.length ? own.join(' > ') : '(no saved versions yet)'}${status}`;
+    doc.line(`${fit(branch.name, caseWidth)}   ${lane}`, 2);
+    if (!branch.isMain && branch.reason.trim()) doc.line(`Why: ${oneLine(branch.reason)}`, caseWidth + 5);
   }
 
-  doc.section(`VERSIONS (${revisions.length}), oldest first`);
-  if (!revisions.length) doc.line(NONE, 4);
-  for (const revision of revisions) {
+  doc.section(`VERSIONS (${revisions.length}, newest first)`);
+  if (!revisions.length) doc.line('No saved versions yet.', 2);
+  else doc.line(`Every file of a version, with notes and rebuild steps: ${PROJECT_VERSIONS_FOLDER}/V<number>.txt`, 2).line();
+  const numberWidth = Math.max(2, ...revisions.map((revision) => widthOf(versionName(revision))));
+  const counts = new Map(revisions.map((revision) => [revision.manifest.revisionId, changeCounts(changesById.get(revision.manifest.revisionId)!)]));
+  const countWidth = Math.max(0, ...[...counts.values()].map(widthOf));
+  const afterText = (revision: ReconstructedRevision): string => {
+    const parentId = revision.manifest.parentRevisionId;
+    if (!parentId) return 'first';
+    const parent = byId.get(parentId);
+    return parent ? `after ${versionName(parent)}` : 'after ?';
+  };
+  const afterWidth = Math.max(5, ...revisions.map((revision) => widthOf(afterText(revision))));
+  for (const revision of [...revisions].reverse()) {
     const manifest = revision.manifest;
-    doc.line(
-      `${formatRevisionNumber(manifest.displayNumber)}   ${manifest.revisionId}   ${manifest.captureCompletedAt}   ${oneLine(branchName(state, manifest.branchId))}`,
-    );
-    doc.kv('Summary', truncate(manifest.summary, SUMMARY_LIMIT), 4);
-    doc.kv('Parent', manifest.parentRevisionId ?? 'none', 4);
-    const listed = listingPathText(manifest.revisionId);
-    doc.kv(
-      'Listing',
-      revision.integrityStatus === 'corrupted'
-        ? 'none (this version record is damaged)'
-        : input.failedListings?.includes(manifest.revisionId)
-          ? `${listed} (listing could not be written; see the manifest)`
-          : listed,
-      4,
-    );
+    const left = [
+      versionName(revision).padEnd(numberWidth),
+      shortTime(manifest.captureCompletedAt),
+      fit(caseTitle(state, manifest.branchId), caseWidth),
+      afterText(revision).padEnd(afterWidth),
+      counts.get(manifest.revisionId)!.padEnd(countWidth),
+    ].join('   ');
+    const room = WRAP - 2 - widthOf(left) - 3;
+    // A narrow summary column is hard to read: then the summary gets its own line under the row.
+    if (room >= 24) doc.line(`${left}   ${truncate(manifest.summary, room) || NONE}`, 2);
+    else doc.line(left, 2).line(truncate(manifest.summary, WRAP - numberWidth - 5) || NONE, numberWidth + 5);
+    const file = fileNames.get(manifest.revisionId);
+    if (revision.integrityStatus === 'corrupted') doc.line('This version record is damaged, so it has no version file.', numberWidth + 5);
+    else if (!file) doc.line('No version file: its number does not fit a file name.', numberWidth + 5);
+    else if (input.failedListings?.includes(manifest.revisionId)) doc.line(`${file} could not be written this time.`, numberWidth + 5);
+    else if (file !== versionFilePath(manifest.displayNumber).join('/')) doc.line(`Version file: ${file} (another version has the same number)`, numberWidth + 5);
   }
+
+  fileHistoryLines(doc, state, revisions, changesById);
 
   doc.section('REFERENCES');
   const evidence = state.references;
   if (evidence && !['available', 'legacy'].includes(evidence.status)) {
-    doc.line('Reference records could not be read when this file was written.', 4);
+    doc.line('Reference records could not be read when this file was written.', 2);
   } else if (!evidence?.library.length) {
-    doc.line(NONE, 4);
+    doc.line(NONE, 2);
   } else {
     for (const reference of evidence.library) {
-      doc.line(`${oneLine(reference.title)}${reference.removed ? ' (removed from the reference list; its files are kept)' : ''}`, 4);
+      doc.line(`${oneLine(reference.title)}${reference.removed ? ' (removed from the reference list; its files are kept)' : ''}`, 2);
       for (const version of reference.versions) {
-        doc.line(`Version ${versionNumber(reference, version)}, imported ${version.importedAt}`, 8);
-        doc.kv('Original file', version.originalFilename, 12).kv('Object file', objectPath(version.sha256), 12);
+        doc.line(`version ${versionNumber(reference, version)}, ${shortDate(version.importedAt)}, "${oneLine(version.originalFilename)}"`, 6);
+        doc.line(objectPath(version.sha256), 8);
       }
     }
   }
 
   // Damaged or read-only projects are never written, so only leftovers of interrupted attempts can appear here.
-  doc.section('INTEGRITY');
-  if (!state.incompleteAttempts.length) doc.line('None found when this file was written.', 4);
-  for (const attempt of state.incompleteAttempts) {
-    doc.line(`Incomplete attempt: ${attempt.path}`, 4).kv('Detail', attempt.detail, 8);
+  if (state.incompleteAttempts.length) {
+    doc.section('UNFINISHED ATTEMPTS (left over from an interrupted save or case; nothing in them is a version)');
+    for (const attempt of state.incompleteAttempts) doc.line(attempt.path, 2).kv('Detail', attempt.detail, 6);
   }
 
-  doc.section('HOW TO RECOVER WITHOUT cAdtree');
-  doc.line(`Easiest: open ${PROJECT_RESTORE_PAGE_FILENAME} (next to this file) in Google Chrome or Microsoft Edge. It rebuilds a`, 4);
-  doc.line('whole version into an empty folder, or saves single files from the vault under their original names,', 4);
-  doc.line('with every checksum checked. It works offline.', 4);
-  doc.line();
-  doc.line('By hand:', 4);
-  doc.line('Latest files: copy the working folders listed under YOUR LATEST FILES.', 4);
-  doc.line('Discarded changes: copies of unsaved changes discarded in cAdtree are kept in Discarded/<date time>/', 4);
-  doc.line(`next to this file. Each such folder has ${DISCARDED_NOTE_FILENAME}, which says what was discarded and how`, 4);
-  doc.line('to put files back. cAdtree never deletes them.', 4);
-  doc.line('If a note points to a duplicate removed by cleanup, use its SHA-256 to find the saved bytes in', 4);
-  doc.line('vault/objects/<first two checksum characters>/<checksum>.bin. Verify the checksum before use.', 4);
-  doc.line('An older version: open its listing (path under VERSIONS). It lists every folder and file with the', 4);
-  doc.line('object file to copy and the SHA-256 to check, and explains how to rebuild it. On Windows, turn on', 4);
-  doc.line('View → Show → File name extensions first; the renamed copy must not end in .bin.', 4);
-  checkInstructions(doc, 4);
-  doc.line('Always rebuild the whole folder tree of a version, not single files: assemblies and drawings find their', 4);
-  doc.line('parts by name and relative path.', 4);
+  doc.section('GET FILES BACK WITHOUT cAdtree');
+  const bullets = [
+    'Latest files: copy a folder listed under LATEST FILES.',
+    `A saved version: open ${PROJECT_RESTORE_PAGE_FILENAME} (next to this file) in Chrome or Edge and choose "Rebuild a ` +
+      'whole version". Without it, follow the steps at the end of that version\'s file (see VERSIONS).',
+    "One file from an older version: find the version under FILE HISTORY, open its version file and copy that file's " +
+      'object (or drag the object onto the restore page to get it back under its name).',
+    `Discarded changes: each Discarded/<date time>/ folder has ${DISCARDED_NOTE_FILENAME}, which explains it.`,
+    `Every file change as a spreadsheet: ${PROJECT_FILE_HISTORY_FILENAME} (opens in Excel or a text editor).`,
+  ];
+  for (const bullet of bullets) doc.para(bullet, 2, '- ');
+  doc.line(`The full guide is ${HOME_README_FILENAME} in the cAdtree home folder.`, 2);
   return doc.text();
+}
+
+/** FILE HISTORY: every file path ever saved, then the versions where it was new, changed or removed. */
+function fileHistoryLines(
+  doc: Doc,
+  state: VaultState,
+  revisions: ReconstructedRevision[],
+  changesById: Map<string, VersionChanges>,
+): void {
+  const history = new Map<string, string[]>();
+  for (const revision of revisions) {
+    if (revision.integrityStatus === 'corrupted') continue;
+    const changes = changesById.get(revision.manifest.revisionId)!;
+    const where = revision.manifest.branchId === MAIN_BRANCH_ID ? '' : ` (${caseTitle(state, revision.manifest.branchId)})`;
+    const list = changes.changes ?? revision.manifest.files.map((file) => ({ path: file.path, kind: 'saved' as const }));
+    for (const change of list) {
+      const entry = history.get(change.path) ?? [];
+      entry.push(`${versionName(revision)} ${change.kind}${where}`);
+      history.set(change.path, entry);
+    }
+  }
+  const paths = [...history.keys()].sort(compare);
+  doc.section(`FILE HISTORY (${plural(paths.length, 'file')}: the versions where each one was new, changed or removed)`);
+  if (!paths.length) {
+    doc.line(NONE, 2);
+    return;
+  }
+  doc.line('Versions on a design case name the case. A renamed file shows as removed and new.', 2).line();
+  const column = Math.min(40, Math.max(...paths.map(widthOf))) + 3;
+  for (const path of paths) {
+    const fitsColumn = widthOf(path) + 3 <= column;
+    if (!fitsColumn) doc.line(path, 2);
+    let current = fitsColumn ? path.padEnd(column) : ' '.repeat(column);
+    history.get(path)!.forEach((event, index) => {
+      if (index > 0 && 2 + widthOf(current) + 2 + widthOf(event) > WRAP) {
+        doc.line(`${current},`, 2);
+        current = ' '.repeat(column) + event;
+      } else {
+        current += index > 0 ? `, ${event}` : event;
+      }
+    });
+    doc.line(current, 2);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// File history (CSV sidecar)
+// ---------------------------------------------------------------------------
+
+export interface FileHistoryCsvInput {
+  state: VaultState;
+}
+
+/** One CSV cell: quoted, quotes doubled; text a spreadsheet would run as a formula gets a leading '. */
+function csvCell(value: string | number, text = true): string {
+  let out = typeof value === 'number' ? String(value) : oneLine(value);
+  if (text && /^[=+\-@]/.test(out)) out = `'${out}`;
+  return `"${out.replace(/"/g, '""')}"`;
+}
+
+export const FILE_HISTORY_COLUMNS = [
+  'path', 'change', 'version', 'case', 'saved_utc', 'after_version', 'size_bytes', 'sha256', 'object_file', 'version_file', 'summary', 'version_id',
+] as const;
+
+/**
+ * Text of `_FILE HISTORY cAdtree.csv`: one row for each file that was new, changed or removed in a version,
+ * ordered by path, then by when the version was saved. UTF-8 with a BOM (so Excel reads accented names), CRLF.
+ * Pure and deterministic, with no time of its own, so it changes only when a version is saved.
+ */
+export function buildFileHistoryCsv(input: FileHistoryCsvInput): string {
+  const { state } = input;
+  const revisions = orderedRevisions(state);
+  const fileNames = versionFileNames(state);
+  const byId = new Map(revisions.map((revision) => [revision.manifest.revisionId, revision]));
+  const rows: { path: string; order: number; cells: string[] }[] = [];
+  revisions.forEach((revision, order) => {
+    if (revision.integrityStatus === 'corrupted') return;
+    const manifest = revision.manifest;
+    const changes = versionChanges(state, revision).changes;
+    const list: { path: string; kind: string; file: FileEntry }[] =
+      changes ?? manifest.files.map((file) => ({ path: file.path, kind: 'saved (earlier version not found)', file }));
+    const parent = manifest.parentRevisionId ? byId.get(manifest.parentRevisionId) : undefined;
+    for (const change of list) {
+      const removed = change.kind === 'removed';
+      rows.push({
+        path: change.path,
+        order,
+        cells: [
+          csvCell(change.path),
+          csvCell(change.kind),
+          csvCell(versionName(revision)),
+          csvCell(caseTitle(state, manifest.branchId)),
+          csvCell(manifest.captureCompletedAt),
+          csvCell(parent ? versionName(parent) : manifest.parentRevisionId ?? ''),
+          removed ? '""' : csvCell(change.file.size, false),
+          removed ? '""' : csvCell(change.file.sha256),
+          removed ? '""' : csvCell(objectPath(change.file.sha256)),
+          csvCell(fileNames.get(manifest.revisionId) ?? ''),
+          csvCell(manifest.summary),
+          csvCell(manifest.revisionId),
+        ],
+      });
+    }
+  });
+  rows.sort((a, b) => compare(a.path, b.path) || a.order - b.order);
+  const lines = [FILE_HISTORY_COLUMNS.map((name) => csvCell(name)).join(','), ...rows.map((row) => row.cells.join(','))];
+  return `\uFEFF${lines.join(EOL)}${EOL}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -461,22 +701,24 @@ export function buildHomeReadme(input: HomeReadmeInput): string {
     ['    .cadtree-workspace.json', "the workspace's identity record (leave alone)"],
     ['    projects/', ''],
     ['      <Project>/', 'one project'],
-    ['        _MAP cAdtree.txt', "the project's Map: cases, versions, references"],
+    ['        _MAP cAdtree.txt', "the project's Map: cases, versions, file history"],
+    ['        _VERSIONS cAdtree/V3.txt', 'one version in full: changes, notes, every file'],
+    ['        _FILE HISTORY cAdtree.csv', 'every file change, for a spreadsheet'],
     ['        _RESTORE cAdtree.html', 'restores files or a version (use Chrome or Edge)'],
     ['        working/', ''],
     ['          main/', "Main's latest files: ordinary CAD folders and files"],
     ['          <Design case>/', "one design case's latest files, apart from Main"],
     ['        vault/', 'the saved history (never change anything in here)'],
     ['          objects/<xx>/<sha256>.bin', 'every saved file, stored under its SHA-256 checksum'],
-    ['          revisions/<id>.txt', 'one version in full: files, sizes, checksums, notes'],
-    ['          revisions/<id>.manifest.json', 'the same version as a record'],
+    ['          revisions/<id>.manifest.json', 'one version as a record'],
     ['        .cadtree/', 'records tying the project and its cases to folders'],
   ];
   for (const [path, what] of tree) doc.line(treeLine(path, what), 2);
   doc.line().para(
     'Folder names are the readable names chosen in cAdtree. cAdtree identifies workspaces and projects by IDs stored ' +
       'in their records, not by their folder names. Each project also has its own short guide: the Map (_MAP ' +
-      'cAdtree.txt) lists its cases, every version and its references, and repeats how to recover without cAdtree. ' +
+      'cAdtree.txt) lists its cases, every version, the versions where each file changed and its references, and ' +
+      'repeats how to recover without cAdtree. Each version has its own file in _VERSIONS cAdtree, named by its number. ' +
       'The restore page (_RESTORE cAdtree.html) does the recovery for you in a web browser.',
   );
 
@@ -506,38 +748,41 @@ export function buildHomeReadme(input: HomeReadmeInput): string {
   );
   steps(doc, 'Rebuild a version by hand (if the restore page is not available)', [
     'On Windows, turn on View → Show → File name extensions in File Explorer first; the renamed copy must not end in .bin.',
-    "Open the project's Map, _MAP cAdtree.txt. Under VERSIONS, find the version by its number, date and summary. " +
+    "Open the project's Map, _MAP cAdtree.txt. Under VERSIONS, find the version by its number, date and summary " +
+      '(or, under FILE HISTORY, the version where the file you need changed). ' +
       "Version numbers count across the whole project and all of its design cases, so one case's versions can skip numbers. Each " +
       'version names its case (Main or a design case).',
-    'Open the listing named under that version: vault/revisions/<version ID>.txt. It lists every folder and ' +
-      'every file of the version with its path, size, SHA-256 checksum and the object file that holds its bytes ' +
-      '(vault/objects/<first two characters of the checksum>/<checksum>.bin).',
-    'Make a new, empty folder outside the vault. Create every folder in the listing, including empty ones. For each ' +
-      'file, copy its object file into the right folder and rename the copy to the file name in the listing. Work on ' +
+    'Open that version\'s file: _VERSIONS cAdtree/V<number>.txt in the project folder. Under ALL FILES it lists ' +
+      'every folder (ending in /) and every file of the version with its size and the object file that holds its ' +
+      'bytes (vault/objects/<first two characters of the checksum>/<checksum>.bin). The object file\'s name is the ' +
+      'SHA-256 checksum of the file.',
+    'Make a new, empty folder outside the vault. Create every folder in the list, including empty ones. For each ' +
+      'file, copy its object file into the right folder and rename the copy to the file name in the list. Work on ' +
       'copies only: never rename or move anything inside the vault.',
     'Rebuild the whole folder tree of the version, not single files: assemblies and drawings find their parts by ' +
       'name and relative path.',
     {
-      text: 'Check each file against its listed checksum. The two results must be identical:',
+      text: 'Check each file: the result must be identical to its object file\'s name without .bin:',
       lines: ['Windows:  certutil -hashfile "<file>" SHA256', 'Mac:      shasum -a 256 "<file>"'],
     },
-    'If a result differs from the listed checksum, do not use that file. A matching checksum shows that the file ' +
+    'If a result differs, do not use that file. A matching checksum shows that the file ' +
       'holds exactly the bytes that were saved. It does not show that the design is correct, or that your CAD ' +
       'program will find every reference: open the assembly and check it.',
   ]);
   doc.line().para(
-    'If a listing is missing, the same information is in vault/revisions/<version ID>.manifest.json (see section 9). ' +
+    'If a version file is missing, the same information is in vault/revisions/<version ID>.manifest.json (see ' +
+      'section 9; the version ID is at the top of the version file and in _FILE HISTORY cAdtree.csv). ' +
       'Only a version that also has vault/completed/<version ID>.done.json is complete.',
   );
 
   doc.heading('6. Notes and references');
   doc.para(
-    "Notes: each version's listing shows its summary, then its NOTES (Description, Why, " +
-      'What you noticed) and NOTES ON INDIVIDUAL FILES. The Map shows a one-line summary of every version.',
+    "Notes: each version's file shows its summary and notes under WHAT CHANGED (Description, Why, What you " +
+      'noticed), and the note on each file under CHANGED FILES. The Map shows a one-line summary of every version.',
   );
   doc.line().para(
     "Reference documents: the Map's REFERENCES section lists every reference document with its original file name " +
-      'and the object file that holds it. Each version listing has a section REFERENCES CAPTURED WITH THIS VERSION ' +
+      'and the object file that holds it. Each version\'s file has a section REFERENCES ' +
       'with the explanation that was written for it. Reference files are stored under their checksum like every ' +
       'other saved file, so drag the object file onto the restore page, or copy it and rename the copy to its recorded ' +
       'original file name (with Windows file name extensions turned on). A checksum ' +
@@ -552,7 +797,8 @@ export function buildHomeReadme(input: HomeReadmeInput): string {
     '- ',
   );
   doc.para(
-    'The guide files (_README, _INDEX, _MAP, _RESTORE and the version listings) are generated by cAdtree. If one disagrees with ' +
+    'The guide files (_README, _INDEX, _MAP, _RESTORE, _FILE HISTORY and the files in _VERSIONS) are generated by ' +
+      'cAdtree. If one disagrees with ' +
       'the records in the vault, the vault is correct. Edits you make to a guide file are overwritten.',
     0,
     '- ',
@@ -665,6 +911,12 @@ export function buildHomeReadme(input: HomeReadmeInput): string {
     'containerPath and vaultPath: informational; the folders are found by the IDs inside the records',
     'origin: "create", "import" or "adoption"',
     'ready.json (same folder): marks the project as published',
+  ]);
+  record('projects/<Project>/_FILE HISTORY cAdtree.csv', 'Derived (like the other guide files): one row per file that was new, changed or removed in a version.', [
+    'UTF-8 with a byte order mark, comma-separated, every cell in double quotes; rows ordered by path, then by save time',
+    'columns: path, change (new, changed or removed), version, case, saved_utc, after_version, size_bytes, sha256, ' +
+      'object_file, version_file, summary, version_id; size_bytes, sha256 and object_file are empty for a removed file',
+    "a text cell that starts with =, +, - or @ has a ' in front, so a spreadsheet program shows it instead of running it",
   ]);
   record('projects/<Project>/.cadtree/branches/<branchId>.json', 'Where one case keeps its working files.', [
     'branchId, projectId, workspaceId, createdAt',
@@ -842,16 +1094,21 @@ async function unwritableReason(root: FileSystemDirectoryAdapter, containerPath:
   return undefined;
 }
 
+/** The file's text exactly as stored: a leading BOM is kept (readFileText drops it), so the CSV's BOM is checked too. */
+async function readExact(dir: FileSystemDirectoryAdapter, path: string[]): Promise<string> {
+  return new TextDecoder('utf-8', { ignoreBOM: true }).decode(await dir.readFileBytes(path));
+}
+
 async function writeChecked(dir: FileSystemDirectoryAdapter, path: string[], text: string): Promise<void> {
   await dir.writeFileText(path, text);
-  if ((await dir.readFileText(path)) !== text) throw new Error('Read-back did not match what was written.');
+  if ((await readExact(dir, path)) !== text) throw new Error('Read-back did not match what was written.');
 }
 
 /**
  * Brings a project's Map and revision listings up to date. Call it after an operation has finished and released
  * its locks (it takes the project writer lock itself). Never throws: problems are returned and logged with
- * console.warn. Skips projects that are read-only, duplicated or damaged. Listings are written only when
- * missing or different, so a correct listing is never rewritten; the Map is rewritten every time.
+ * console.warn. Skips projects that are read-only, duplicated or damaged. Version files and the file history are
+ * written only when missing or different, so a correct one is never rewritten; the Map is rewritten every time.
  */
 export async function refreshProjectGuide(
   workspaceRoot: FileSystemDirectoryAdapter,
@@ -894,30 +1151,31 @@ async function writeGuide(
   try {
     const state = project.vaultState;
     const container = await root.getDirectory(containerPath.split('/'), { create: false });
+    const fileNames = versionFileNames(state);
     for (const revision of orderedRevisions(state)) {
-      if (revision.integrityStatus === 'corrupted') continue; // A damaged record can't be described truthfully.
-      const path = revisionListingPath(revision.manifest.revisionId);
-      const shown = ['vault', ...path].join('/');
+      const shown = fileNames.get(revision.manifest.revisionId);
+      if (!shown) continue; // A damaged record can't be described truthfully; the Map says why there is no file.
+      const path = shown.split('/');
       try {
-        const text = buildRevisionListing({
-          generatedAt: revision.manifest.captureCompletedAt,
-          projectName: project.record.name,
-          state,
-          revision,
-        });
-        let current: string | undefined;
-        try {
-          current = (await project.vaultDir.hasFile(path)) ? await project.vaultDir.readFileText(path) : undefined;
-        } catch {
-          current = undefined;
-        }
-        if (current === text) continue;
-        await writeChecked(project.vaultDir, path, text);
+        const text = buildRevisionListing({ projectName: project.record.name, state, revision });
+        if ((await readIfPresent(container, path)) === text) continue;
+        await writeChecked(container, path, text);
         result.written.push(shown);
       } catch (error) {
         failedListings.push(revision.manifest.revisionId);
         record(shown, error);
       }
+    }
+    // The file history has no time of its own, so it is rewritten only when a version changed it.
+    const historyPath = fileHistoryPath();
+    try {
+      const csv = buildFileHistoryCsv({ state });
+      if ((await readIfPresent(container, historyPath)) !== csv) {
+        await writeChecked(container, historyPath, csv);
+        result.written.push(historyPath.join('/'));
+      }
+    } catch (error) {
+      record(historyPath.join('/'), error);
     }
     const mapPath = projectMapPath();
     try {
@@ -965,7 +1223,7 @@ const withoutGenerated = (text: string): string => text.replace(/^Generated: .*$
 
 async function readIfPresent(dir: FileSystemDirectoryAdapter, path: string[]): Promise<string | undefined> {
   try {
-    return (await dir.hasFile(path)) ? await dir.readFileText(path) : undefined;
+    return (await dir.hasFile(path)) ? await readExact(dir, path) : undefined;
   } catch {
     return undefined;
   }

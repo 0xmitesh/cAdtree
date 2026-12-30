@@ -496,8 +496,8 @@ test("a case can be created without a reason (it stores an empty one); a given r
   );
   // The offline Map copes with an empty reason.
   const map = buildProjectMap({ generatedAt: "2026-11-21T10:00:00.000Z", projectName: "P", projectFolder: "P", state, workingLeaves: {} });
-  assert.match(map, /Reason: \(none\)/);
-  assert.match(map, /Reason: Try a wider flange/);
+  assert.match(map, /Why: Try a wider flange/);
+  assert.equal(map.match(/Why: /g)?.length, 1, "a case without a reason gets no Why line");
 });
 
 test("creation and capture serialize on one writer lock; cancellation while queued publishes nothing", async () => {
