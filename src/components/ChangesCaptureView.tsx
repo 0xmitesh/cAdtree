@@ -477,7 +477,7 @@ export function ChangesCaptureView({
               <p key={onDisk}>
                 <span className="file-path">{onDisk}</span> was saved as{" "}
                 <span className="file-path">{wanted}</span>. Only A-Z capital letters differ, and
-                the contents match. To clear this, rename{" "}
+                the contents matched at the last scan. To clear this, rename{" "}
                 <span className="file-path">{onDisk}</span> back to{" "}
                 <span className="file-path">{wanted}</span> in your file manager
                 {vaultState.components?.status === "available"

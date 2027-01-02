@@ -210,7 +210,7 @@ test("ChangesCaptureView: shows plain spelling-only notice when same-bytes A-Z p
   const notice = ui.getByTestId("spelling-only-notice").textContent!;
   assert.match(notice, /BRACKET\.SLDPRT/);
   assert.match(notice, /Bracket\.SLDPRT/);
-  assert.match(notice, /contents match/i);
+  assert.match(notice, /contents matched at the last scan/i);
   assert.match(notice, /rename .* back to .* in your file manager/i);
 });
 
