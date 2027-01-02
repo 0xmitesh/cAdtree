@@ -380,11 +380,50 @@ function ApplyBody({
         branchId={context.destinationBranchId}
         selection="all"
         caseName={destinationName}
+        tracked={state.components?.status === "available"}
         controller={application.discard}
         onClose={() => setDiscarding(false)}
       />
     );
 
+  const keptOnly = context.rows.filter(
+    (row) => row.keptSpelling && row.kind !== "available" && row.kind !== "conflict",
+  );
+  const keptInline = (row: PreviewFileRow) =>
+    row.keptSpelling ? (
+      <span className="muted small">
+        {" "}
+        - Name on disk stays (spelled{" "}
+        <span className="file-path">{row.keptSpelling.wanted}</span> in {sourceLabel})
+      </span>
+    ) : null;
+  const allSameBytes = keptOnly.every((row) => row.keptSpelling!.sameBytes);
+  const keptNotice = keptOnly.length ? (
+    <Notice type="info">
+      <strong>
+        {allSameBytes && !unsaved ? "Only capital letters differ" : "Names differ only in capital letters"}
+      </strong>
+      <ul>
+        {keptOnly.map((row) => {
+          const { onDisk, wanted, sameBytes } = row.keptSpelling!;
+          return (
+            <li key={row.path}>
+              <span className="file-path">{onDisk}</span> is spelled{" "}
+              <span className="file-path">{wanted}</span> in {sourceLabel}.{" "}
+              {sameBytes
+                ? unsaved
+                  ? "Saved versions match, but this case has unsaved changes. Name on disk stays."
+                  : `Only A-Z capital letters differ, saved contents match ${sourceLabel}, and the name on disk stays.`
+                : !revert && row.kind === "no-source-change"
+                  ? `${sourceCase} has no new edit here, and ${destinationName}'s contents differ. Name on disk stays.`
+                  : "Name on disk stays and no file change is needed here."}{" "}
+              To change the spelling, rename it in your file manager.
+            </li>
+          );
+        })}
+      </ul>
+    </Notice>
+  ) : null;
   if (revert) {
     const groups: [string, PreviewFileRow[]][] = [
       ["Brought back", fileRows.filter((r) => fileChange(r) === "added")],
@@ -401,21 +440,30 @@ function ApplyBody({
         <div className="apply-preview">
           {errors}
           {saveFirst}
+          {keptNotice}
           <p role="status" aria-label="What will change">
             <strong>
               {nothingToDo
-                ? `${destinationName} already matches ${sourceLabel}.`
-                : `${plural(fileActions.length, "file", "files")} will change`}
+                ? unsaved
+                  ? `The saved version of ${destinationName} matches ${sourceLabel}, but this case has unsaved changes.`
+                  : `${destinationName} already matches ${sourceLabel}.`
+                : !ready
+                  ? `Nothing will be changed yet (${plural(fileActions.length, "file", "files")} planned)`
+                  : `${plural(fileActions.length, "file", "files")} will change`}
             </strong>
-            {plan.folderActions.length
+            {plan.folderActions.length && (ready || nothingToDo)
               ? ` · ${plural(plan.folderActions.length, "folder", "folders")}`
               : ""}
           </p>
-          <p className="muted small">
-            {destinationName}'s files will match {sourceLabel}, and the result
-            is saved as a new version. Nothing is lost: the current version
-            stays in history. Close these files in the app you use first.
-          </p>
+          {ready && !nothingToDo ? (
+            <p className="muted small">
+              {destinationName}'s files will match {sourceLabel}, and the result
+              is saved as a new version. Nothing is lost: the current version
+              stays in history. Close these files in the app you use first.
+            </p>
+          ) : !nothingToDo ? (
+            <p className="muted small">No files will be changed or saved yet.</p>
+          ) : null}
           {blocked.length ? (
             <Notice>
               Some files were renamed since {sourceLabel} and are left as they are.
@@ -430,8 +478,9 @@ function ApplyBody({
                 </h3>
                 <ul className="application-actions">
                   {shown.map((row) => (
-                    <li key={row.path} className="file-path">
-                      {row.path}
+                    <li key={row.path}>
+                      <span className="file-path">{row.path}</span>
+                      {keptInline(row)}
                     </li>
                   ))}
                 </ul>
@@ -469,10 +518,11 @@ function ApplyBody({
       <div className="apply-preview">
         {errors}
         {saveFirst}
+        {keptNotice}
         <p className="muted small">
-          These are the files {sourceCase} changed ({sourceLabel}). Ticked files
-          are copied into {destinationName}, and the result is saved as a new
-          version. Close these files in the app you use first.
+          {ready && !nothingToDo
+            ? `These are the files ${sourceCase} changed (${sourceLabel}). Ticked files are copied into ${destinationName}, and the result is saved as a new version. Close these files in the app you use first.`
+            : `These are the files ${sourceCase} changed (${sourceLabel}). No files will be copied or saved yet.`}
         </p>
         <p className="muted small" aria-label="Compared with">
           {context.baseViaCopy
@@ -511,6 +561,7 @@ function ApplyBody({
                     <legend>
                       <span className="file-path">{row.path}</span>{" "}
                       <StatusBadge status="Changed in both" />
+                      {keptInline(row)}
                     </legend>
                     <label className="file-choice">
                       <input
@@ -563,6 +614,7 @@ function ApplyBody({
                         : "Changed"
                   }
                 />
+                {keptInline(row)}
               </li>
             );
           })}

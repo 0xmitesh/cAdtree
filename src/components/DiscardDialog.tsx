@@ -36,6 +36,7 @@ export function DiscardDialog({
   selection,
   folder = false,
   caseName,
+  tracked = false,
   controller,
   onClose,
 }: {
@@ -44,6 +45,8 @@ export function DiscardDialog({
   /** The single selected path is a folder: everything inside it is discarded too. */
   folder?: boolean;
   caseName: string;
+  /** True when file tracking is enabled, so save advice tells users to confirm renames first. */
+  tracked?: boolean;
   controller: DiscardController;
   onClose: () => void;
 }) {
@@ -110,6 +113,12 @@ export function DiscardDialog({
   const nothing = Boolean(plan && !count);
   // Nothing planned because something could not be read is not the same as nothing to discard.
   const unread = Boolean(plan?.unread);
+  const keptSpellings = plan?.keptSpellings ?? [];
+  const onlySpellingDiff =
+    nothing &&
+    keptSpellings.length > 0 &&
+    !unread &&
+    Boolean(plan?.blockers.every((b) => b.startsWith("Only A-Z capital letters differ")));
   const ready = Boolean(plan?.ready) && !running && !loading && !controller.blockedReason;
   const title =
     selection === "all"
@@ -146,19 +155,51 @@ export function DiscardDialog({
             <p role="status" aria-label="What will change">
               <strong>
                 {!nothing
-                  ? `${plural(count, "change", "changes")} will be discarded`
+                  ? ready
+                    ? `${plural(count, "change", "changes")} will be discarded`
+                    : "Nothing will be discarded yet"
                   : unread
                     ? "Some files could not be read, so nothing can be discarded."
-                    : "There are no unsaved changes to discard."}
+                    : onlySpellingDiff
+                      ? "Only capital letters differ; nothing to discard."
+                      : plan.blockers.length
+                        ? "Nothing can be discarded yet."
+                        : "There are no unsaved changes to discard."}
               </strong>
             </p>
-            {nothing ? null : (
+            {keptSpellings.length ? (
+              <Notice type="info">
+                <strong>
+                  {keptSpellings.every((item) => item.sameBytes)
+                    ? "Only capital letters differ"
+                    : "Names differ only in capital letters"}
+                </strong>
+                <ul>
+                  {keptSpellings.map((item) => (
+                    <li key={item.onDisk}>
+                      <span className="file-path">{item.onDisk}</span> was saved as{" "}
+                      <span className="file-path">{item.wanted}</span>.{" "}
+                      {item.sameBytes
+                        ? `Only A-Z capital letters differ, the contents match, and the name stays "${item.onDisk}". Nothing is discarded for this file. To clear it, rename "${item.onDisk}" back to "${item.wanted}" in your file manager${
+                            tracked
+                              ? `, or confirm the rename in Changes first if it is the same document and then save a version.`
+                              : `, or save a version to keep "${item.onDisk}".`
+                          }`
+                        : `The names differ only in A-Z capital letters and the name stays "${item.onDisk}". ${
+                            ready ? "The saved contents will be put back into this file." : "Nothing will be changed yet."
+                          }`}
+                    </li>
+                  ))}
+                </ul>
+              </Notice>
+            ) : null}
+            {nothing || !ready ? null : (
               <p className="muted small">
                 These files go back to how they were in the last saved version. Other
                 unsaved files are not touched. Close these files in the app you use first.
               </p>
             )}
-            {replaceKeepsCopy(plan) ? (
+            {ready && !nothing && replaceKeepsCopy(plan) ? (
               <p data-testid="discard-copy-line">
                 A copy of your edits will be kept in a folder like Discarded/
                 {discardedFolderBase(new Date())} in the project folder.
@@ -180,7 +221,7 @@ export function DiscardDialog({
                 </section>
               ) : null,
             )}
-            {(!nothing || unread) && plan.blockers.length ? (
+            {!onlySpellingDiff && plan.blockers.length ? (
               <Notice type="error">
                 <ul>
                   {plan.blockers.map((b) => (

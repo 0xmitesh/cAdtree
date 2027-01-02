@@ -24,12 +24,22 @@ export type SourceChange = "added" | "modified" | "deleted";
 export type ConflictDecision = "unresolved" | "keep-destination" | "use-source";
 /** Shown beside a folder row that cannot be removed because it would still hold something. */
 export const FOLDER_KEPT_MESSAGE = "Kept: still holds files";
+/** A single file whose leaf name differs only in ASCII A-Z capital letters from the
+ * name on disk. cAdtree keeps the name on disk and writes the saved bytes into it
+ * (or writes nothing when the contents already match). */
+export interface KeptSpelling {
+  onDisk: string;
+  wanted: string;
+  sameBytes: boolean;
+}
 export interface PreviewFileRow {
   /** "file" rows describe one tracked file; "folder" rows one folder that was added or
    * removed between base and source (empty folders included). The path is the key of
    * `choices` for both; a file and a folder never share a path. */
   entry: "file" | "folder";
   identityBlock?: string;
+  /** Set when this file row pairs a disk spelling with a source spelling that differs only in A-Z capitals. */
+  keptSpelling?: KeptSpelling;
   path: string;
   /** "kept-holds-files": a folder removal that the destination's own files make
    * impossible whatever is selected. Never selectable. Folder rows only. */
@@ -60,6 +70,8 @@ export interface ApplyPreviewContext {
   baseViaCopy: boolean;
   /** The name of the case the source version was saved in. */
   sourceCaseName?: string;
+  /** Paths that differ only in A-Z capitals but belong to different tracked file IDs. */
+  separateIdentityPaths?: string[];
   rows: PreviewFileRow[];
 }
 export type ApplyPreviewPreparation =
@@ -98,6 +110,8 @@ export interface ApplyPreviewPlan {
   folderActions: PreviewFolderAction[];
   resultFiles: FileEntry[];
   resultDirectories: string[];
+  /** Single files kept under their on-disk spelling when only A-Z capitals differ. */
+  keptSpellings?: KeptSpelling[];
   unresolvedPaths: string[];
   collisions: string[];
   blockers: string[];
@@ -368,21 +382,36 @@ export function prepareApplyPreview(
     const destinationFiles = new Map(
       destination.manifest.files.map((file) => [file.path, file]),
     );
+    const evidence = state.components;
+    const endpoints = [base, source, destination].map((r) => evidence?.revisions[r.manifest.revisionId]);
+    const idPaths = new Map<string, Set<string>>();
+    const [baseIds, sourceIds, destIds] = endpoints.map(
+      (rev) => new Map(rev?.files.map((f) => [f.path, f.componentId]) ?? []),
+    );
+    if (evidence?.status === "available")
+      for (const rev of endpoints)
+        for (const f of rev?.files ?? []) {
+          const set = idPaths.get(f.componentId) ?? new Set<string>();
+          set.add(f.path);
+          idPaths.set(f.componentId, set);
+        }
+    const { pairByDisk, skippedWanted, separateIds } = pairApplyFiles(
+      base, source, destination, evidence?.status === "available", baseIds, sourceIds, destIds, idPaths,
+    );
     const paths = [
       ...new Set([
         ...baseFiles.keys(),
         ...sourceFiles.keys(),
         ...destinationFiles.keys(),
       ]),
-    ].sort();
+    ].filter((p) => !skippedWanted.has(p)).sort();
     const rows: PreviewFileRow[] = paths.map((path) => {
-      const b = baseFiles.get(path) ?? null,
-        s = sourceFiles.get(path) ?? null,
-        d = destinationFiles.get(path) ?? null;
-      const evidence = state.components;
-      const endpoints = [base, source, destination].map(r => evidence?.revisions[r.manifest.revisionId]);
+      const pair = pairByDisk.get(path);
+      const b = pair ? (baseFiles.get(pair.onDisk) ?? baseFiles.get(pair.wanted) ?? null) : (baseFiles.get(path) ?? null),
+        s = pair ? (sourceFiles.get(pair.wanted) ?? null) : (sourceFiles.get(path) ?? null),
+        d = pair ? (destinationFiles.get(pair.onDisk) ?? null) : (destinationFiles.get(path) ?? null);
       let identityBlock: string | undefined;
-      if (evidence?.status === 'available') {
+      if (!pair && evidence?.status === 'available') {
         if (endpoints.some((e, index) => !e && [base, source, destination][index].manifest.files.some(f => f.path === path))) identityBlock = 'File records are unavailable for an older version. Use a version saved after file tracking was turned on.';
         else {
           const ids = endpoints.map(e => e?.files.find(f => f.path === path)?.componentId);
@@ -396,11 +425,12 @@ export function prepareApplyPreview(
       return {
         entry: "file" as const,
         identityBlock,
+        ...(pair ? { keptSpelling: { onDisk: pair.onDisk, wanted: pair.wanted, sameBytes: sameFile(s, d) } } : {}),
         path,
         base: b,
         source: s,
         destination: d,
-        sourceChange: changes.get(path) ?? null,
+        sourceChange: pair ? (sameFile(s, b) ? null : !b ? "added" : "modified") : (changes.get(path) ?? null),
         kind: sameFile(s, b)
           ? "no-source-change"
           : sameFile(s, d)
@@ -424,6 +454,7 @@ export function prepareApplyPreview(
         sourceCaseName: state.branches.find(
           (branch) => branch.branchId === source.manifest.branchId,
         )?.name,
+        ...(separateIds.size ? { separateIdentityPaths: [...separateIds] } : {}),
         rows,
       },
     };
@@ -435,6 +466,135 @@ export function prepareApplyPreview(
   }
 }
 
+function pairApplyFiles(
+  base: ReconstructedRevision,
+  source: ReconstructedRevision,
+  destination: ReconstructedRevision,
+  tracked: boolean,
+  baseIds: ReadonlyMap<string, string>,
+  sourceIds: ReadonlyMap<string, string>,
+  destIds: ReadonlyMap<string, string>,
+  idPaths: ReadonlyMap<string, ReadonlySet<string>>,
+) {
+  const pairByDisk = new Map<string, { onDisk: string; wanted: string }>();
+  const skippedWanted = new Set<string>();
+  const separateIds = new Set<string>();
+  const rawPairs = findAsciiFilePairs({
+    onDiskFiles: destination.manifest.files.map((f) => f.path),
+    wantedFiles: source.manifest.files.map((f) => f.path),
+    otherFiles: base.manifest.files.map((f) => f.path),
+    directories: [...base.manifest.directories, ...source.manifest.directories, ...destination.manifest.directories],
+  });
+  for (const pair of rawPairs) {
+    if (tracked) {
+      const sourceId = sourceIds.get(pair.wanted);
+      const destId = destIds.get(pair.onDisk);
+      if (sourceId && destId && sourceId !== destId) {
+        separateIds.add(pair.onDisk);
+        separateIds.add(pair.wanted);
+        continue;
+      }
+      if (!sourceId || sourceId !== destId) continue;
+      const baseId = baseIds.get(pair.onDisk) ?? baseIds.get(pair.wanted);
+      if (baseId !== undefined && baseId !== sourceId) continue;
+      if ([...(idPaths.get(sourceId) ?? [])].some((p) => p !== pair.onDisk && p !== pair.wanted)) continue;
+    }
+    pairByDisk.set(pair.onDisk, pair);
+    skippedWanted.add(pair.wanted);
+  }
+  return { pairByDisk, skippedWanted, separateIds };
+}
+function capitalClashBlockers(
+  clashes: { now: string; wanted: string }[],
+  files: Iterable<string>[],
+  directories: Iterable<string>,
+  unreadable: Iterable<string>,
+  separateIds: ReadonlySet<string>,
+  nextStep: (now: string, wanted: string) => string,
+  verb: string,
+  inLabel = "",
+): string[] {
+  if (!clashes.length) return [];
+  const allDirs = new Set(directories);
+  const idx = collectNameIndex(files, allDirs, unreadable);
+  return clashes.map(({ now, wanted }) =>
+    `"${now}" ${verb} "${wanted}"${inLabel}. ${capitalBlockReason(now, wanted, allDirs, idx.byLower, idx.blockedLowers, separateIds)} ${nextStep(now, wanted)}`,
+  );
+}
+/** Lowercases only ASCII letters A-Z; every other code unit is unchanged. */
+const lowerAscii = (text: string) => text.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
+const splitParentAndName = (path: string): [string, string] => {
+  const slash = path.lastIndexOf("/");
+  return slash < 0 ? ["", path] : [path.slice(0, slash), path.slice(slash + 1)];
+};
+function collectNameIndex(files: Iterable<string>[], directories: Iterable<string> = [], unreadable: Iterable<string> = []) {
+  const byLower = new Map<string, Set<string>>();
+  const blockedLowers = new Set<string>();
+  const record = (path: string, block = false) => {
+    const lower = path.toLowerCase();
+    (byLower.get(lower) ?? byLower.set(lower, new Set()).get(lower)!).add(path);
+    if (block) blockedLowers.add(lower);
+  };
+  const recordParents = (path: string) => {
+    for (let s = path.lastIndexOf("/"); s >= 0; s = path.lastIndexOf("/", s - 1)) record(path.slice(0, s), true);
+  };
+  for (const list of files) {
+    const seen = new Set<string>();
+    for (const p of list) {
+      const lower = p.toLowerCase();
+      if (seen.has(lower)) blockedLowers.add(lower);
+      else seen.add(lower);
+      record(p);
+      recordParents(p);
+    }
+  }
+  for (const d of directories) { record(d, true); recordParents(d); }
+  for (const u of unreadable) { record(u, true); recordParents(u); }
+  return { byLower, blockedLowers };
+}
+/** Finds unique single-file pairs (onDisk, wanted) whose parent folder matches exactly,
+ * whose leaf names differ only in ASCII A-Z capitals, and where no other path matches
+ * either name under `.toLowerCase()`. O(N). */
+export function findAsciiFilePairs(input: {
+  onDiskFiles: Iterable<string>;
+  wantedFiles: Iterable<string>;
+  otherFiles?: Iterable<string>;
+  directories?: Iterable<string>;
+  unreadable?: Iterable<string>;
+}): { onDisk: string; wanted: string }[] {
+  const onDiskSet = new Set(input.onDiskFiles), wantedSet = new Set(input.wantedFiles);
+  const { byLower, blockedLowers } = collectNameIndex([onDiskSet, wantedSet, input.otherFiles ?? []], input.directories, input.unreadable);
+  const wantedByLower = new Map<string, string>();
+  for (const w of wantedSet) if (!wantedByLower.has(w.toLowerCase())) wantedByLower.set(w.toLowerCase(), w);
+  const pairs: { onDisk: string; wanted: string }[] = [];
+  for (const onDisk of onDiskSet) {
+    const lower = onDisk.toLowerCase(), wanted = wantedByLower.get(lower), spellings = byLower.get(lower);
+    if (wantedSet.has(onDisk) || blockedLowers.has(lower) || !wanted || onDiskSet.has(wanted) || spellings?.size !== 2 || !spellings.has(onDisk) || !spellings.has(wanted)) continue;
+    const [dp, dn] = splitParentAndName(onDisk), [wp, wn] = splitParentAndName(wanted);
+    if (dp === wp && dn !== wn && lowerAscii(dn) === lowerAscii(wn)) pairs.push({ onDisk, wanted });
+  }
+  return pairs.sort((a, b) => a.onDisk.localeCompare(b.onDisk));
+}
+function capitalBlockReason(
+  now: string,
+  wanted: string,
+  directories: ReadonlySet<string>,
+  byLower: ReadonlyMap<string, ReadonlySet<string>>,
+  blockedLowers: ReadonlySet<string>,
+  separateIds: ReadonlySet<string>,
+): string {
+  const [np, nn] = splitParentAndName(now), [wp, wn] = splitParentAndName(wanted);
+  if (directories.has(now) || directories.has(wanted) || np !== wp)
+    return "cAdtree can only match a single file whose A-Z capital letters differ, not folders, so nothing was changed.";
+  if (lowerAscii(nn) !== lowerAscii(wn))
+    return "cAdtree can only match A-Z capital letters, not other alphabets, so nothing was changed.";
+  if (separateIds.has(now) || separateIds.has(wanted))
+    return "These names differ in capital letters and are tracked as different files, so cAdtree did not swap them and nothing was changed.";
+  const lower = now.toLowerCase();
+  if (blockedLowers.has(lower) || (byLower.get(lower)?.size ?? 0) > 2)
+    return "More than one item matches this name apart from capital letters (or one could not be read), so nothing was changed.";
+  return ONLY_CAPITALS;
+}
 /** Names that would differ only in upper or lower case from a name the case holds
  * now, including a name the same plan removes: a write cannot change just the
  * capitals. Reports the outermost differing folder or file, once. */
@@ -550,9 +710,13 @@ export function buildApplyPreview(
       continue;
     }
     const after =
-      choice.decision === "use-source" ? row.source : row.destination;
+      choice.decision === "use-source"
+        ? row.source
+          ? { ...row.source, path }
+          : null
+        : row.destination;
     if (choice.decision === "use-source") {
-      if (row.source) result.set(path, { ...row.source });
+      if (row.source) result.set(path, { ...row.source, path });
       else result.delete(path);
     }
     actions.push({
@@ -560,8 +724,8 @@ export function buildApplyPreview(
       sourceChange: row.sourceChange!,
       decision: choice.decision,
       operation,
-      base: copyFile(row.base),
-      source: copyFile(row.source),
+      base: row.base ? { ...row.base, path } : null,
+      source: row.source ? { ...row.source, path } : null,
       before: copyFile(row.destination),
       after: copyFile(after),
     });
@@ -653,14 +817,25 @@ export function buildApplyPreview(
   // Renaming by hand is not offered: cAdtree then tracks the new spelling as a
   // different file, which this same review refuses.
   // Bring back takes every change, so only Copy files can leave these out.
-  for (const { now, wanted } of capitals)
-    blockers.push(
-      `"${now}" is spelled "${wanted}" in ${from}. ${ONLY_CAPITALS} ${
+  blockers.push(
+    ...capitalClashBlockers(
+      capitals,
+      [context.destination.manifest.files.map((f) => f.path), context.source.manifest.files.map((f) => f.path), context.base.manifest.files.map((f) => f.path), result.keys()],
+      [...context.base.manifest.directories, ...context.source.manifest.directories, ...context.destination.manifest.directories, ...caseClashInput],
+      [],
+      new Set(context.separateIdentityPaths ?? []),
+      (now, wanted) =>
         context.mode === "revert"
           ? `Use "Create design case from this version" to open ${version} in its own folder.`
-          : `Untick every row for "${now}" and "${wanted}" to copy the rest.`
-      }`,
-    );
+          : `Untick every row for "${now}" and "${wanted}" to copy the rest.`,
+      "is spelled",
+      ` in ${from}`,
+    ),
+  );
+  const keptSpellings = context.rows
+    .filter((row) => row.keptSpelling)
+    .map((row) => row.keptSpelling!)
+    .sort((a, b) => a.onDisk.localeCompare(b.onDisk));
   // Every written or removed path, since undoing a stopped write writes it back.
   const changed = actions.filter(
     (action) => action.operation !== "keep" && action.operation !== "unresolved",
@@ -698,6 +873,7 @@ export function buildApplyPreview(
       a.path.localeCompare(b.path),
     ),
     resultDirectories: [...directories].sort(),
+    ...(keptSpellings.length ? { keptSpellings } : {}),
     unresolvedPaths,
     collisions: [...new Set(collisions)],
     blockers,
@@ -746,6 +922,8 @@ export interface ReplacePlan {
   componentId?: string;
   /** Set when something this plan needs could not be read, so no change is planned for it. */
   unread?: true;
+  /** Single files kept under their on-disk spelling when only A-Z capitals differ. */
+  keptSpellings?: KeptSpelling[];
   blockers: string[];
   ready: boolean;
 }
@@ -797,6 +975,7 @@ export function buildReplacePlan(
   const fileActions = new Map<string, PreviewAction>();
   const creates = new Set<string>();
   const removes = new Set<string>();
+  const keptSpellings: KeptSpelling[] = [];
   let componentId: string | undefined;
   let unread = false;
   const errorPaths = new Set(scan.errors.map((error) => error.path));
@@ -837,21 +1016,42 @@ export function buildReplacePlan(
       [...workingFiles.values()],
       new Set([...baseline.files, ...target.files].map((file) => file.path)),
     ).errors;
-    const addFile = (path: string, explicit: boolean) => {
-      if (fileActions.has(path) || notRead(path)) return;
-      const before = workingFiles.get(path) ?? null;
-      const after = targetFiles.get(path) ?? null;
+    const asciiPairs = findAsciiFilePairs({
+      onDiskFiles: workingFiles.keys(),
+      wantedFiles: targetFiles.keys(),
+      otherFiles: baseline.files.map((file) => file.path),
+      directories: [...workingDirs, ...targetDirs, ...baseline.directories],
+      unreadable: scan.errors.map((error) => error.path),
+    });
+    const pairByDisk = new Map(asciiPairs.map((pair) => [pair.onDisk, pair]));
+    const pairByWanted = new Map(asciiPairs.map((pair) => [pair.wanted, pair]));
+    const handledPairs = new Set<string>();
+    const addPairedFile = (diskPath: string, wantedPath: string, explicit: boolean) => {
+      if (fileActions.has(diskPath) || notRead(diskPath) || notRead(wantedPath)) return;
+      const before = workingFiles.get(diskPath) ?? null;
+      const targetFile = targetFiles.get(wantedPath) ?? null;
+      const after = targetFile ? { ...targetFile, path: diskPath } : null;
+      const paired = diskPath !== wantedPath;
       if (sameBytes(before, after)) {
-        if (explicit)
+        if (paired) {
+          keptSpellings.push({ onDisk: diskPath, wanted: wantedPath, sameBytes: true });
+          if (mode === "restore-file" && explicit)
+            blockers.push(
+              `"${diskPath}" (spelled "${wantedPath}" in that version) already matches that version.`,
+            );
+        } else if (explicit) {
           blockers.push(
             mode === "restore-file"
-              ? `${path} already matches that version.`
-              : `${path} has no unsaved change.`,
+              ? `${diskPath} already matches that version.`
+              : `${diskPath} has no unsaved change.`,
           );
+        }
         return;
       }
-      fileActions.set(path, {
-        path,
+      if (paired)
+        keptSpellings.push({ onDisk: diskPath, wanted: wantedPath, sameBytes: false });
+      fileActions.set(diskPath, {
+        path: diskPath,
         sourceChange: !before ? "added" : !after ? "deleted" : "modified",
         decision: "use-source",
         operation: after ? (before ? "replace" : "add") : "delete",
@@ -868,9 +1068,8 @@ export function buildReplacePlan(
       splitAndValidatePath(path);
       if (!targetFiles.has(path))
         throw new Error(`That version has no file at ${path}.`);
-      componentId = restoredComponent(state, target.revisionId, baseline.revisionId, path);
-      // The same component already put back at another path (and still there,
-      // unchanged) would give two files one identity at the next save.
+      const diskPath = pairByWanted.get(path)?.onDisk ?? path;
+      componentId = restoredComponent(state, target.revisionId, baseline.revisionId, path, diskPath);
       const elsewhere = componentId
         ? (state.applicationOperations ?? []).flatMap((op) => {
             const plan = op.record?.plan;
@@ -882,6 +1081,7 @@ export function buildReplacePlan(
               plan.componentId === componentId &&
               plan.destinationRevisionId === baseline.revisionId &&
               action!.path !== path &&
+              action!.path !== diskPath &&
               (notRead(action!.path) || (current && sameBytes(current, action!.after)))
               ? [action!.path]
               : [];
@@ -903,8 +1103,22 @@ export function buildReplacePlan(
         blockers.push(`File/folder clash at "${path}".`);
         continue;
       }
+      if (mode === "restore-file") {
+        const diskPath = pairByWanted.get(path)?.onDisk ?? path;
+        if (notRead(diskPath)) continue;
+        addPairedFile(diskPath, path, true);
+        continue;
+      }
+      const pair = pairByDisk.get(path) ?? pairByWanted.get(path);
+      if (pair) {
+        if (!handledPairs.has(pair.onDisk)) {
+          handledPairs.add(pair.onDisk);
+          addPairedFile(pair.onDisk, pair.wanted, true);
+        }
+        continue;
+      }
       if (isFile) {
-        addFile(path, true);
+        addPairedFile(path, path, true);
         continue;
       }
       const inWorking = workingDirs.has(path),
@@ -916,6 +1130,7 @@ export function buildReplacePlan(
       // The folder itself if it differs, and everything below it that differs
       // (folders on one side only, files that differ), OS clutter included.
       let differs = inWorking !== inTarget;
+      let hasKeptSpelling = false;
       if (inWorking && !inTarget) removes.add(path);
       if (inTarget && !inWorking) creates.add(path);
       for (const dir of new Set([...workingDirs, ...targetDirs])) {
@@ -926,10 +1141,20 @@ export function buildReplacePlan(
       }
       for (const file of new Set([...workingFiles.keys(), ...targetFiles.keys()])) {
         if (!isBelow(file, path) || notRead(file)) continue;
+        const filePair = pairByDisk.get(file) ?? pairByWanted.get(file);
+        if (filePair) {
+          if (handledPairs.has(filePair.onDisk)) continue;
+          handledPairs.add(filePair.onDisk);
+          hasKeptSpelling = true;
+          if (!sameBytes(workingFiles.get(filePair.onDisk) ?? null, targetFiles.get(filePair.wanted) ?? null))
+            differs = true;
+          addPairedFile(filePair.onDisk, filePair.wanted, false);
+          continue;
+        }
         if (!sameBytes(workingFiles.get(file) ?? null, targetFiles.get(file) ?? null)) differs = true;
-        addFile(file, false);
+        addPairedFile(file, file, false);
       }
-      if (!differs && !blocking.some((error) => isBelow(error.path, path)))
+      if (!differs && !hasKeptSpelling && !blocking.some((error) => isBelow(error.path, path)))
         blockers.push(`${path} has no unsaved change.`);
     }
     // Every missing parent of a written file or created folder is created
@@ -980,7 +1205,7 @@ export function buildReplacePlan(
     }
     // A written name must not differ only in capitals from a name in the folder
     // now, even one this plan removes or one that could not be read.
-    for (const { now, wanted } of capitalOnlyClashes(
+    const clashes = capitalOnlyClashes(
       [
         ...workingFiles.keys(),
         ...workingDirs,
@@ -990,12 +1215,44 @@ export function buildReplacePlan(
         ...[...fileActions.values()].filter((a) => a.after && !a.before).map((a) => a.path),
         ...creates,
       ],
-    ))
-      blockers.push(
-        mode === "discard"
-          ? `"${now}" was saved as "${wanted}". ${ONLY_CAPITALS} To undo the change, rename it back to "${wanted}" in your file manager. To keep the new spelling, save a version.`
-          : `"${now}" is spelled "${wanted}" in that version. ${ONLY_CAPITALS} Rename "${now}" to "${wanted}" in your file manager and try again, or use "Export a copy".`,
-      );
+    );
+    blockers.push(
+      ...capitalClashBlockers(
+        clashes,
+        [workingFiles.keys(), targetFiles.keys(), baseline.files.map((f) => f.path)],
+        [...workingDirs, ...targetDirs, ...baseline.directories, ...creates, ...removes],
+        scan.errors.map((error) => error.path),
+        new Set(),
+        (now, wanted) => {
+          const fileVsFolder =
+            (workingDirs.has(now) && targetFiles.has(wanted)) ||
+            (workingFiles.has(now) && targetDirs.has(wanted));
+          if (mode === "discard") {
+            if (fileVsFolder)
+              return `One is a file and the other is a folder, so renaming it cannot resolve this clash. The item on disk ("${now}") may be unsaved work. Save a version to keep it, or move it out of the working folder and then discard.`;
+            const tracked = state.components?.status === "available";
+            const mayHaveRenames =
+              workingDirs.has(now) &&
+              targetDirs.has(wanted) &&
+              [...targetFiles.keys()].some((f) => f.startsWith(`${wanted}/`)) &&
+              [...workingFiles.keys()].some((f) => f.startsWith(`${now}/`));
+            const keepStep = !tracked
+              ? "To keep the new spelling, save a version."
+              : workingFiles.has(now) && targetFiles.has(wanted)
+                ? `To keep "${now}", confirm the rename in Changes first if it is the same document (or use "Match to a new file..." if its contents changed), then save a version.`
+                : mayHaveRenames
+                  ? `To keep "${now}", confirm the renamed files inside it in Changes first (use "Match to a new file..." if their contents changed), then save a version.`
+                  : `To keep "${now}", save a version.`;
+            return `To undo the change, rename it back to "${wanted}" in your file manager. ${keepStep}`;
+          }
+          return fileVsFolder
+            ? `Use "Export a copy" to get the older file.`
+            : `Rename "${now}" to "${wanted}" in your file manager and try again, or use "Export a copy".`;
+        },
+        mode === "discard" ? "was saved as" : "is spelled",
+        mode === "discard" ? "" : " in that version",
+      ),
+    );
   } catch (error) {
     blockers.push(error instanceof Error ? error.message : String(error));
   }
@@ -1004,8 +1261,21 @@ export function buildReplacePlan(
     ...[...creates].map((path) => ({ path, operation: "create" as const, sourceChange: "added" as const })),
     ...[...removes].map((path) => ({ path, operation: "remove" as const, sourceChange: "deleted" as const })),
   ].sort((a, b) => a.path.localeCompare(b.path));
-  if (!blockers.length && !actions.length && !folderActions.length)
-    blockers.push("Nothing selected to discard.");
+  if (!blockers.length && !actions.length && !folderActions.length) {
+    if (keptSpellings.length) {
+      const tracked = state.components?.status === "available";
+      for (const { onDisk, wanted } of keptSpellings)
+        blockers.push(
+          `Only A-Z capital letters differ for "${onDisk}" (saved as "${wanted}"). The contents match, so nothing was discarded. To clear this, rename "${onDisk}" back to "${wanted}" in your file manager${
+            tracked
+              ? `, or confirm the rename in Changes first if it is the same document and then save a version.`
+              : `, or save a version to keep "${onDisk}".`
+          }`,
+        );
+    } else {
+      blockers.push("Nothing selected to discard.");
+    }
+  }
   const unique = [...new Set(blockers)];
   return {
     mode,
@@ -1019,6 +1289,7 @@ export function buildReplacePlan(
     folderActions,
     ...(componentId ? { componentId } : {}),
     ...(unread ? { unread: true as const } : {}),
+    ...(keptSpellings.length ? { keptSpellings } : {}),
     blockers: unique,
     ready: unique.length === 0,
   };
@@ -1037,27 +1308,50 @@ function restoredComponent(
   targetRevisionId: string,
   baselineRevisionId: string,
   path: string,
+  diskPath = path,
 ): string | undefined {
   const evidence = state.components;
   if (evidence?.status !== "available") return undefined;
   const componentId = evidence.revisions[targetRevisionId]?.files.find(
     (file) => file.path === path,
   )?.componentId;
-  if (!componentId) return undefined;
+  if (!componentId) {
+    if (diskPath !== path)
+      throw new Error(
+        `File records are unavailable for "${path}" in that version, so cAdtree cannot confirm "${diskPath}" is the same file. Use "Export a copy" to get the older file.`,
+      );
+    return undefined;
+  }
   const current = evidence.revisions[baselineRevisionId];
   if (!current)
     throw new Error(
       "File records are unavailable for the latest saved version of this case. Export that version to get the older file.",
     );
-  if (current.files.some((file) => file.componentId === componentId && file.path !== path))
+  if (
+    current.files.some(
+      (file) => file.componentId === componentId && file.path !== path && file.path !== diskPath,
+    )
+  )
     throw new Error(
       "This file was renamed since that version. Get this version cannot follow renames yet. Export that version, or create a design case from it, to get the older file.",
     );
-  const occupant = current.files.find((file) => file.path === path)?.componentId;
+  const occupant =
+    current.files.find((file) => file.path === diskPath)?.componentId ??
+    current.files.find((file) => file.path === path)?.componentId;
   if (occupant && occupant !== componentId)
     throw new Error(
-      "A different file now uses this name. Get this version cannot swap file identities yet. Export that version, or create a design case from it, to get the older file.",
+      diskPath !== path
+        ? `"${diskPath}" (spelled "${path}" in that version) is tracked as a different file. Get this version cannot swap file identities yet. Export that version, or create a design case from it, to get the older file.`
+        : "A different file now uses this name. Get this version cannot swap file identities yet. Export that version, or create a design case from it, to get the older file.",
     );
+  if (diskPath !== path && !current.files.some((file) => file.path === diskPath)) {
+    const confirmStep = current.files.some((file) => file.path === path)
+      ? ` Or confirm the rename in Changes (use "Match to a new file..." if its contents changed), save a version, and get that version again.`
+      : "";
+    throw new Error(
+      `"${diskPath}" (spelled "${path}" in that version) is not in the latest saved version, so saving it would split file tracking. Rename "${diskPath}" back to "${path}" in your file manager and try again.${confirmStep} Or use "Export a copy".`,
+    );
+  }
   return componentId;
 }
 

@@ -115,7 +115,11 @@ test("Bring back refuses a change of capital letters only, with the way out, bef
     assert.deepEqual(
       plan.blockers,
       [
-        `"${now}" is spelled "${wanted}" in V1. cAdtree cannot change only the capital letters in a name, so nothing was changed. Use "Create design case from this version" to open V1 in its own folder.`,
+        `"${now}" is spelled "${wanted}" in V1. ${
+          now.includes(".")
+            ? "These names differ in capital letters and are tracked as different files, so cAdtree did not swap them and nothing was changed."
+            : "cAdtree can only match a single file whose A-Z capital letters differ, not folders, so nothing was changed."
+        } Use "Create design case from this version" to open V1 in its own folder.`,
       ],
       label,
     );
@@ -204,7 +208,7 @@ test("Copy files refuses a change of capital letters only and names the case", a
   const plan = buildApplyPreview(prepared.context, choices, "");
   assert.equal(plan.ready, false);
   assert.deepEqual(plan.blockers, [
-    `"Bracket.SLDPRT" is spelled "BRACKET.SLDPRT" in Lighter. cAdtree cannot change only the capital letters in a name, so nothing was changed. Untick every row for "Bracket.SLDPRT" and "BRACKET.SLDPRT" to copy the rest.`,
+    `"Bracket.SLDPRT" is spelled "BRACKET.SLDPRT" in Lighter. These names differ in capital letters and are tracked as different files, so cAdtree did not swap them and nothing was changed. Untick every row for "Bracket.SLDPRT" and "BRACKET.SLDPRT" to copy the rest.`,
   ]);
   // The way out it names: leave both spellings unticked and copy the rest.
   delete choices["Bracket.SLDPRT"];
@@ -235,11 +239,12 @@ test("Discard refuses to undo a change of capital letters only and says how", as
     ];
     const plan = buildReplacePlan(state, scan, baseline.revisionId, paths);
     assert.equal(plan.ready, false, label);
+    const isFile = wanted.includes(".");
     assert.ok(
       plan.blockers.some((blocker) =>
-        /was saved as ".+"\. cAdtree cannot change only the capital letters/.test(
-          blocker,
-        ),
+        isFile
+          ? /Only A-Z capital letters differ for ".+" \(saved as ".+"\)\. The contents match/.test(blocker)
+          : /was saved as ".+"\. cAdtree can only match a single file whose A-Z capital letters differ, not folders/.test(blocker),
       ),
       `${label}: ${plan.blockers.join(" ")}`,
     );
@@ -259,7 +264,7 @@ test("Get this version refuses a file that differs only in capital letters and s
   );
   assert.equal(plan.ready, false);
   assert.deepEqual(plan.blockers, [
-    `"BRACKET.SLDPRT" is spelled "Bracket.SLDPRT" in that version. cAdtree cannot change only the capital letters in a name, so nothing was changed. Rename "BRACKET.SLDPRT" to "Bracket.SLDPRT" in your file manager and try again, or use "Export a copy".`,
+    `"BRACKET.SLDPRT" (spelled "Bracket.SLDPRT" in that version) is tracked as a different file. Get this version cannot swap file identities yet. Export that version, or create a design case from it, to get the older file.`,
   ]);
 });
 
